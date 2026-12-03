@@ -124,7 +124,8 @@ export interface LivePrice { price: bigint; expo: number; publishTime: number; c
 export async function fetchLivePrice(c: Connection, feedId: Uint8Array): Promise<LivePrice | null> {
   const FRESH_SECS = 180;
   let onChain: LivePrice | null = null;
-  try {
+  // A CoinGecko feed has no Pyth account to read.
+  if (!stook.postedCoinId(feedId)) try {
     const [pda] = PublicKey.findProgramAddressSync([Uint8Array.of(0, 0), feedId], PYTH_PUSH_ORACLE);
     const a = await c.getAccountInfo(pda);
     if (a) {
