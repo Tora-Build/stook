@@ -28,6 +28,7 @@ use anchor_lang::prelude::*;
 use crate::error::SoothCoreError;
 use crate::math::lmsr::exp_wad;
 use crate::math::wad::WAD;
+use crate::posted_oracle::{is_posted, read_posted};
 use crate::oracle::{is_push_feed, read_price_update, OraclePrice, Verification};
 
 /// Raydium's concentrated-liquidity (CLMM) program. Same address on mainnet
@@ -94,12 +95,14 @@ pub fn pool_latest_price(pool: &AccountInfo, observation: &AccountInfo, feed_id:
 
 /// The price `account` gives for the instant `t`, and whether it is Pyth's
 /// push feed: a Pyth update as it is (it says itself which instant it is
-/// for), or a pool's average to `t`, its observation account the first of
+/// for), a posted CoinGecko price, or a pool's average to `t`, its observation account the first of
 /// `rest`.
 pub fn price_for_instant(account: &AccountInfo, rest: &[AccountInfo], feed_id: &[u8; 32], t: i64) -> Result<(OraclePrice, bool)> {
     if is_pool(account) {
         let observation = rest.first().ok_or(error!(SoothCoreError::OracleAccountMalformed))?;
         Ok((pool_price_at(account, observation, feed_id, t)?, false))
+    } else if is_posted(account) {
+        Ok((read_posted(account, feed_id)?, false))
     } else {
         Ok((read_price_update(account)?, is_push_feed(account.key, feed_id)))
     }

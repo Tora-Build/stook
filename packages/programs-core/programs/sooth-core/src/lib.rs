@@ -77,10 +77,13 @@ pub mod instructions;
 pub mod math;
 pub mod oracle;
 pub mod pool_oracle;
+pub mod posted_oracle;
 pub mod state;
 pub mod token_guard;
 
 use instructions::*;
+#[allow(ambiguous_glob_reexports)]
+pub use posted_oracle::*;
 
 #[program]
 pub mod sooth_core {
@@ -284,5 +287,11 @@ pub mod sooth_core {
     /// average), under the settlement rule. Permissionless.
     pub fn series_observe(ctx: Context<SeriesObserve>, index: u32) -> Result<()> {
         series::series_observe_handler(ctx, index)
+    }
+
+    /// Write CoinGecko's price for one instant, once (`posted_oracle`).
+    /// The poster only, and never on mainnet.
+    pub fn post_price(ctx: Context<PostPrice>, feed_id: [u8; 32], at: i64, price: i64) -> Result<()> {
+        posted_oracle::post_price_handler(ctx, feed_id, at, price)
     }
 }

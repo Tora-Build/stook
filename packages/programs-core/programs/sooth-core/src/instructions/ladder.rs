@@ -14,6 +14,7 @@ use crate::error::SoothCoreError;
 use crate::math::ladder::{apply_trade, band_width, bin_for, depth_at, liquidity_for_deposit, prior, tranche_pnl, Shape};
 use crate::math::{scalar_for, wad_to_amount_ceil, wad_to_amount_floor};
 use crate::oracle::{check_live_price, check_settlement_instant, read_price_update};
+use crate::posted_oracle::is_posted;
 use crate::pool_oracle::{is_pool, pool_latest_price, price_for_instant, POOL_LIVE_MAX_AGE_SECS};
 use crate::state::ladder::*;
 use crate::state::{require_not_paused, ProtocolConfig, Series, PROTOCOL_CONFIG_SEED};
@@ -509,7 +510,7 @@ pub fn open_handler(ctx: Context<LadderOpen>) -> Result<()> {
     } else {
         price_for_instant(&source, ctx.remaining_accounts, &l.feed_id, l.opens_at)?
     };
-    let live_max_age = if is_pool(&source) { POOL_LIVE_MAX_AGE_SECS } else { SETTLE_MAX_GAP_SECS };
+    let live_max_age = if is_pool(&source) || is_posted(&source) { POOL_LIVE_MAX_AGE_SECS } else { SETTLE_MAX_GAP_SECS };
     if on_time {
         // On time: the grid centres on THE price at `opens_at`, by the
         // settlement rule: the first update at or after it, within 30
