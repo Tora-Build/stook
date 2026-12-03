@@ -1,0 +1,18 @@
+# stook-actions: the call-link API, reached through the site Worker's /api/*.
+# Devnet only. Bundle check (sends nothing): npx wrangler deploy --dry-run --outdir dist
+name = "stook-actions"
+main = "src/index.mjs"
+compatibility_date = "2026-08-01"
+# web3.js and spl-token import Buffer and other Node built-ins.
+# global_fetch_strictly_public: the RPC proxy is a workers.dev Worker on the
+# same account; without it a Worker-to-Worker fetch can fail with error 1042.
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+# DEVNET_MINTS and FEED_OVERRIDES ({key: mint}, {key: {symbol, name, feedId, dp}})
+# are set in the dashboard, never here, so no mint is in the repo. They survive a deploy.
+keep_vars = true
+
+[vars]
+# The devnet RPC proxy the app uses by default (apps/stook/src/lib/config.ts).
+RPC_URL = "https://soo-rpc.zak-a35.workers.dev"
+# The coin /api/health reads when no ?coin= is given: its rounds run on the SOL feed.
+HEALTH_COIN = "KNOTS"

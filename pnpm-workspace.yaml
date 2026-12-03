@@ -6,6 +6,7 @@ packages:
   - "scripts/backtest"
   - "infra/ladder-crank"
   - "infra/sim"
+  - "infra/actions"
   - "infra/ledger"
   - "infra/tape"
   - "infra/x-poster"

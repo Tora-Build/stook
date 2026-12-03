@@ -12,6 +12,9 @@ apps/stook/dist
 # wrangler's local dev state and cache
 site/.wrangler
 .wrangler
+# wrangler dev's local vars (mints and feeds for infra/actions); never committed
+.dev.vars
+.dev.vars.*
 
 # service bundles (infra/vps/bundle.sh)
 *.bundle.mjs
