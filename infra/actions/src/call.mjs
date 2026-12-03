@@ -24,7 +24,14 @@ const dayOf = (secs) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Ne
 /** A price for people, at the feed's own places: "$137.12". */
 const money = (p, dp) => `$${(Number(p.price) * 10 ** p.expo).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 
+/** Coins that take calls (CALL_COINS, all when unset). One that left still collects. */
+function takesCalls(sym, env) {
+  const on = String(env.CALL_COINS ?? "").split(",").filter(Boolean);
+  if (on.length && !on.includes(String(sym).toUpperCase())) throw new NotFound(`no calls on ${String(sym).slice(0, 16)}`);
+}
+
 export async function cardFor(conn, sym, env, now = Date.now(), get = fetch) {
+  takesCalls(sym, env);
   const r = await resolveRound(conn, sym, env, now);
   const [price, rate] = await Promise.all([livePrice(conn, r.coin.feed.feedId, env, now, get), usdRate(r.coin.key, env, get)]);
   const { key, feed } = r.coin, dp = feed.dp ?? 2;
@@ -80,6 +87,7 @@ export function parseCall(q) {
 export async function callFor(conn, sym, query, account, env, now = Date.now(), get = fetch) {
   const owner = walletKey(account);
   if (!owner) throw new BadCall("Bad wallet address.");
+  takesCalls(sym, env);
   const c = parseCall(query);
   const r = await resolveRound(conn, sym, env, now);
   if (r.phase !== "live" || !(r.l.b > 0n)) throw new BadCall(closedText(r.phase), 409);

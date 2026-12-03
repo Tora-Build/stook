@@ -5,7 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { PublicKey } from "@solana/web3.js";
-import { COINS, mintOf } from "../lib/coins";
+import { EVERY_COIN, mintOf } from "../lib/coins";
 import { QUOTE_MINT } from "../lib/config";
 import { useUsdRates } from "../lib/usd";
 import { short } from "../lib/format";
@@ -22,7 +22,7 @@ function useHeld(owner: PublicKey | null) {
     refetchInterval: 30_000,
     queryFn: async () => {
       const bySymbol = new Map<string, string>();
-      for (const c of COINS) { const m = mintOf(c); if (m) bySymbol.set(m.toBase58(), c.symbol); }
+      for (const c of EVERY_COIN) { const m = mintOf(c); if (m) bySymbol.set(m.toBase58(), c.symbol); }
       if (QUOTE_MINT) bySymbol.set(QUOTE_MINT.toBase58(), "USDC");
       const held: Record<string, number> = {};
       for (const programId of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {

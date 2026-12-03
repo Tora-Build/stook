@@ -2,7 +2,7 @@
 // every street coin's table, the listed coins, the last bells and the house.
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useConnection } from "@solana/wallet-adapter-react";
-import { coinBySymbol, coinPath, COINS } from "../lib/coins";
+import { coinBySymbol, coinPath, COINS, SHOW_LISTED } from "../lib/coins";
 import { useListed } from "../lib/listed";
 import { useNow } from "../hooks/useNow";
 import { Title } from "../components/Title";
@@ -35,10 +35,10 @@ export function Markets() {
       <div className="wrap home-body">
         <FloorStage rounds={all} now={now} />
 
-        <section>
+        {SHOW_LISTED && <section>
           <div className="sec"><h2>Listed by their communities</h2><Link to="/list">List a coin <span aria-hidden="true">→</span></Link></div>
           <Listed coins={listed} ready={listedQ.ready} />
-        </section>
+        </section>}
 
         {top && <LastBells r={top} />}
 

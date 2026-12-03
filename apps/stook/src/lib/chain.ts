@@ -167,16 +167,6 @@ async function broadcast(c: Connection, raw: Uint8Array, lastValidBlockHeight: n
   return (await landed()) ? sig : null;
 }
 
-/** Sign and send a transaction the call-link server built, unchanged. */
-export async function sendBuilt(c: Connection, wallet: WalletContextState, b64: string, lastValidBlockHeight: number): Promise<string> {
-  if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
-  const tx = Transaction.from(Buffer.from(b64, "base64"));
-  const signed = await wallet.signTransaction(tx);
-  const sig = await broadcast(c, signed.serialize(), lastValidBlockHeight);
-  if (!sig) throw new Error("The network did not include the transaction in time. Try again.");
-  return sig;
-}
-
 export async function send(c: Connection, wallet: WalletContextState, ixs: TransactionInstruction[], computeUnits = 120_000, extraSigners: Keypair[] = []): Promise<string> {
   if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
   // The wallet only signs. Broadcasting and confirming are done here: the

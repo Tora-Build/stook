@@ -12,7 +12,7 @@ import { useHoldings, useSend } from "../hooks/useChain";
 import { useNow } from "../hooks/useNow";
 import { fetchMint } from "../lib/chain";
 import { collectPlan, collectTxs } from "../lib/collect";
-import { COINS, anchorOf, coinByMint } from "../lib/coins";
+import { EVERY_COIN, anchorOf, coinByMint } from "../lib/coins";
 import { useUsdRates } from "../lib/usd";
 import { Title } from "../components/Title";
 import { History } from "../components/History";
@@ -102,7 +102,7 @@ export function Yours() {
         if (c.decimals === null) continue;
         let sym = c.coin ?? "";
         try { if (c.mint) sym = coinByMint(new PublicKey(c.mint))?.symbol ?? sym; } catch { /* not an address */ }
-        sym = COINS.find((k) => k.symbol === sym || k.key === sym)?.symbol ?? sym;
+        sym = EVERY_COIN.find((k) => k.symbol === sym || k.key === sym)?.symbol ?? sym;
         // What a finished round still owes counts too: before it is
         // collected it is not a loss.
         addTo(pot, sym, c.decimals, BigInt(c.net) + BigInt(c.owed ?? "0"));
@@ -173,7 +173,7 @@ export function Yours() {
               </div>
               {tab !== "history" && coinsHeld.length > 1 && <div className="yours-coins" role="group" aria-label="Coin">
                 <button className={coinF === "all" ? "on" : ""} aria-pressed={coinF === "all"} onClick={() => setCoinF("all")}>Every coin</button>
-                {coinsHeld.map((s) => { const c = COINS.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
+                {coinsHeld.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
               </div>}
             </div>}
 

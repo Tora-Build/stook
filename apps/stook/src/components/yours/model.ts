@@ -4,7 +4,7 @@
 import { stook } from "@sooth/sdk-solana";
 import type { Holding } from "../../lib/chain";
 import { ladderCallName } from "../../lib/call";
-import { COINS, coinByMint, type Coin } from "../../lib/coins";
+import { EVERY_COIN, coinByMint, type Coin } from "../../lib/coins";
 import { toUsd } from "../../lib/usd";
 
 export type Stage = "funded" | "opening" | "void soon" | "trading" | "locked" | "settling" | "settled" | "void";
@@ -73,7 +73,7 @@ export const potUsd = (m: Pot, rates: Record<string, number>): number | null => 
   for (const [s, x] of m) if (rates[s] !== undefined) { any = true; usd += toUsd(x.v, x.dec, rates[s]!); }
   return any ? usd : null;
 };
-export const coinOfSym = (s: string): Coin | undefined => COINS.find((c) => c.symbol === s);
+export const coinOfSym = (s: string): Coin | undefined => EVERY_COIN.find((c) => c.symbol === s);
 export const symOf = (h: Holding) => coinByMint(h.ladder.quoteMint)?.symbol ?? "tokens";
 
 /** The desk says "floors" everywhere: a call's name reads the same as its strip. */

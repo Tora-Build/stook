@@ -57,8 +57,13 @@ const ALL_COINS: Coin[] = [
   },
 ];
 
-/** The tables on the street. */
-export const COINS: Coin[] = ALL_COINS;
+/** The tables on the street: ZCAT only, for now. */
+export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT");
+/** Every coin that ever had a table: calls and house shares held in one that
+ *  left must still be named, listed and collected. */
+export const EVERY_COIN: Coin[] = ALL_COINS;
+/** Whether coins listed by anyone are shown. Off while the street has one table. */
+export const SHOW_LISTED: boolean = false;
 
 /**
  * On devnet the mainnet mints do not exist; `scripts/devnet/coins.mjs` makes
@@ -96,7 +101,7 @@ export const mintOf = (c: Coin): PublicKey | null => { const k = devnetMints[key
 /** A coin by its mint: the street's own, or one listed on chain (lib/listed). */
 export const coinByMint = (mint: PublicKey): Coin | undefined => {
   const k = mint.toBase58();
-  return COINS.find((c) => (c.mint && c.mint === k) || devnetMints[keyOf(c)] === k) ?? listedByMint(k);
+  return EVERY_COIN.find((c) => (c.mint && c.mint === k) || devnetMints[keyOf(c)] === k) ?? listedByMint(k);
 };
 /** A coin by its symbol, the street's own or listed. */
 export const coinBySymbol = (symbol: string): Coin | undefined => {
@@ -108,5 +113,5 @@ export const keyOf = (c: Pick<Coin, "symbol" | "key">): string => c.key ?? c.sym
 /** A coin's page. */
 export const coinPath = (c: Pick<Coin, "symbol" | "key">) => `/c/${keyOf(c)}`;
 /** A map from the site's data routes, keyed by `keyOf`, keyed by symbol instead. */
-export const bySymbol = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).map(([k, v]) => [COINS.find((c) => keyOf(c) === k)?.symbol ?? k, v]));
+export const bySymbol = <T,>(m: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(m).map(([k, v]) => [EVERY_COIN.find((c) => keyOf(c) === k)?.symbol ?? k, v]));
 export const feedHexToBytes = (h: string) => Uint8Array.from(h.match(/.{2}/g)!.map((b) => parseInt(b, 16)));

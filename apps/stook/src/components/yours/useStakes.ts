@@ -4,7 +4,7 @@ import { useConnection } from "@solana/wallet-adapter-react";
 import { useQuery } from "@tanstack/react-query";
 import type { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
-import { COINS, seriesOf, type Coin } from "../../lib/coins";
+import { EVERY_COIN, seriesOf, type Coin } from "../../lib/coins";
 
 export interface Stake {
   coin: Coin;
@@ -22,7 +22,7 @@ export function useStakes(owner: PublicKey | null) {
     enabled: !!owner,
     refetchInterval: 30_000,
     queryFn: async (): Promise<Stake[]> => {
-      const coins = COINS.map((c) => ({ c, series: seriesOf(c) })).filter((x) => x.series) as { c: Coin; series: PublicKey }[];
+      const coins = EVERY_COIN.map((c) => ({ c, series: seriesOf(c) })).filter((x) => x.series) as { c: Coin; series: PublicKey }[];
       const houses = coins.map((x) => stook.deriveHouse(x.series));
       const keys = houses.flatMap((h) => [h, stook.deriveHouseStake(h, owner!)]);
       const infos = await connection.getMultipleAccountsInfo(keys);

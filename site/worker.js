@@ -39,6 +39,22 @@ const BASE_MINTS = {
 
 /** Jupiter's price API for the coins: { ZCAT: { usd, change24h }, … }; a coin it lacks is left out. */
 async function coinQuotes(env) {
+  // CoinGecko's on-chain price for ZCAT when its key is set (COINGECKO_API_KEY);
+  // Jupiter for the rest, and for ZCAT too while CoinGecko does not answer.
+  const [cg, out] = await Promise.all([geckoZcat(env), jupiterQuotes().catch((e) => { if (env.COINGECKO_API_KEY) return {}; throw e; })]);
+  return cg ? { ...out, ZCAT: cg } : out;
+}
+async function geckoZcat(env) {
+  if (!env.COINGECKO_API_KEY) return null;
+  try {
+    const mint = BASE_MINTS.ZCAT;
+    const r = await fetch(`https://pro-api.coingecko.com/api/v3/onchain/simple/networks/solana/token_price/${mint}?include_24hr_price_change=true`, { headers: { ...UA, "x-cg-pro-api-key": env.COINGECKO_API_KEY }, signal: AbortSignal.timeout(4000) });
+    const a = r.ok ? (await r.json())?.data?.attributes : null;
+    const usd = Number(a?.token_prices?.[mint]), chg = a?.h24_price_change_percentage?.[mint];
+    return usd > 0 ? { usd, change24h: chg == null ? null : Number(chg), source: "coingecko" } : null;
+  } catch { return null; }
+}
+async function jupiterQuotes() {
   const MINTS = BASE_MINTS;
   const r = await fetch(`https://lite-api.jup.ag/price/v3?ids=${Object.values(MINTS).join(",")}`, { headers: UA });
   if (!r.ok) throw new Error(`jupiter ${r.status}`);
@@ -144,7 +160,7 @@ function coinPreview(url, res) {
   const call = url.pathname.match(/^\/call\/([A-Za-z]+)\/?$/), paid = call && call[1].toUpperCase();
   // On devnet a coin can follow another price than its own, so a call link's
   // preview names the coin it pays and leaves the price to the page.
-  if (paid && ANCHORS[paid] && (res.headers.get("content-type") || "").includes("text/html")) {
+  if (paid === "ZCAT" && (res.headers.get("content-type") || "").includes("text/html")) {
     const t = `Call today's close, paid in ${paid} · Stook Street`, d = "Where will the price be at 4 PM New York? The closer you are, the more it pays.";
     const put = (v) => ({ element(e) { e.setAttribute("content", v); } });
     return new HTMLRewriter()
@@ -170,7 +186,8 @@ function coinPreview(url, res) {
 async function floorData(env) {
   const [tape, coins] = await Promise.all([fromTape(env, "/prices").catch(() => null), coinQuotes(env).catch(() => ({}))]);
   const bell = bellIn();
-  const out = await Promise.all(Object.keys(COINS).map(async (k) => {
+  // The floor and its chatter: the coins that have a table.
+  const out = await Promise.all(["ZCAT"].map(async (k) => {
     let p = null, chg = null;
     const t = tape?.[k];
     if (typeof t?.price === "number") { p = t.price; chg = typeof t.change24h === "number" ? t.change24h : null; }

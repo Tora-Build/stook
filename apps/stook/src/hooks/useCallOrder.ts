@@ -20,7 +20,7 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   const [unitPicked, setUnitPicked] = useState<Unit | null>(null);
   const unit: Unit = unitPicked ?? (p.usd !== null ? "usd" : "coin");
   const [typed, setText] = useState<string | null>(null);
-  const text = typed ?? (unit === "usd" ? "5" : "100");
+  const text = typed ?? (unit === "usd" ? "1" : "100");
   const setUnit = (u: Unit) => { setUnitPicked(u); setText(null); };
   const send = useSend("Call placed");
   const l = p.ladder, dec = l.decimals;

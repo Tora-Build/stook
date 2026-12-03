@@ -197,3 +197,12 @@ test("collect: a bad list, an unknown round, or one in another coin is refused",
   assert.equal((await collectGo(w, "GET", "5-5-1", OWNER, w.mint.toBase58())).status, 404);
   assert.equal((await collectGo({ ...w, env: { DEVNET_MINTS: JSON.stringify({ KNOTS: key().toBase58() }) } }, "GET", "5-5-1")).status, 404);
 });
+
+test("a coin that left takes no calls but still collects", async () => {
+  const w = withTokens(world({ status: "settled" }));
+  w.env.CALL_COINS = "ZCAT";
+  assert.equal((await go(w, "GET", "/api/call/KNOTS")).status, 404);
+  assert.equal((await post(w, PATH(w))).status, 404);
+  hold(w, [{ lo: 5, hi: 5, h: 1 }]);
+  assert.equal((await collectGo(w, "POST", "5-5-1")).status, 200);
+});

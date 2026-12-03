@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
-import { COINS, anchorOf, keyOf, mintOf, type Anchor, type Coin } from "./coins";
+import { COINS, SHOW_LISTED, anchorOf, keyOf, mintOf, type Anchor, type Coin } from "./coins";
 import { SCAN_RPC_URL } from "./config";
 
 /** A letter badge for a coin or anchor with no logo of its own. */
@@ -69,6 +69,7 @@ async function logoFrom(uri: string): Promise<string | null> {
 
 /** Every listed coin on chain, curated coins' houses left out. */
 export async function loadListed(connection: Connection): Promise<ListedCoin[]> {
+  if (!SHOW_LISTED) return [];
   const scanner = new Connection(SCAN_RPC_URL, "confirmed");
   const curated = new Set(COINS.map((c) => mintOf(c)?.toBase58()).filter(Boolean));
   const houses = (await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.houseFilters() }))

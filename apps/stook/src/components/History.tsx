@@ -13,7 +13,7 @@ import { Link } from "react-router-dom";
 import { PublicKey } from "@solana/web3.js";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ConnectWallet } from "./ConnectWallet";
-import { anchorOf, COINS, coinByMint, keyOf, type Coin } from "../lib/coins";
+import { anchorOf, EVERY_COIN, coinByMint, keyOf, type Coin } from "../lib/coins";
 import { EXPLORER } from "../lib/config";
 import { fmtCompact } from "../lib/format";
 import { coinText, fmtUsd, toUsd, useUsdRates } from "../lib/usd";
@@ -70,7 +70,7 @@ async function fetchHistory(wallet: string, before: string | null, coin: string,
 
 const coinOf = (mint: string | null, sym: string | null): Coin | undefined => {
   if (mint) { try { const c = coinByMint(new PublicKey(mint)); if (c) return c; } catch { /* not an address */ } }
-  return sym ? COINS.find((c) => c.symbol === sym || keyOf(c) === sym) : undefined;
+  return sym ? EVERY_COIN.find((c) => c.symbol === sym || keyOf(c) === sym) : undefined;
 };
 const abs = (v: bigint) => (v < 0n ? -v : v);
 const signed = (v: bigint) => (v > 0n ? "+" : v < 0n ? "−" : "");
@@ -137,7 +137,7 @@ export function History({ wallet, own, onCollect }: { wallet: PublicKey | null; 
           </div>
           {played.length > 1 && <div className="yours-coins" role="group" aria-label="Coin">
             <button className={coinF === "all" ? "on" : ""} aria-pressed={coinF === "all"} onClick={() => setCoinF("all")}>Every coin</button>
-            {played.map((s) => { const c = COINS.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
+            {played.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
           </div>}
         </div>
 

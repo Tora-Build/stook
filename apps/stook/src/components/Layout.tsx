@@ -5,11 +5,11 @@ import { Faucet } from "./Faucet";
 import { ThemeToggle } from "./Theme";
 import { PageGuard } from "./PageGuard";
 import { City } from "./City";
-import { coinPath, COINS, isDevnet } from "../lib/coins";
+import { coinPath, COINS, isDevnet, SHOW_LISTED } from "../lib/coins";
 
 // Pages that draw their own hero (a City under the header). The rest get a
 // short city band from the shell, so every page opens on the same picture.
-const OWN_HERO = (path: string) => path === "/" || path === "/yours" || path === "/board" || path === "/list" || path === "/how" || path.startsWith("/m/") || path.startsWith("/c/");
+const OWN_HERO = (path: string) => path === "/" || path === "/yours" || path === "/board" || path === "/list" || path === "/how" || path.startsWith("/m/") || path.startsWith("/call/") || path.startsWith("/c/");
 
 export function Layout() {
   const location = useLocation();
@@ -25,11 +25,11 @@ export function Layout() {
           <span className="pix">STOOK ST.</span>
         </Link>
         <nav className="ss-links" aria-label="Main">
-          <NavLink to="/" {...on(path === "/" || path.startsWith("/m/"))}>Play</NavLink>
+          <NavLink to="/" {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Play</NavLink>
           <NavLink to="/yours" {...on(path === "/yours")}>Yours</NavLink>
           <NavLink to={coinPath(COINS[0])} {...on(path.startsWith("/c/"))}>Earn</NavLink>
           <NavLink to="/board" {...on(path === "/board")}>Board</NavLink>
-          <NavLink to="/list" {...on(path === "/list")}>List a coin</NavLink>
+          {SHOW_LISTED && <NavLink to="/list" {...on(path === "/list")}>List a coin</NavLink>}
           <NavLink to="/how" className={path === "/how" ? "on ss-how-link" : "ss-how-link"}>How it works</NavLink>
         </nav>
         <div className="ss-right">

@@ -30,6 +30,11 @@ import { Title } from "../components/Title";
 
 export function Market() {
   const { id } = useParams();
+  return <RoundAt id={id} />;
+}
+
+/** The round at an address: the tower, the ticket and everything around them. */
+export function RoundAt({ id }: { id?: string }) {
   const key = useMemo(() => { try { return new PublicKey(id!); } catch { return null; } }, [id]);
   const ladder = useLadder(key);
   const l = ladder.data;
