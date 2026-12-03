@@ -40,8 +40,8 @@ test("the card: three buttons at the live price and one form, with the Actions h
   assert.ok(headers.get("x-action-version"));
   assert.equal(body.title, "Where will SOL close at 4 PM New York?");
   assert.match(body.description, /SOL is \$137\.12 now\. The bell is Thu, Dec 3/);
-  assert.deepEqual(body.links.actions.map((a) => a.label), ["Tight, $5", "Medium, $5", "Wide, $5", "Call your price"]);
-  assert.match(body.links.actions[0].href, /price=137\.12345678&s=1&amount=5$/);
+  assert.deepEqual(body.links.actions.map((a) => a.label), ["Tight, $1", "Medium, $1", "Wide, $1", "Call your price"]);
+  assert.match(body.links.actions[0].href, /price=137\.12345678&s=1&amount=1$/);
   assert.deepEqual(body.links.actions[3].parameters.map((p) => [p.name, p.type]), [["price", "number"], ["s", "select"], ["amount", "select"]]);
   assert.ok(!JSON.stringify(body).includes(w.mint.toBase58()), "no mint in a card");
 });

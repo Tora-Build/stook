@@ -24,9 +24,9 @@ export const MAX_S = stook.MAX_HEIGHT - 1;
 /** The app's How sure presets (call.ts SURE), and the three buttons on a card. */
 export const SURE = [["Sure", 1], ["Pretty sure", 3], ["Not sure", 6]];
 export const BUTTONS = [["Tight", 1], ["Medium", 3], ["Wide", 6]];
-/** The dollar amounts a card offers; $5 is the app's default spend. */
+/** The dollar amounts a card offers. $1 first: a devnet round is small, and $5 moves its price a lot. */
 export const USD_AMOUNTS = [1, 5, 20];
-export const DEFAULT_USD = 5;
+export const DEFAULT_USD = 1;
 /** Without a dollar rate the app takes coins, 100 by default. */
 export const COIN_AMOUNTS = [20, 100, 500];
 export const DEFAULT_COINS = 100;
