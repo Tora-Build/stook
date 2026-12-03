@@ -1,8 +1,9 @@
-// stook-actions: the call-link Worker. For now one route, /api/health, which
-// resolves one coin's round through the same devnet RPC proxy the app uses.
-// It proves the SDK bundles and runs here before the call routes are built.
+// stook-actions: the call-link Worker. /api/call/:SYM is the card (GET) and
+// the unsigned transaction (POST); /api/health resolves one coin's round.
+// All reads go through the same devnet RPC proxy the app uses.
 
 import { COINS, NotFound, Refused, connectionFor, resolveRound, roundSummary } from "./round.mjs";
+import { BadCall, callFor, cardFor } from "./call.mjs";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -48,10 +49,40 @@ export async function cachedHealth(url, env, ctx, cache = globalThis.caches?.def
   return res;
 }
 
+// Solana Actions headers: any wallet or page may call, on devnet only.
+const ACTION_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET,POST,OPTIONS",
+  "access-control-allow-headers": "Content-Type, Authorization, Content-Encoding, Accept-Encoding, X-Accept-Action-Version, X-Accept-Blockchain-Ids",
+  "access-control-expose-headers": "X-Action-Version, X-Blockchain-Ids",
+  "x-action-version": "2.4",
+  "x-blockchain-ids": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+};
+const action = (body, status = 200) => {
+  const res = json(body, status);
+  for (const [k, v] of Object.entries(ACTION_HEADERS)) res.headers.set(k, v);
+  return res;
+};
+
+export async function call(request, url, sym, env, { conn = connectionFor(env), now = Date.now(), get = fetch } = {}) {
+  try {
+    if (request.method === "GET") return action(await cardFor(conn, sym, env, now, get));
+    const body = await request.json().catch(() => null);
+    return action(await callFor(conn, sym, url.searchParams, body?.account, env, now, get));
+  } catch (e) {
+    if (e instanceof BadCall || e instanceof NotFound || e instanceof Refused) return action({ message: e.message }, e.status);
+    console.error("call", e);
+    return action({ message: "The chain could not be read. Try again." }, 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/api/health") return cachedHealth(url, env, ctx);
+    const m = /^\/api\/call\/([A-Za-z]{1,10})\/?$/.exec(url.pathname);
+    if (m && request.method === "OPTIONS") return new Response(null, { status: 204, headers: ACTION_HEADERS });
+    if (m && (request.method === "GET" || request.method === "POST")) return call(request, url, m[1], env);
     return json({ ok: false, error: "not found" }, 404);
   },
 };

@@ -4,50 +4,7 @@ import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { stook } from "@sooth/sdk-solana";
 import { COINS, NotFound, Refused, coinOf, hexBytes, nextIndex, phaseOf, resolveRound, roundSummary } from "../src/round.mjs";
 import { cachedHealth, health } from "../src/index.mjs";
-import { account, fakeConn, feeMintBytes, houseBytes, key, ladderBytes, mintAccount, openLadder, seriesBytes } from "./fixtures.mjs";
-
-// The SOL feed, as a FEED_OVERRIDES entry points KNOTS at it on devnet.
-const SOL = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
-/** 11:00 New York on Thursday 2026-12-03 (EST), in ms; that day's round closes 21:00 UTC. */
-const THU_11_NY = Date.UTC(2026, 11, 3, 16, 0, 0);
-const SETTLES = BigInt(Date.UTC(2026, 11, 3, 21, 0, 0) / 1000);
-/** 21:30 UTC the same Thursday: after the bell, before a keeper has collected. */
-const THU_AFTER_BELL = Date.UTC(2026, 11, 3, 21, 30, 0);
-const DAY = 86_400n;
-
-/**
- * A devnet world for one coin: its mint, series, house and (optionally) the
- * round whose bell is next at `now`. `house` is "today" (the house's money is
- * in that round), "idle", or "yesterday" (still in the round before it).
- */
-function world({ house = "today", ladder = true, override = true, now = THU_11_NY, clock, status = "open" } = {}) {
-  const mint = key();
-  const env = {
-    DEVNET_MINTS: JSON.stringify({ KNOTS: mint.toBase58() }),
-    FEED_OVERRIDES: override ? JSON.stringify({ KNOTS: { symbol: "SOL", name: "Solana", feedId: SOL, dp: 2 } }) : "",
-  };
-  const feedHex = override ? SOL : COINS.KNOTS.anchor.feedId;
-  const feedId = hexBytes(feedHex);
-  const series = stook.deriveSeries(feedId, mint, 0);
-  const sBytes = seriesBytes({ feedId, quoteMint: mint, clock });
-  const s = stook.decodeSeries(sBytes);
-  const index = nextIndex(s, now / 1000);
-  const ladderKey = stook.deriveLadderPda({ series, index });
-  const settlesAt = stook.closeOf(s, index);
-  const l = openLadder({ series, feedId, quoteMint: mint, index, settlesAt, status, settledBin: status === "settled" ? 40 : null });
-  const houseRound = house === "today" ? ladderKey : house === "yesterday" ? stook.deriveLadderPda({ series, index: index - 1 }) : null;
-  const accounts = new Map([
-    [series.toBase58(), account(sBytes)],
-    [stook.deriveHouse(series).toBase58(), account(houseBytes({ series, quoteMint: mint, round: houseRound }))],
-    [mint.toBase58(), mintAccount(feeMintBytes())],
-  ]);
-  if (ladder) accounts.set(ladderKey.toBase58(), account(ladderBytes(l)));
-  if (house === "yesterday") {
-    const y = openLadder({ series, feedId, quoteMint: mint, index: index - 1, settlesAt: stook.closeOf(s, index - 1), status: "settled", settledBin: 40 });
-    accounts.set(houseRound.toBase58(), account(ladderBytes(y)));
-  }
-  return { env, mint, series, s, ladderKey, houseRound, l, index, accounts, feedId };
-}
+import { DAY, SETTLES, SOL, THU_11_NY, THU_AFTER_BELL, world, account, fakeConn, feeMintBytes, houseBytes, key, ladderBytes, mintAccount, openLadder, seriesBytes } from "./fixtures.mjs";
 
 test("a symbol resolves to its devnet mint and the overriding feed", () => {
   const w = world();
