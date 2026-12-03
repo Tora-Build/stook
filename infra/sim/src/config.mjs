@@ -12,10 +12,8 @@ import { join } from "node:path";
  * twin, from DEVNET_MINTS; the mainnet mints are never used here.
  */
 export const COINS = [
-  { symbol: "STOOK", decimals: 6, feedId: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", feed: "BTC" },
-  { symbol: "ZCAT", decimals: 9, feedId: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace", feed: "ETH" },
-  { symbol: "KNOTS", decimals: 6, feedId: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", feed: "SOL" },
-  { symbol: "GP", decimals: 6, feedId: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c", feed: "DOGE" },
+  { symbol: "ZCAT", decimals: 9, feedId: "636f696e6765636b6f3a7a636173680000000000000000000000000000000000", feed: "ZEC" },
+  { symbol: "SI", decimals: 6, feedId: "636f696e6765636b6f3a6e76696469612d7873746f636b000000000000000000", feed: "NVDAx" },
 ];
 
 export const LAMPORTS = 1_000_000_000;

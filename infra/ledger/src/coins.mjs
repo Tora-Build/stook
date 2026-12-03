@@ -14,6 +14,9 @@ export const FEEDS = {
   ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace: { coin: "ZCAT", symbol: "ETH", name: "Ether", dp: 2 },
   ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d: { coin: "KNOTS", symbol: "SOL", name: "Solana", dp: 2 },
   dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c: { coin: "GP", symbol: "DOGE", name: "Dogecoin", dp: 4 },
+  // CoinGecko feeds (`coingecko:<coin id>`)
+  "636f696e6765636b6f3a7a636173680000000000000000000000000000000000": { coin: "ZCAT", symbol: "ZEC", name: "Zcash", dp: 2 },
+  "636f696e6765636b6f3a6e76696469612d7873746f636b000000000000000000": { coin: "SI", symbol: "NVDAx", name: "Nvidia", dp: 2 },
   // mainnet anchors (lib/coins.ts COINS)
   "45541ba20dabe3e68b11405564e749ac0119de0e5f4a1aa441e60e3335b737c8": { coin: "STOOK", symbol: "POLY", name: "Polymarket", dp: 2 },
   "2817b78438c769357182c04346fddaad1178c82f4048828fe0997c3c64624e14": { coin: "STOOK", symbol: "SPYx", name: "S&P 500", dp: 2 },

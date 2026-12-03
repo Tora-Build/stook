@@ -48,6 +48,10 @@ const ALL_COINS: Coin[] = [
     anchor: { symbol: "ZEC", name: "Zcash", mint: "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS", logo: "/logos/zec.svg", feedId: "be9b59d178f0d6a97ab4c343bff2aa69caa1eaae3e9048a65788c529b125bb24", hours: "24/7", dp: 2 },
   },
   {
+    symbol: "SI", name: "Super Inu", logo: "/logos/si.jpg", mint: "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP", decimals: 6, feeBps: 100,
+    anchor: { symbol: "NVDAx", name: "Nvidia", mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh", logo: "/logos/nvdax.png", feedId: "4244d07890e4610f46bbde67de8f43a4bf8b569eebe904f136b469f148503b7f", hours: "24/7", dp: 2 },
+  },
+  {
     symbol: "KNOTS", name: "KNOTS", logo: "/logos/knots.png", mint: "8RVBk8vxLiUHueLUW1f4izFVqN3nWippLhkohKg6EGkS", decimals: 6, feeBps: 300,
     anchor: { symbol: "STONK", name: "STONK", mint: "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx", logo: "/logos/stonk.png", feedId: "f68272be1240150c36b54dce26a9b75f62f507a94f49f43533a5050c77e07049", hours: "24/7", dp: 4 },
   },
@@ -57,12 +61,12 @@ const ALL_COINS: Coin[] = [
   },
 ];
 
-/** The tables on the street: ZCAT only, for now. */
-export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT");
+/** The tables on the street. */
+export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI");
 /** Every coin that ever had a table: calls and house shares held in one that
  *  left must still be named, listed and collected. */
 export const EVERY_COIN: Coin[] = ALL_COINS;
-/** Whether coins listed by anyone are shown. Off while the street has one table. */
+/** Whether coins listed by anyone are shown. Off while the street has two tables. */
 export const SHOW_LISTED: boolean = false;
 
 /**

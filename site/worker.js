@@ -8,7 +8,6 @@ const FEED_IDS = new Set(FEEDS.map((f) => f.id.toLowerCase()));
 // The live price's fallback for the crypto feeds (/pyth), by Pyth feed id.
 const LIVE_FALLBACK = {
   e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43: "BTC-USD",
-  ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace: "ETH-USD",
   ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d: "SOL-USD",
   dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c: "DOGE-USD",
 };
@@ -18,14 +17,8 @@ const LIVE_FALLBACK = {
 // GeckoTerminal); settlement on chain is Pyth and only Pyth. Cached at the
 // edge so the sources see one request a minute, not one per visitor.
 const COINS = {
-  ZCAT: { kind: "yahoo", symbol: "ZEC-USD" },   // CoinGecko rate-limits Cloudflare egress; Yahoo carries ZEC 24/7
-  // STONK trades on a Raydium CLMM pool against SPYx. The pool's state is read
-  // straight from the chain (no aggregator, no rate limit) and priced in
-  // dollars through SPY. No intraday series for it: the pool's own history
-  // buffer is minutes long, and the aggregators that keep one throttle
-  // Cloudflare's shared addresses.
-  KNOTS: { kind: "raydium-clmm", pool: "7a8xxAJBELDo6P9dikSYctdw6ce8F4mWr3ahcAD8Ao49", quoteSymbol: "SPY", quoteDecimals: 8, baseDecimals: 9 },
-  GP: { kind: "yahoo", symbol: "GLD" },
+  ZCAT: { kind: "coingecko", id: "zcash", fallback: { kind: "yahoo", symbol: "ZEC-USD" } },
+  SI: { kind: "coingecko", id: "nvidia-xstock", fallback: { kind: "yahoo", symbol: "NVDA" } },
 };
 const UA = { "user-agent": "Mozilla/5.0 stook-street", accept: "application/json" };
 
@@ -33,26 +26,29 @@ const UA = { "user-agent": "Mozilla/5.0 stook-street", accept: "application/json
 // shows what a trade costs and pays in dollars as well as in the coin.
 const BASE_MINTS = {
   ZCAT: "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
-  KNOTS: "8RVBk8vxLiUHueLUW1f4izFVqN3nWippLhkohKg6EGkS",
-  GP: "HTmQz7My6MehV7bjhJ6jde8nDND1yvsz68d24LP7YgUQ",
+  SI: "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
 };
 
 /** Jupiter's price API for the coins: { ZCAT: { usd, change24h }, … }; a coin it lacks is left out. */
 async function coinQuotes(env) {
-  // CoinGecko's on-chain price for ZCAT when its key is set (COINGECKO_API_KEY);
-  // Jupiter for the rest, and for ZCAT too while CoinGecko does not answer.
-  const [cg, out] = await Promise.all([geckoZcat(env), jupiterQuotes().catch((e) => { if (env.COINGECKO_API_KEY) return {}; throw e; })]);
-  return cg ? { ...out, ZCAT: cg } : out;
+  // CoinGecko's on-chain prices (COINGECKO_API_KEY); Jupiter for a coin it
+  // did not answer for.
+  const [cg, out] = await Promise.all([geckoCoins(env), jupiterQuotes().catch((e) => { if (env.COINGECKO_API_KEY) return {}; throw e; })]);
+  return { ...out, ...cg };
 }
-async function geckoZcat(env) {
-  if (!env.COINGECKO_API_KEY) return null;
+/** CoinGecko with the paid key when there is one. The key is only ever a header. */
+const gecko = (env, path) => fetch((env?.COINGECKO_API_KEY ? "https://pro-api.coingecko.com" : "https://api.coingecko.com") + "/api/v3" + path, { headers: { ...UA, ...(env?.COINGECKO_API_KEY ? { "x-cg-pro-api-key": env.COINGECKO_API_KEY } : {}) }, signal: AbortSignal.timeout(4000) });
+async function geckoCoins(env) {
+  if (!env.COINGECKO_API_KEY) return {};
   try {
-    const mint = BASE_MINTS.ZCAT;
-    const r = await fetch(`https://pro-api.coingecko.com/api/v3/onchain/simple/networks/solana/token_price/${mint}?include_24hr_price_change=true`, { headers: { ...UA, "x-cg-pro-api-key": env.COINGECKO_API_KEY }, signal: AbortSignal.timeout(4000) });
-    const a = r.ok ? (await r.json())?.data?.attributes : null;
-    const usd = Number(a?.token_prices?.[mint]), chg = a?.h24_price_change_percentage?.[mint];
-    return usd > 0 ? { usd, change24h: chg == null ? null : Number(chg), source: "coingecko" } : null;
-  } catch { return null; }
+    const r = await gecko(env, `/onchain/simple/networks/solana/token_price/${Object.values(BASE_MINTS).join(",")}?include_24hr_price_change=true`);
+    const a = r.ok ? (await r.json())?.data?.attributes : null, out = {};
+    for (const [sym, mint] of Object.entries(BASE_MINTS)) {
+      const usd = Number(a?.token_prices?.[mint]), chg = a?.h24_price_change_percentage?.[mint];
+      if (usd > 0) out[sym] = { usd, change24h: chg == null ? null : Number(chg), source: "coingecko" };
+    }
+    return out;
+  } catch { return {}; }
 }
 async function jupiterQuotes() {
   const MINTS = BASE_MINTS;
@@ -118,8 +114,12 @@ async function series(src, record = false) {
     return r.timestamp.map((t, i) => [t, close[i]]).filter((p) => p[1] != null);
   }
   if (src.kind === "coingecko") {
-    const j = await (await fetch(`https://api.coingecko.com/api/v3/coins/${src.id}/market_chart?vs_currency=usd&days=1`, { headers: UA })).json();
-    return j.prices.map(([ms, p]) => [Math.floor(ms / 1000), p]);
+    try {
+      const r = await gecko(src.env, `/coins/${src.id}/market_chart?vs_currency=usd&days=1`);
+      const pts = r.ok ? (await r.json()).prices.map(([ms, p]) => [Math.floor(ms / 1000), p]) : [];
+      if (pts.length) return pts;
+    } catch { /* the fallback */ }
+    return src.fallback ? series(src.fallback) : [];
   }
   if (src.kind === "geckoterminal") {
     const r = await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${src.pool}/ohlcv/minute?aggregate=15&limit=96`, { headers: UA });
@@ -134,7 +134,9 @@ async function series(src, record = false) {
 // coin's own dollar price and move, and the time to the bell.
 // A coin's ticker, where it differs from its key here.
 const TICKER = {};
-const ANCHORS = { ZCAT: ["Zcash", 2], KNOTS: ["STONK", 4], GP: ["gold", 2] };
+const ANCHORS = { ZCAT: ["Zcash", 2], SI: ["Nvidia", 2] };
+// The test build's feeds, the text `coingecko:<coin id>` (program: posted_oracle).
+const GECKO_FEEDS = Object.fromEntries(Object.values(COINS).map((c) => [[...`coingecko:${c.id}`].map((x) => x.charCodeAt(0).toString(16)).join("").padEnd(64, "0"), c.id]));
 
 /** A coin page's link preview: crawlers read the HTML and run no script, so the
  *  page's title and description are set here, on the way out. Anything else
@@ -158,10 +160,8 @@ async function videoRange(request, res) {
 
 function coinPreview(url, res) {
   const call = url.pathname.match(/^\/call\/([A-Za-z]+)\/?$/), paid = call && call[1].toUpperCase();
-  // On devnet a coin can follow another price than its own, so a call link's
-  // preview names the coin it pays and leaves the price to the page.
-  if (paid === "ZCAT" && (res.headers.get("content-type") || "").includes("text/html")) {
-    const t = `Call today's close, paid in ${paid} · Stook Street`, d = "Where will the price be at 4 PM New York? The closer you are, the more it pays.";
+  if (ANCHORS[paid] && (res.headers.get("content-type") || "").includes("text/html")) {
+    const t = `Where will ${ANCHORS[paid][0]} close? Paid in ${paid} · Stook Street`, d = "Where will the price be at 4 PM New York? The closer you are, the more it pays.";
     const put = (v) => ({ element(e) { e.setAttribute("content", v); } });
     return new HTMLRewriter()
       .on("title", { element(e) { e.setInnerContent(t); } })
@@ -187,12 +187,12 @@ async function floorData(env) {
   const [tape, coins] = await Promise.all([fromTape(env, "/prices").catch(() => null), coinQuotes(env).catch(() => ({}))]);
   const bell = bellIn();
   // The floor and its chatter: the coins that have a table.
-  const out = await Promise.all(["ZCAT"].map(async (k) => {
+  const out = await Promise.all(Object.keys(ANCHORS).map(async (k) => {
     let p = null, chg = null;
-    const t = tape?.[k];
+    const t = COINS[k].kind === "coingecko" ? null : tape?.[k];
     if (typeof t?.price === "number") { p = t.price; chg = typeof t.change24h === "number" ? t.change24h : null; }
     else {
-      try { const pts = await series({ ...COINS[k], kv: env.SERIES, key: k }); const l = pts[pts.length - 1], f = pts[0]; if (l) { p = l[1]; chg = pts.length > 1 ? (l[1] / f[1] - 1) * 100 : null; } } catch {}
+      try { const pts = await series({ ...COINS[k], env, kv: env.SERIES, key: k }); const l = pts[pts.length - 1], f = pts[0]; if (l) { p = l[1]; chg = pts.length > 1 ? (l[1] / f[1] - 1) * 100 : null; } } catch {}
     }
     const [anchor, dp] = ANCHORS[k] ?? [k, 2];
     return { coin: k, ticker: TICKER[k] ?? k, anchor, dp, price: p, chg, usd: coins[k]?.usd ?? null, usdChg: coins[k]?.change24h ?? null, bell };
@@ -264,11 +264,18 @@ export default {
     }
     if (url.pathname === "/pyth") {
       const id = (url.searchParams.get("id") ?? "").toLowerCase().replace(/^0x/, "");
-      if (!FEED_IDS.has(id)) return new Response(JSON.stringify({ error: "unknown feed" }), { status: 404, headers: { "content-type": "application/json" } });
+      const coinId = Object.hasOwn(GECKO_FEEDS, id) ? GECKO_FEEDS[id] : null;
+      if (!coinId && !FEED_IDS.has(id)) return new Response(JSON.stringify({ error: "unknown feed" }), { status: 404, headers: { "content-type": "application/json" } });
       const cache = caches.default, key = new Request(`${url.origin}/pyth?id=${id}`);
       const hit = await cache.match(key); if (hit) return hit;
       let body, status = 200;
-      try {
+      if (coinId) {
+        try {
+          const q = (await (await gecko(env, `/simple/price?ids=${coinId}&vs_currencies=usd&include_last_updated_at=true`)).json())?.[coinId];
+          if (!(q?.usd > 0)) throw new Error("coingecko");
+          body = { price: String(Math.round(q.usd * 1e8)), conf: "0", expo: -8, publishTime: q.last_updated_at, source: "coingecko" };
+        } catch { body = { error: "unavailable" }; status = 502; }
+      } else try {
         if (!env.PYTH_API_KEY) throw new Error("no key");
         const r = await fetch(`https://hermes.pyth.network/v2/updates/price/latest?ids%5B%5D=${id}&parsed=true&encoding=hex`, { headers: { authorization: `Bearer ${env.PYTH_API_KEY}` } });
         const p = (await r.json())?.parsed?.[0]?.price;
@@ -428,12 +435,13 @@ export default {
     if (url.pathname === "/chart") {
       // by coin (its anchor), or by a plain symbol Yahoo carries — used for
       // crypto feeds and for custom rounds
-      const SYMS = { BTC: "BTC-USD", ETH: "ETH-USD", SOL: "SOL-USD", DOGE: "DOGE-USD", XRP: "XRP-USD", BNB: "BNB-USD", ZEC: "ZEC-USD", SPY: "SPY", GLDx: "GLD", GLD: "GLD", SPYx: "SPY" };
+      const BY_ANCHOR = { ZEC: "ZCAT", NVDAx: "SI" };
+      const SYMS = { BTC: "BTC-USD", SOL: "SOL-USD", DOGE: "DOGE-USD", XRP: "XRP-USD", BNB: "BNB-USD", SPY: "SPY", GLDx: "GLD", GLD: "GLD", SPYx: "SPY" };
       const sym = url.searchParams.get("sym");
       const coinKey = url.searchParams.get("coin");
-      const coin = sym ? (Object.hasOwn(SYMS, sym) ? { kind: "yahoo", symbol: SYMS[sym] } : sym === "STONK" ? { ...COINS.KNOTS, kv: env.SERIES, key: "KNOTS" } : null) : coinKey && Object.hasOwn(COINS, coinKey) ? { ...COINS[coinKey], kv: env.SERIES, key: coinKey } : null;
+      const coin = sym && Object.hasOwn(BY_ANCHOR, sym) ? { ...COINS[BY_ANCHOR[sym]], env } : sym ? (Object.hasOwn(SYMS, sym) ? { kind: "yahoo", symbol: SYMS[sym] } : null) : coinKey && Object.hasOwn(COINS, coinKey) ? { ...COINS[coinKey], env, kv: env.SERIES, key: coinKey } : null;
       if (!coin) return new Response("unknown coin", { status: 404 });
-      const tapeCoin = coinKey || Object.keys(COINS).find((k) => COINS[k].symbol === SYMS[sym]) || (sym === "STONK" ? "KNOTS" : null);
+      const tapeCoin = coin.kind === "coingecko" ? null : coinKey;
       const t = tapeCoin ? await fromTape(env, `/candles?coin=${tapeCoin}&res=300`) : null;
       if (t?.candles?.length > 12) { body = { points: t.candles.map((c) => [c[0], c[4]]), source: "pool" }; maxAge = 30; }
       else { try { body = { points: await series(coin) }; } catch (e) { body = { points: [], error: String(e).slice(0, 100) }; } maxAge = 300; }
@@ -442,9 +450,9 @@ export default {
       // lacks falls through to the market-data sources below.
       body = {};
       const tape = await fromTape(env, "/prices");
-      if (tape) for (const [sym, q] of Object.entries(tape)) if (Object.hasOwn(COINS, sym) && typeof q?.price === "number") body[sym] = { price: q.price, at: q.at, change24h: q.change24h ?? null, source: "pool" };
+      if (tape) for (const [sym, q] of Object.entries(tape)) if (Object.hasOwn(COINS, sym) && COINS[sym].kind !== "coingecko" && typeof q?.price === "number") body[sym] = { price: q.price, at: q.at, change24h: q.change24h ?? null, source: "pool" };
       await Promise.all(Object.entries(COINS).filter(([sym]) => !body[sym]).map(async ([sym, src0]) => {
-        const src = { ...src0, kv: env.SERIES, key: sym };
+        const src = { ...src0, env, kv: env.SERIES, key: sym };
         const qkey = new Request(`${url.origin}/q/${sym}`);
         try {
           const pts = await series(src);

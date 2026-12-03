@@ -8,7 +8,7 @@ import { fmtCompact } from "./format";
 // estimate (≈) under the coin, except where dollars are the only way to add
 // coins up or are what you type. One price per coin, fetched once a minute
 // from Jupiter through the site's `/coins` route and shared by every place on
-// the page, so no two numbers disagree. The mock USDC is a dollar. Display
+// the page, so no two numbers disagree. The test USDC is a dollar. Display
 // only: nothing on chain reads it.
 
 /** Dollars per whole coin, by symbol, from the same fetch as `useCoinQuotes`. */

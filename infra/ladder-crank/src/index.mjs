@@ -51,6 +51,7 @@ import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import pyth from "./pyth.cjs";
 import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
+import { geckoPrices, geckoRouted } from "./gecko.mjs";
 const { PythSolanaReceiver } = pyth;
 
 const RPC_URL = process.env.RPC_URL ?? "https://soo-rpc.zak-a35.workers.dev";
@@ -125,6 +126,12 @@ export function chainSenders(connection, payer) {
       // A pool is on chain too: its observation account rides after it
       // (`pools.mjs`), and reading a hundred entries costs more.
       if (vaas?.pool) return sendAndConfirmTransaction(connection, new Transaction().add(...stook.withHeap(makeIxs(vaas.pool).map((ix) => stook.withObservation(ix, vaas.observation)), Math.max(units, 300_000), PRIORITY)), [payer]);
+      // A CoinGecko price (`gecko.mjs`): posted and read in one transaction.
+      if (vaas?.posted) {
+        const { account, feedId, at, price, exists } = vaas.posted;
+        const first = exists ? [] : [stook.postPriceIx({ poster: payer.publicKey, feedId, at, price })];
+        return sendAndConfirmTransaction(connection, new Transaction().add(...stook.withHeap([...first, ...makeIxs(account)], units + 60_000, PRIORITY)), [payer]);
+      }
       // The push feed is already on chain: nothing to post or close.
       if (vaas?.push) return sendAndConfirmTransaction(connection, new Transaction().add(...stook.withHeap(makeIxs(vaas.push), units, PRIORITY)), [payer]);
       const receiver = new PythSolanaReceiver({ connection, wallet: new Wallet(payer) });
@@ -217,6 +224,8 @@ const FEED_COINS = {
   "2817b784": ["STOOK", "S&P 500"], "be9b59d1": ["ZCAT", "Zcash"], "f68272be": ["KNOTS", "STONK"], "e7d1138d": ["GP", "Gold"],
   "e62df6c8": ["STOOK", "BTC"], "ff61491a": ["ZCAT", "ETH"], "ef0d8b6f": ["KNOTS", "SOL"], "dcef50dd": ["GP", "DOGE"],
 };
+// CoinGecko feeds, by coin id.
+const GECKO_COINS = { zcash: ["ZCAT", "Zcash"], "nvidia-xstock": ["SI", "Nvidia"] };
 const SITE = process.env.SITE_URL ?? "https://stookstreet.xyz";
 
 /** A line for Telegram about a round the keeper just moved; null for rounds of
@@ -224,7 +233,7 @@ const SITE = process.env.SITE_URL ?? "https://stookstreet.xyz";
  *  times a day). A daily round funded late is short too, and still noted. */
 export function roundNote(step, pubkey, ladder, parsed, extra = "", periodSecs = 0) {
   if (periodSecs > 0 && periodSecs < 6 * 3600) return null;
-  const [coin, on] = FEED_COINS[hex(ladder.feedId).slice(0, 8)] ?? ["A", "its feed"];
+  const [coin, on] = GECKO_COINS[stook.postedCoinId(ladder.feedId)] ?? FEED_COINS[hex(ladder.feedId).slice(0, 8)] ?? ["A", "its feed"];
   const px = parsed ? Number(parsed.price.price) * 10 ** parsed.price.expo : null;
   const price = px == null ? "" : ` at ${px.toLocaleString("en-US", { maximumFractionDigits: px < 10 ? 4 : 2 })}`;
   const when = new Date(Number(ladder.settlesAt) * 1000).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -681,8 +690,9 @@ export async function main(argv = process.argv.slice(2)) {
   const past = fromHistory ? { history: historyPrices(historyConnection(process.env.HISTORY_RPC_URL ?? process.env.LEDGER_RPC_URL ?? RPC_URL)) } : {};
   // Pool-fed anchors answer from their pool, whatever the Pyth source.
   const pools = poolPrices(connection);
+  const gecko = geckoPrices(connection);
   const prices = ORACLE_SOURCE === "push" ? pushPrices(connection) : hermes;
-  const keeper = createKeeper({ connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: routed(pools, prices), history: routed(pools, past.history ?? prices) });
+  const keeper = createKeeper({ connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)) });
   console.log(new Date().toISOString(), "oracle:", ORACLE_SOURCE === "push" ? "Pyth push feeds on chain" : `Hermes at ${HERMES}`, "· past closes:", fromHistory ? "chain history" : "the same");
 
   if (mode.watch) {

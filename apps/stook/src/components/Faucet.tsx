@@ -1,4 +1,4 @@
-// Devnet only: hands the connected wallet the mock USDC and every street
+// Devnet only: hands the connected wallet the test USDC and every street
 // coin's devnet twin, in one transaction. The mint authority ships in the
 // bundle on purpose: the tokens are worthless and handing them out is the
 // faucet's job. Each coin comes as about $1,000 at its live price, so a

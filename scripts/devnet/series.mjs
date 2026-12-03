@@ -1,5 +1,5 @@
 // Open each coin's daily series (protocol authority). A new series has no
-// volatility: the keeper backfills its last closes from Pyth (series_observe)
+// volatility: the keeper backfills its last closes from CoinGecko (series_observe)
 // and it takes rounds once it has learned from twenty.
 //
 //   node series.mjs show                 every coin's series and what tomorrow's round would be
@@ -18,13 +18,9 @@ const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(proc
 const env = readFileSync(new URL("../../apps/stook/.env.local", import.meta.url), "utf8");
 const MINTS = JSON.parse(env.match(/VITE_DEVNET_MINTS=(.*)/)[1]);
 
-// Devnet runs each coin on a crypto feed (VITE_FEED_OVERRIDES in the app's build).
-const COINS = {
-  STOOK: { feed: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", yahoo: "BTC-USD" },
-  ZCAT: { feed: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace", yahoo: "ETH-USD" },
-  KNOTS: { feed: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", yahoo: "SOL-USD" },
-  GP: { feed: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c", yahoo: "DOGE-USD" },
-};
+// Devnet rounds run on CoinGecko prices the keeper posts (VITE_FEED_OVERRIDES in the app's build).
+const hexOf = (id) => Buffer.from(stook.postedFeedId(id)).toString("hex");
+const COINS = { ZCAT: { feed: hexOf("zcash") }, SI: { feed: hexOf("nvidia-xstock") } };
 const hexBytes = (h) => Uint8Array.from(h.match(/.{2}/g).map((b) => parseInt(b, 16)));
 
 const cmd = process.argv[2] ?? "show";
@@ -51,6 +47,6 @@ for (const [coin, { feed }] of Object.entries(COINS)) {
       closeSecs: period ? 0 : 16 * 3600, clock: period ? stook.CLOCK_UTC : stook.CLOCK_NEW_YORK,
     });
     const sig = await sendAndConfirmTransaction(c, new Transaction().add(...stook.withHeap([ix])), [payer]);
-    console.log(label, "created; learning from Pyth closes", sig);
+    console.log(label, "created; learning past closes", sig);
   }
 }

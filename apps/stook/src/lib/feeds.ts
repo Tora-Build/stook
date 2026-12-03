@@ -14,10 +14,10 @@ export interface Feed {
   dp: number;
 }
 
-import { COINS } from "./coins";
+import { COINS, anchorOf } from "./coins";
 
 export const FEEDS: Feed[] = catalogue as Feed[];
-const ANCHORS: Feed[] = COINS.filter((c) => c.anchor.feedId).map((c) => ({ id: c.anchor.feedId, symbol: c.anchor.symbol, name: c.anchor.name, kind: "stock", dp: c.anchor.dp }));
+const ANCHORS: Feed[] = COINS.flatMap((c) => [c.anchor, anchorOf(c)]).filter((a) => a.feedId).map((a) => ({ id: a.feedId, symbol: a.symbol, name: a.name, kind: "stock", dp: a.dp }));
 export const feedByHex = (hex: string): Feed =>
   ANCHORS.find((f) => f.id === hex) ?? FEEDS.find((f) => f.id === hex) ?? { id: hex, symbol: hex.slice(0, 6) + "…", name: "Custom feed", kind: "crypto", dp: 2 };
 export const feedHex = (id: Uint8Array) => Array.from(id, (b) => b.toString(16).padStart(2, "0")).join("");

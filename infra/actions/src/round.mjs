@@ -21,6 +21,7 @@ import { stook } from "@sooth/sdk-solana";
  */
 export const COINS = {
   ZCAT: { symbol: "ZCAT", anchor: { symbol: "ZEC", name: "Zcash", feedId: "be9b59d178f0d6a97ab4c343bff2aa69caa1eaae3e9048a65788c529b125bb24", dp: 2 } },
+  SI: { symbol: "SI", anchor: { symbol: "NVDAx", name: "Nvidia", feedId: "4244d07890e4610f46bbde67de8f43a4bf8b569eebe904f136b469f148503b7f", dp: 2 } },
   KNOTS: { symbol: "KNOTS", anchor: { symbol: "STONK", name: "STONK", feedId: "f68272be1240150c36b54dce26a9b75f62f507a94f49f43533a5050c77e07049", dp: 4 } },
   GP: { symbol: "GP", anchor: { symbol: "GLDx", name: "Gold", feedId: "e7d1138d0083368634087268c64b7bea0b4101a6365f83915cba9e76a8364b96", dp: 2 } },
 };

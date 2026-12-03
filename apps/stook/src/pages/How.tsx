@@ -97,7 +97,7 @@ export function How() {
                 <p>Trading closes a little before the bell: the <b>lock</b>. Your calls ride to 4 PM New York, when the close lands on one floor. Calls that pay there win; the rest win nothing. Nobody picks the result.</p>
                 <p>Then <b>collect</b>: the round page and Yours show what you won, and one button sends it to your wallet.</p>
                 <Details>
-                  <p>The round takes the anchor's price at the close itself: Pyth's price, which must come within 30 seconds, or for an anchor priced from its trading pool, the pool's average over the last ten minutes. If it came late or unsure the round is <b>void</b>: deposits come back first and open calls share the rest. With no price at all, a round can be voided a week after the close. Nobody can void a round that could settle.</p>
+                  <p>The round takes the anchor's price at the close itself: <b>CoinGecko's price</b>, or for an anchor priced from its Raydium pool, the pool's average over the last ten minutes. The price for a close is written on chain once and never changes. With no price at all, a round can be <b>void</b> a week after the close: deposits come back first and open calls share the rest.</p>
                 </Details>
                 <p className="how-try"><span className="how-try-tag">TRY IT</span>Ring the bell.</p>
               </>}

@@ -22,7 +22,6 @@ export const LISTABLE: Record<string, Anchor> = {
   be9b59d178f0d6a97ab4c343bff2aa69caa1eaae3e9048a65788c529b125bb24: { symbol: "ZEC", name: "Zcash", mint: "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS", logo: "/logos/zec.svg", feedId: "be9b59d178f0d6a97ab4c343bff2aa69caa1eaae3e9048a65788c529b125bb24", hours: "24/7", dp: 2 },
   ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d: { symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112", logo: badge("SOL", 270), feedId: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d", hours: "24/7", dp: 2 },
   e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43: { symbol: "BTC", name: "Bitcoin", mint: "", logo: badge("BTC", 32), feedId: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", hours: "24/7", dp: 0 },
-  ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace: { symbol: "ETH", name: "Ether", mint: "", logo: badge("ETH", 230), feedId: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace", hours: "24/7", dp: 2 },
   "765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2": { symbol: "XAU", name: "Gold", mint: "", logo: badge("XAU", 45), feedId: "765d2ba906dbc32ca17cc11f5310a89e9ee1f6420508c63861f2f8ba4ee34bb2", hours: "weekdays", dp: 2 },
   dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c: { symbol: "DOGE", name: "Dogecoin", mint: "", logo: badge("DOGE", 40), feedId: "dcef50dd0a4cd2dcc17e45df1676dcb336a11a61c69df7a0299b0150c672d25c", hours: "24/7", dp: 4 },
 };
