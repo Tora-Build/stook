@@ -5,20 +5,27 @@ The Anchor program behind Stook: `sooth_core`, program id
 
 ```
 programs/sooth-core/src/
-├── lib.rs              # declare_id!, the 256 KB bump allocator, 21 handlers
+├── lib.rs              # declare_id!, the 256 KB bump allocator, 35 handlers
 ├── error.rs            # SoothCoreError, append-only
 ├── events.rs           # protocol events; market events sit beside their handlers
 ├── oracle.rs           # Pyth PriceUpdateV2 parser and the settlement-instant rule
+├── posted_oracle.rs    # CoinGecko prices posted by the keeper, devnet build only
+├── pool_oracle.rs      # Raydium CLMM pool, ten-minute average
 ├── token_guard.rs      # which Token-2022 mints a vault may hold, and on whose say-so
 ├── instructions/
 │   ├── ladder.rs       # a round: create, open, trade, LP join, settle, void,
 │   │                   #   redeem, LP claim, fees, sweep, close, mint approval
-│   ├── series.rs       # a coin's series: create, pause, observe a close
+│   ├── series.rs       # a coin's series: create, pause, seed, observe a close
+│   ├── house.rs        # a coin's house: deposit, withdraw, fund and collect its rounds
+│   ├── listing.rs      # self-serve listing: list, activate, reject a coin
+│   ├── listing_off.rs  # the stub for builds with listing off
 │   └── protocol.rs     # initialise, pause, treasury, authority hand-over
 ├── state/
 │   ├── ladder.rs       # Ladder (zero-copy, 1,928 B + 8 discriminator), LadderPosition,
 │   │                   #   LadderTranche (1,152 B + 8), MintApproval
 │   ├── series.rs       # Series (115 B + 8): the clock, and variance learned from closes
+│   ├── house.rs
+│   ├── listing.rs
 │   └── protocol_config.rs
 └── math/
     ├── wad.rs          # WAD fixed point, exact to 2^96 divisors
@@ -34,16 +41,20 @@ programs/sooth-core/src/
 | ----- | ------------ |
 | Protocol | `initialize_protocol`, `set_paused`, `set_treasury`, `transfer_authority`, `accept_authority` |
 | Quote mints | `approve_quote_mint`, `revoke_quote_mint` |
-| Series | `series_create`, `series_set` (pause only), `series_observe` |
+| Series | `series_create`, `series_set` (pause only), `series_seed`, `series_observe` |
+| House | `house_create`, `house_deposit`, `house_withdraw`, `house_cancel_deposit`, `house_claim`, `house_start`, `house_collect` |
+| Listing | `list_anchor_set`, `list_fee_set`, `coin_list`, `coin_activate`, `coin_reject` |
+| Prices | `post_price` (keeper wallet only, refused on mainnet) |
 | Round | `ladder_create`, `ladder_open`, `ladder_trade`, `ladder_lp_join`, `ladder_settle`, `ladder_void` |
 | Collection | `ladder_redeem`, `ladder_claim_lp`, `ladder_collect_fees`, `ladder_sweep`, `ladder_close` |
 
-The protocol authority creates and pauses series; everything after that is
-permissionless. Anyone may fund a day's round (`ladder_create`, up to 31 days
+The protocol authority creates and pauses series, and sets the listing anchors
+and fee. Only the keeper wallet may call `post_price`. The rest of a round's
+life needs no special wallet. Anyone may fund a day's round (`ladder_create`, up to 31 days
 ahead), teach a series a close, and open, settle, void, sweep and close
-rounds: each is a clock and oracle read that anyone may trigger. The oracle
-rule picks the one Pyth update for an instant (`prev_publish_time < t <=
-publish_time`), so who calls never changes the outcome; `docs/architecture.md`
+rounds: each is a clock and oracle read that anyone may trigger. Each
+price source has one price for an instant: the Pyth update, the pool average,
+or the posted price. So who calls never changes the outcome; `docs/architecture.md`
 has the rules for opening, settling and voiding.
 
 ## The one thing every caller must know

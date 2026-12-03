@@ -51,10 +51,66 @@ test("a price already on chain is the price, whatever CoinGecko says now", async
 
 test("a live price must be fresh", async () => {
   const q = (age) => make({ zcash: { usd: 900, last_updated_at: NOW - age } }).price(ZEC, "0", true);
-  const { parsed } = await q(60);
+  const { parsed } = await q(30);
   assert.equal(parsed.price.publish_time % 60, 0);
   assert.ok(parsed.price.publish_time <= NOW);
   assert.equal((await q(301)).parsed, undefined);
+});
+
+// A late open, with the quote and the chart answered apart.
+const OPENS = AT, LADDER = { feedId: stook.postedFeedId("zcash"), opensAt: BigInt(OPENS) };
+const late = async (now, quoteAt, points, connection = empty) => {
+  const logs = [], urls = [];
+  const get = async (url) => { urls.push(url); return { ok: true, json: async () => (url.includes("/simple/") ? { zcash: { usd: 900, last_updated_at: quoteAt } } : { prices: points.map(([t, p]) => [t * 1e3, p]) }) }; };
+  const r = await geckoPrices(connection, { now: () => now, get, log: (l) => logs.push(l) }).price(ZEC, "0", true);
+  return { ...r, logs, urls };
+};
+// What the program asks of it: a whole minute, not ahead of the clock, at most 900 s old.
+const accepted = (r, now) => {
+  const t = Number(r.vaas.posted.at);
+  assert.equal(t, r.parsed.price.publish_time);
+  assert.ok(t % 60 === 0 && t <= now - 20 && t >= now - 900, `${now - t}s old`);
+  assert.equal(stook.openProblem(r.parsed, LADDER, BigInt(now)), null);
+};
+
+test("a late open takes the quote, stamped with the quote's own minute", async () => {
+  const now = OPENS + 700;
+  const r = await late(now, OPENS + 430, []);   // 270 s old
+  assert.equal(r.vaas.posted.at, BigInt(OPENS + 420));
+  assert.equal(r.urls.length, 1);
+  accepted(r, now);
+});
+
+test("an old quote's age is logged, and the newest chart point under 300 s old opens the round", async () => {
+  const now = OPENS + 700;
+  const r = await late(now, now - 301, [[OPENS + 600, 910], [OPENS + 300, 905], [OPENS + 725, 999]]);
+  assert.deepEqual([r.parsed.price.price, r.vaas.posted.at], [String(910e8), BigInt(OPENS + 600)]);
+  assert.deepEqual(r.logs, ["coingecko: zcash quote refused, 301s old"]);
+  accepted(r, now);
+  // the first point of its minute, as the rule for an instant has it
+  const two = await late(now, 0, [[OPENS + 600, 910], [OPENS + 630, 912]]);
+  assert.equal(two.parsed.price.price, String(910e8));
+  // 300 s old, or ahead of the clock: neither opens
+  assert.equal((await late(now, now - 301, [[now - 300, 905], [now + 5, 911]])).parsed, undefined);
+  assert.equal((await late(now, now + 5, [])).parsed, undefined);
+});
+
+test("a late open never puts a quote on a minute that can be a close", async () => {
+  const now = OPENS + 700, quoteAt = OPENS + 610;
+  assert.equal((await late(now, quoteAt, [])).parsed, undefined);
+  const r = await late(now, quoteAt, [[OPENS + 600, 910]]);
+  assert.deepEqual([r.parsed.price.price, r.vaas.posted.at], [String(910e8), BigInt(OPENS + 600)]);
+  accepted(r, now);
+});
+
+test("a half-hour close is answered for a day, from five-minute points", async () => {
+  const at = AT - 1_800, g = make({ prices: [[at * 1e3, 880]] }, { now: at + 20 * 3600 });
+  assert.equal((await g.price(ZEC, String(at))).parsed.price.price, String(880e8));
+  assert.match(calls[0].url, new RegExp(`from=${at - 600}&to=${at + 900}$`));
+});
+
+test("an empty history is a fault, not a close without a price", async () => {
+  await assert.rejects(make({ prices: [] }, { now: AT + 2 * 86_400 }).price(ZEC, String(AT)), /empty history/);
 });
 
 test("the key goes in the header of the paid API only, and an error throws without it", async () => {

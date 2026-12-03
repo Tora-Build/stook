@@ -21,7 +21,7 @@ export function useUsdRates() {
 export function useCoinQuotes() {
   return useQuery({
     queryKey: ["coins"],
-    queryFn: async () => bySymbol((await (await fetch("/coins")).json()) as Record<string, { usd: number; change24h: number | null }>),
+    queryFn: async () => bySymbol((await (await fetch("/coins", { cache: "no-store" })).json()) as Record<string, { usd: number; change24h: number | null }>),
     refetchInterval: 60_000,
     staleTime: 60_000,
   });

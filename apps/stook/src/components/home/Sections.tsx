@@ -129,7 +129,7 @@ export function LastBells({ r }: { r: StreetRound }) {
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async () => {
-      const res = await fetch(`/days?${new URLSearchParams({ coin: keyOf(r.coin), from: String(to - 9), to: String(to) })}`);
+      const res = await fetch(`/days?${new URLSearchParams({ coin: keyOf(r.coin), from: String(to - 9), to: String(to) })}`, { cache: "no-store" });
       if (!res.ok || !res.headers.get("content-type")?.includes("json")) return [] as LedgerDay[];
       return ((await res.json()).days ?? []) as LedgerDay[];
     },

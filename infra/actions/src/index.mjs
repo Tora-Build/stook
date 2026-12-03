@@ -4,6 +4,11 @@
 
 import { COINS, NotFound, Refused, connectionFor, resolveRound, roundSummary } from "./round.mjs";
 import { BadCall, callFor, cardFor, collectCardFor, collectFor } from "./call.mjs";
+import { ipHash, ourOrigin, sponsorFor, sponsorOn, sponsorState } from "./sponsor.mjs";
+import { SponsorLimits, limitsFor } from "./limits.mjs";
+
+// The Durable Object's class, named in wrangler.toml.
+export { SponsorLimits };
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -83,10 +88,36 @@ export const call = (request, url, sym, env, { conn = connectionFor(env), now = 
 export const collect = (request, url, ladder, env, { conn = connectionFor(env) } = {}) =>
   answer(request, () => collectCardFor(conn, ladder, url.searchParams, env), (account) => collectFor(conn, ladder, url.searchParams, account, env));
 
+/** GET (may this wallet have a free first call?) and POST (build and pay for it). Our own app only, so no CORS. */
+export async function sponsor(request, url, env, { conn = null, limits = null, now = Date.now(), get = fetch, resolve } = {}) {
+  if (!sponsorOn(env)) return request.method === "GET" ? json({ on: false, eligible: false }) : json({ why: "off", message: "Free first calls are off." }, 404);
+  try {
+    if (request.method === "POST") {
+      // Another site's page must not spend its visitors' free calls; a plain form post would skip the preflight.
+      if (!ourOrigin(request, env)) return json({ why: "origin", message: "Place the call on Stook." }, 403);
+      if (!/^application\/json\s*(;|$)/i.test(request.headers.get("content-type") ?? "")) return json({ why: "bad", message: "Send JSON." }, 415);
+    }
+    conn ??= connectionFor(env);
+    const day = Math.floor(now / 86_400_000);
+    const o = { ip: await ipHash(request, env, day), net: await ipHash(request, env, day, 3), limits: limits ?? limitsFor(env), now };
+    if (request.method === "GET") return json(await sponsorState(conn, env, { ...o, wallet: url.searchParams.get("wallet") }));
+    const text = await request.text();
+    if (text.length > 2_000) return json({ message: "Bad call." }, 400);
+    let body = null;
+    try { body = JSON.parse(text); } catch { /* refused as an empty order */ }
+    return json(await sponsorFor(conn, body, env, { ...o, get, resolve }));
+  } catch (e) {
+    if (e instanceof BadCall || e instanceof NotFound || e instanceof Refused) return json({ why: e.why ?? "bad", message: e.message }, e.status);
+    console.error("sponsor", e);
+    return json({ why: "chain", message: "The chain could not be read. Try again." }, 502);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/api/health") return cachedHealth(url, env, ctx);
+    if (url.pathname === "/api/sponsor" && (request.method === "GET" || request.method === "POST")) return sponsor(request, url, env);
     const m = /^\/api\/(?:call\/([A-Za-z]{1,10})|collect\/([1-9A-HJ-NP-Za-km-z]{32,44}))\/?$/.exec(url.pathname);
     if (m && request.method === "OPTIONS") return new Response(null, { status: 204, headers: ACTION_HEADERS });
     if (m && (request.method === "GET" || request.method === "POST")) return m[1] ? call(request, url, m[1], env) : collect(request, url, m[2], env);

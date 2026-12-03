@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useConnection } from "@solana/wallet-adapter-react";
-import { isDevnet } from "../lib/coins";
+import { isDevnet, SHOW_LISTED } from "../lib/coins";
 import { LISTABLE, useListed } from "../lib/listed";
 import { Title } from "../components/Title";
 import { ListHero } from "../components/list/ListHero";
@@ -17,6 +17,11 @@ import { ApplyForm, isContact } from "../components/list/ApplyForm";
 import { useListing } from "../components/list/useListing";
 
 export function List() {
+  if (!SHOW_LISTED) return <p className="page trade-msg"><Title text="List your coin" />Listing is closed for now.</p>;
+  return <ListPage />;
+}
+
+function ListPage() {
   const { connection } = useConnection();
   const L = useListing();
   const listed = useListed(connection);

@@ -3,15 +3,17 @@
 Teaches each series its closes, opens, settles and voids rounds, sweeps
 positions owed nothing, pays out positions and deposits left uncollected 30
 days after the close, collects the fee shares and closes finished rounds.
-Permissionless: the program decides which Pyth update counts for an instant
-(`prev_publish_time < T <= publish_time`, the first update at or after it),
-so it does not matter who runs this or how many copies run.
+
+Both devnet tables use CoinGecko prices (`src/gecko.mjs`). The keeper reads the
+price for an instant and posts it once, in the same transaction as the open,
+settle or learn step that uses it. Only the keeper wallet may post. Pyth feeds
+and Raydium pools are also supported. Anyone may run every other step.
 
 ```bash
 pnpm install && pnpm -F @sooth/sdk-solana build
-PYTH_API_KEY=… node src/index.mjs --plan    # what is each market waiting for?
-PYTH_API_KEY=… node src/index.mjs --watch   # every CRANK_INTERVAL_SECS (default 5)
-PYTH_API_KEY=… node src/index.mjs --learn --clear-up   # one pass of everything
+node src/index.mjs --plan    # what is each market waiting for?
+node src/index.mjs --watch   # every CRANK_INTERVAL_SECS (default 5)
+node src/index.mjs --learn --clear-up   # one pass of everything
 ```
 
 `--plan` sends nothing, so it goes alone: beside `--learn`, `--clear-up` or
@@ -21,10 +23,11 @@ against mocks (`test/`).
 The decisions (which step a market needs, whether an update will be
 accepted, whether it proves a void, which closes a series still needs) live
 in the SDK (`src/ladder/crank.ts`, `src/ladder/series.ts`) and are
-unit-tested. This file is the I/O: read ladders and series, ask Hermes for
-the update at the instant, post it through the Pyth receiver, then consume it
-in a transaction of our own with the heap frame, and close the posted
-account for its rent.
+unit-tested. This file is the I/O: read ladders and series, ask for the
+price at the instant, post it and consume it. A CoinGecko price is posted and
+read in one transaction, and its account stays for good. A Pyth update goes
+through the Pyth receiver, is consumed in a transaction of our own with the
+heap frame, and its account is closed for its rent.
 
 What a pass does:
 
@@ -43,9 +46,16 @@ What a pass does:
   Hermes at most ten times per series per pass. Pending
   closes none of which may be taken yet are waiting, not a failure.
   Learning runs first, so a round opening at yesterday's close finds it
-  counted.
-- **Open.** A round's opening price is THE update at `opens_at`, and the open
-  must land within five minutes of it. The keeper waits while the series is
+  counted. A close CoinGecko has no price for counts as failing two hours on,
+  and is passed over after a week. A request that fails is always tried again.
+- **Open.** A round's opening price is THE update at `opens_at`, if the open
+  lands within five minutes of it. Later, up to an hour, it opens late on a
+  live price. For a CoinGecko feed that is the simple quote, or the newest
+  5-minute chart point when the quote is too old; both must be under 300
+  seconds old. The age of a refused quote is logged. The price is posted for
+  the whole minute it is from, never a later one. A quote from a minute on
+  the five-minute grid is not used: that minute can be a close. The program
+  takes a price for a whole minute in the past, at most 900 seconds old. The keeper waits while the series is
   still warming up or has not learned the last close (`openBlocker`), since
   the program would refuse the open.
 - **Settle, or void with proof.** After the close it fetches the close's
@@ -86,14 +96,15 @@ Things learned on the first runs, all fixed:
 
 ENV: `RPC_URL` (sends and reads), `WS_URL` (confirmations), `SCAN_RPC_URL`
 (`getProgramAccounts`, which keyed free tiers refuse), `KEYPAIR`,
-`PYTH_API_KEY`, `HERMES_URL`, `PRIORITY_MICROLAMPORTS`, and
+`COINGECKO_API_KEY` (optional: the paid API; without it the public one),
+`ORACLE_SOURCE` and `LEARN_SOURCE` (Pyth feeds only), `PYTH_API_KEY`
+(`ORACLE_SOURCE=hermes` only), `HERMES_URL`, `PRIORITY_MICROLAMPORTS`, and
 `FULL_VERIFICATION=1` on mainnet, where the program accepts only fully
 verified updates.
 
 ## Hosted
 
-Runs on the `tora` box under cron (`deploy/keepalive.sh` every minute, same
-pattern as Soo's resolver), as its own devnet wallet
+Runs on the box under systemd (`infra/vps`), as its own devnet wallet
 `AWJiY5es1XWzba2QMQxU3jYEabBR5wxP2QKgJfVYB65r` (needs SOL for fees; ~0.01 SOL
 per settle). `deploy/deploy.sh` rsyncs the repo and restarts it (and the
 tape). Secrets live only in `~/stook.env` on the box, written by hand over

@@ -63,7 +63,7 @@ async function fetchHistory(wallet: string, before: string | null, coin: string,
   if (before) q.set("before", before);
   if (coin !== "all") q.set("coin", coin);
   if (result !== "all") q.set("result", result);
-  const r = await fetch(`/history?${q}`);
+  const r = await fetch(`/history?${q}`, { cache: "no-store" });
   if (!r.ok) throw new Error(`history ${r.status}`);
   return r.json();
 }

@@ -29,3 +29,33 @@ How it runs on the box, its files and its settings: `infra/vps/README.md`,
 - `budget.mjs`: the treasury's daily allowance and top-ups
 - `classify.mjs`, `store.mjs`: failure classes, the action log, the issue book
 - `sim.mjs`: the loop, funding, alerts, the daily report
+- `bot.mjs`: the Telegram bot's poll loop and the box's commands (below)
+- `userbot.mjs`: what the bot does for everyone, its file, the routing
+- `bell.mjs`: the note after each close, the channel post
+
+## The Telegram bot
+
+`@stookstreet_bot` (its name is read with getMe at start) polls getUpdates, so
+a webhook must never be set on it. The box's commands answer only `TG_CHAT_ID`,
+in a private chat. Everyone, in private chats: `/start <wallet>`,
+`/follow <wallet>`, `/call SYM`, `/calls`, `/stop [wallet]`, `/help`.
+
+**The bell.** Once a minute it asks the box's ledger for each followed wallet's
+rounds. A round that is settled or void, with a call held at the close and over
+since the chat began to follow, gets one note: the close, what the calls pay
+after the mint's transfer fee, and a button to `/yours?tab=collect`. A note is
+marked on disk before it is sent, so a crash can lose one but never repeat it.
+It is sent again only after a 429 or a connection that was never made. The
+mint's fee is looked up once a pass, for at most 5 seconds; a winner's note
+waits up to 15 minutes for it. Rounds
+over for more than 7 days get none.
+
+**The channel.** With `TG_CHANNEL_ROUNDS=1` and `TG_CHANNEL`, one post as each
+round opens, with the call link, from the keeper's `EVENTS_FILE`. Off unless set.
+
+Settings, all optional: `BELL_FILE` (`~/stook-bell.json`, 0600: chat id,
+followed wallets with since when, sent markers), `LEDGER_URL`
+(`http://127.0.0.1:8792`), `TG_CHANNEL_ROUNDS` (off), `EVENTS_FILE`
+(`~/stook-events.log`). The limits are in `userbot.mjs`: 500 chats, 5 wallets a
+chat, 15 messages a minute from one chat, 20 answers at once (a batch waits up
+to 10 seconds for a free place). `SIM_DIR` need not exist.

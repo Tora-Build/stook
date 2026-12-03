@@ -7,9 +7,10 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { stook } from "@sooth/sdk-solana";
 import { parseAmount } from "../lib/format";
 import { ataOf, ensureAta, type PositionRow } from "../lib/chain";
-import { fromUsd } from "../lib/usd";
+import { fromUsd, toUsd } from "../lib/usd";
 import { sameShape } from "../lib/call";
-import { useBalance, useMint, useSend } from "./useChain";
+import { sponsorCoin, useCallSend, useSponsorOffer } from "../lib/sponsor";
+import { useBalance, useMint } from "./useChain";
 
 export type Unit = "coin" | "usd";
 
@@ -22,7 +23,7 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   const [typed, setText] = useState<string | null>(null);
   const text = typed ?? (unit === "usd" ? "1" : "100");
   const setUnit = (u: Unit) => { setUnitPicked(u); setText(null); };
-  const send = useSend("Call placed");
+  const send = useCallSend("Call placed");
   const l = p.ladder, dec = l.decimals;
   const balance = useBalance(l.quoteMint, p.refs.tokenProgram);
   // Dragging a tab changes the call every frame; the quote follows a beat behind.
@@ -66,7 +67,11 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   const rising = q ? stook.feeRaises(q.total, p.transferFee, next) : false;
   // Held to what the transaction may take, not the point quote: a balance
   // between the two would pass here and fail on chain.
-  const short = limit !== null && balance.data !== undefined && balance.data < limit;
+  const funded = limit !== null && balance.data !== undefined && balance.data >= limit;
+  // A first call of a few dollars is on Stook, the coins it lacks included.
+  const coin = sponsorCoin(l.quoteMint), offer = useSponsorOffer(publicKey, coin, p.refs.ladder.toBase58());
+  const sponsored = !!offer && pays !== null && p.usd !== null && offer(toUsd(pays, dec, p.usd), funded);
+  const short = limit !== null && balance.data !== undefined && !funded && !sponsored;
   const existing = s ? p.positions.find((r) => sameShape(r.position.shape, s)) ?? null : null;
   const toWin = q ? lands(q.maxPayout) : null;
   const mult = toWin !== null && pays ? Number(toWin) / Number(pays) : null;
@@ -76,9 +81,13 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   const submit = () => {
     // The quote must be for the call on the tower right now, not one before it.
     if (!q || !s || !shares || !publicKey || limit === null || stale || !sameShape(s, latest.current)) return;
-    send.mutate({ computeUnits: stook.tradeComputeUnits(s), ixs: [ensureAta(l.quoteMint, publicKey, p.refs.tokenProgram), stook.tradeLadderIx(p.refs, { user: publicKey, userToken: ataOf(l.quoteMint, publicKey, p.refs.tokenProgram), shape: s, shares, limit })] });
+    const trade = stook.tradeLadderIx(p.refs, { user: publicKey, userToken: ataOf(l.quoteMint, publicKey, p.refs.tokenProgram), shape: s, shares, limit });
+    send.mutate({
+      computeUnits: stook.tradeComputeUnits(s), ixs: [ensureAta(l.quoteMint, publicKey, p.refs.tokenProgram), trade], funded: funded || balance.data === undefined,
+      sponsor: coin ? { coin, ladder: p.refs.ladder.toBase58(), shape: s, shares, limit, spend: `${unit}:${text}`, trade, tokenProgram: p.refs.tokenProgram, covered: sponsored } : null,
+    });
   };
-  return { unit, setUnit, text, setText, budget, shape: s, stale, feeBps, shares, q, pays, lands, next, limit, rising, short, existing, toWin, mult, multOf, at, submit, send, balance, connected: !!publicKey };
+  return { unit, setUnit, text, setText, budget, shape: s, stale, feeBps, shares, q, pays, lands, next, limit, rising, short, sponsored, existing, toWin, mult, multOf, at, submit, send, balance, connected: !!publicKey };
 }
 
 export type CallOrder = ReturnType<typeof useCallOrder>;

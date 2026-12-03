@@ -166,7 +166,7 @@ test("a missing series is NotFound", async () => {
 });
 
 test("/api/health: an unknown symbol gives 404 JSON, a known one the round", async () => {
-  const w = world();
+  const w = world({ now: Math.floor(Date.now() / 1000) * 1000 });
   const conn = fakeConn(w.accounts);
   const miss = await health(new URL("https://x/api/health?coin=NOPE"), w.env, conn);
   assert.equal(miss.status, 404);
@@ -184,7 +184,7 @@ test("/api/health: an unknown symbol gives 404 JSON, a known one the round", asy
 });
 
 test("/api/health: a failed chain read is a 502 without the upstream's text", async () => {
-  const w = world();
+  const w = world({ now: Math.floor(Date.now() / 1000) * 1000 });
   const conn = { ...fakeConn(w.accounts), async getEpochInfo() { throw new Error("upstream https://key@host failed"); } };
   const orig = console.error; console.error = () => {};
   try {
@@ -202,7 +202,7 @@ function fakeCache() {
 }
 
 test("/api/health is kept at the edge per coin; a loop does not reach the chain", async () => {
-  const w = world();
+  const w = world({ now: Math.floor(Date.now() / 1000) * 1000 });
   const conn = fakeConn(w.accounts);
   const cache = fakeCache();
   const run = (url, env) => health(url, env, conn);

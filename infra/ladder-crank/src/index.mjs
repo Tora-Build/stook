@@ -11,16 +11,17 @@
 //
 // Every decision is made by `@sooth/sdk-solana`'s `stook.nextStep`,
 // `stook.openProblem` and `stook.settlementProblem`, which are unit-tested.
-// This file is the I/O around them: read ladders, ask Hermes, post the update
-// through the Pyth receiver, and consume it in a transaction of our own.
+// This file is the I/O around them: read ladders, ask for the price (CoinGecko,
+// a pool or Pyth), post it, and consume it in a transaction of our own.
 //
-// Nothing here is privileged. Anyone may run it; which price settles a market
-// is fixed by the program's rule, not by who cranks.
+// A CoinGecko price may be posted only by the POSTER wallet (gecko.mjs). Every
+// other step may be sent by anyone.
 //
 // ENV
 //   RPC_URL              Solana RPC (default: the devnet proxy, infra/rpc-proxy)
 //   KEYPAIR              fee payer, path to a JSON keypair (default ~/.config/solana/id.json)
-//   ORACLE_SOURCE        "push" (default): read Pyth's push-feed account on chain,
+//   COINGECKO_API_KEY    the paid CoinGecko API; without it the public one
+//   ORACLE_SOURCE        Pyth feeds only. "push" (default): read Pyth's push-feed account on chain,
 //                        free and keyless; the program takes the first push price
 //                        at or after an instant (devnet build only). "hermes":
 //                        fetch THE update from Hermes and post it (needs a paid key).
@@ -575,6 +576,19 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
           const usable = parsed?.push || parsed?.rebuilt
             ? at <= BigInt(parsed.price.publish_time)
             : parsed?.metadata?.prev_publish_time && BigInt(parsed.metadata.prev_publish_time) < at && at <= BigInt(parsed.price.publish_time);
+          // CoinGecko answered without a price (an error would have thrown).
+          // Two hours on it is a failure; once the program may jump over the
+          // close, it is given up.
+          if (!parsed && stook.postedCoinId(s.feedId) !== null && now - at > 7_200n) {
+            if (now - at > stook.SKIP_AFTER_SECS) {
+              unobservable.add(key);
+              if (index > (skippedTo.get(name) ?? -1)) skippedTo.set(name, index);
+              console.log(tag, "skipped for good: CoinGecko has no price");
+              continue;
+            }
+            console.error(tag, "failed: CoinGecko has no price");
+            failed(key); failures++; break;
+          }
           if (!usable) {
             console.log(tag, "hermes has no usable update yet; retrying later"); failed(key, false); break;
           }

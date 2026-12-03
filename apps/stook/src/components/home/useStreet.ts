@@ -96,7 +96,7 @@ type Quote = { price: number; change24h: number | null };
 
 /** Anchor prices from /prices, keyed by coin symbol (shared with the rest of the app). */
 export const useAnchorQuotes = () =>
-  useQuery({ queryKey: ["quotes"], queryFn: async () => bySymbol((await (await fetch("/prices")).json()) as Record<string, Quote>), refetchInterval: 60_000 });
+  useQuery({ queryKey: ["quotes"], queryFn: async () => bySymbol((await (await fetch("/prices", { cache: "no-store" })).json()) as Record<string, Quote>), refetchInterval: 60_000 });
 
 /** The live price of the feed a round settles on, and its 24h move when known. */
 export function useFeedQuote(r: StreetRound | undefined): Quote | null {
@@ -105,7 +105,7 @@ export function useFeedQuote(r: StreetRound | undefined): Quote | null {
   const live = useLivePrice(feed);
   const chart = useQuery({
     queryKey: ["hist", r?.anchor.symbol],
-    queryFn: async () => (await fetch(`/chart?sym=${r!.anchor.symbol}`)).json() as Promise<{ points: [number, number][] }>,
+    queryFn: async () => (await fetch(`/chart?sym=${r!.anchor.symbol}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>,
     enabled: !!r?.ownFeed,
     refetchInterval: 300_000,
   });

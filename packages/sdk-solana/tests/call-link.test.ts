@@ -12,7 +12,13 @@ import { warpClockTo } from "./fixtures/setup";
 import * as L from "../src/ladder/index";
 import { testSeries, warmCloses } from "./fixtures/series";
 // @ts-ignore plain JS, the file the Worker serves from
-import { ataOf, callTx, collectChunks, collectTx, floorOf, nearShape, positionKeys, quoteCall, rawPrice, txBase64 } from "../../../infra/actions/src/build.mjs";
+import { ataOf, callTx, collectChunks, collectTx, floorOf, nearShape, positionKeys, quoteCall, rawPrice, shapeKey, txBase64 } from "../../../infra/actions/src/build.mjs";
+// @ts-ignore the Worker's own free-call code and its limits, over Node's SQLite
+import { sponsorFor, DEVNET_GENESIS } from "../../../infra/actions/src/sponsor.mjs";
+// @ts-ignore
+import { memoryLimits } from "../../../infra/actions/test/limits.mjs";
+// @ts-ignore what the app checks before a wallet signs
+import { askAgain, covers, declined, hideMs, isOrder, markOf, readOffer } from "../../../apps/stook/src/lib/sponsorOrder";
 
 const PROGRAM = new PublicKey("55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353");
 const PYTH_RECEIVER = new PublicKey("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
@@ -29,13 +35,15 @@ const updateAt = (price: bigint, publish: bigint) => {
   return b;
 };
 
-async function world() {
+async function world(mintAuthority?: PublicKey) {
   const svm = new LiteSVM();
   svm.addProgramFromFile(PROGRAM.toBase58() as any, SO);
   const ctx = new SvmContext(svm);
   const put = (key: PublicKey, owner: PublicKey, data: Uint8Array) => ctx.setAccount(key, { executable: false, owner, lamports: 10_000_000n, data });
   const mint = Keypair.generate().publicKey;
-  put(mint, TOKEN_2022_PROGRAM_ID, FEE_MINT);
+  const mintData = Buffer.from(FEE_MINT);
+  if (mintAuthority) { mintData.writeUInt32LE(1, 0); mintAuthority.toBuffer().copy(mintData, 4); }   // COption tag, then the key
+  put(mint, TOKEN_2022_PROGRAM_ID, mintData);
   const fund = (owner: PublicKey, amount: bigint, at = Keypair.generate().publicKey) => {
     const d = Buffer.alloc(ACCOUNT_SIZE);
     AccountLayout.encode({ mint, owner, amount, delegateOption: 0, delegate: PublicKey.default, state: 1, isNativeOption: 0, isNative: 0n, delegatedAmount: 0n, closeAuthorityOption: 0, closeAuthority: PublicKey.default }, d);
@@ -74,7 +82,7 @@ async function world() {
   const state = () => L.decodeLadder(raw(ladder)), refs = () => L.ladderRefs(ladder, state(), TOKEN_2022_PROGRAM_ID, PROGRAM);
   warpClockTo(ctx, T0 + 10n);
   await ok(L.openLadderIx(refs(), keeper.publicKey, price(P0, T0), ser.series), keeper);
-  return { svm, ctx, mint, fee, fund, person, price, raw, exists, sign, ok, keeper, settlesAt, ser, ladder, state, refs };
+  return { svm, ctx, land, mint, fee, fund, person, price, raw, exists, sign, ok, keeper, settlesAt, ser, ladder, state, refs };
 }
 const balance = (w: Awaited<ReturnType<typeof world>>, k: PublicKey) => AccountLayout.decode(Buffer.from(w.raw(k).slice(0, ACCOUNT_SIZE))).amount;
 
@@ -123,5 +131,111 @@ describe("call links", () => {
     const quote = quoteCall({ l, shape: nearShape(32, 3), budget: UNIT, transferFee: w.fee, now: Number(T0 + 10n) });
     const tx = callTx({ ladder: w.ladder, l, tokenProgram: TOKEN_2022_PROGRAM_ID, owner: me.publicKey, quote, blockhash: w.svm.latestBlockhash() });
     expect(Transaction.from(Buffer.from(txBase64(tx), "base64")).signatures.map((s) => s.publicKey.toBase58())).toEqual([me.publicKey.toBase58()]);
+  });
+
+  it("a first call on Stook: a wallet with no SOL and no coins lands it, is refused a second, and can collect", async () => {
+    const sponsor = Keypair.generate(), faucet = Keypair.generate();
+    const w = await world(faucet.publicKey), me = Keypair.generate(), owner = me.publicKey, ata = ataOf(w.mint, owner, TOKEN_2022_PROGRAM_ID);
+    const lamports = (k: PublicKey) => BigInt((w.svm.getAccount(k.toBase58() as any) as any)?.lamports ?? 0n);
+    w.svm.airdrop(sponsor.publicKey.toBase58() as any, 1_000_000_000n as any);
+    expect([lamports(owner), w.exists(ata)]).toEqual([0n, false]);
+    const status: Record<string, unknown> = {}, sims: (string | null)[] = [];
+    const info = (k: PublicKey) => { const a: any = w.svm.getAccount(k.toBase58() as any); return w.exists(k) ? { data: Buffer.from(a.data), owner: new PublicKey(a.programAddress), lamports: Number(a.lamports), executable: false } : null; };
+    let height = 10;
+    const conn = {
+      getGenesisHash: async () => DEVNET_GENESIS, getBlockHeight: async () => height,
+      getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map(info),
+      getMinimumBalanceForRentExemption: async (n: number) => Number(w.svm.minimumBalanceForRentExemption(BigInt(n))),
+      getLatestBlockhash: async () => ({ blockhash: w.svm.latestBlockhash(), lastValidBlockHeight: height + 150 }),
+      getSignatureStatuses: async (sigs: string[]) => ({ value: sigs.map((s) => status[s] ?? null) }),
+      // Unsigned, as the server sends it: signature checks off.
+      simulateTransaction: async (v: any) => {
+        w.svm.withSigverify(false);
+        const tx = Transaction.populate(v.message, []);
+        const r = w.ctx.banksClient.simulate(tx);
+        w.svm.withSigverify(true);
+        sims.push(r.err);
+        return { value: { err: r.err, logs: r.logs } };
+      },
+    };
+    const limits = memoryLimits(), env = { SPONSOR_KEY: JSON.stringify([...sponsor.secretKey]), FAUCET_KEY: JSON.stringify([...faucet.secretKey]), SPONSOR_LIMITS: {} };
+    const now = T0 + 10n, l = w.state();
+    const resolve = async () => ({ phase: "live", l, ladder: w.ladder, coin: { key: "KNOTS" }, mint: { tokenProgram: TOKEN_2022_PROGRAM_ID, report: L.classifyMint(FEE_MINT, 0n) } });
+    const ask = (shape: L.Shape, coins: bigint) => {
+      const quote = quoteCall({ l, shape, budget: coins * UNIT, transferFee: w.fee, now: Number(now) });
+      const body = { account: owner.toBase58(), coin: "KNOTS", ladder: w.ladder.toBase58(), shape: shapeKey(shape), shares: quote.shares.toString(), limit: quote.limit.toString() };
+      return { quote, go: () => sponsorFor(conn, body, env, { ip: "ip", limits, now: Number(now) * 1000, get: async () => new Response(JSON.stringify({ KNOTS: { usd: 0.01 } })), resolve }) };
+    };
+    // The widest call and the winning one at once, so the tx is at its longest.
+    const shape = nearShape(floorOf(l, rawPrice("224.6", l.p0Expo), l.p0Expo), 7), first = ask(shape, 50n);
+    const answer = await first.go();
+    expect(sims).toEqual([null]);
+    const raw = Buffer.from(answer.transaction, "base64");
+    expect(raw.length).toBeLessThanOrEqual(1232);
+    const tx = Transaction.from(raw);
+    // What the app holds the server to, before and after the wallet signs.
+    const trade = L.tradeLadderIx(w.refs(), { user: owner, userToken: ata, shape, shares: first.quote.shares, limit: first.quote.limit });
+    expect(isOrder(tx, owner, trade, TOKEN_2022_PROGRAM_ID)).toBe(true);
+    expect(isOrder(tx, owner, L.tradeLadderIx(w.refs(), { user: owner, userToken: ata, shape, shares: first.quote.shares, limit: first.quote.limit - 1n }), TOKEN_2022_PROGRAM_ID)).toBe(false);
+    const stolen = Transaction.from(raw);
+    stolen.add(new TransactionInstruction({ programId: TOKEN_2022_PROGRAM_ID, data: Buffer.from([3, 1, 0, 0, 0, 0, 0, 0, 0]), keys: [{ pubkey: ata, isSigner: false, isWritable: true }, { pubkey: ata, isSigner: false, isWritable: true }, { pubkey: owner, isSigner: true, isWritable: false }] }));
+    expect(isOrder(stolen, owner, trade, TOKEN_2022_PROGRAM_ID)).toBe(false);
+    const had = lamports(sponsor.publicKey);
+    tx.partialSign(me);
+    const cu = await w.land(tx);
+    const spent = had - lamports(sponsor.publicKey);
+    console.log(`sponsored call: ${raw.length} bytes, ${cu} CU, sponsor paid ${spent} lamports at LiteSVM rents`);
+    expect(spent < 5_000_000n, `${spent}`).toBe(true);
+    const [position] = positionKeys(w.ladder, owner, [shape]);
+    const p = L.decodeLadderPosition(w.raw(position));
+    expect([p.shares, p.owner.toBase58()]).toEqual([first.quote.shares, owner.toBase58()]);
+    expect(balance(w, ata) < first.quote.limit / 50n, "only the slippage room is left over").toBe(true);
+
+    // One per wallet: refused while it is open, and for good once it is seen.
+    const again = async () => { w.svm.expireBlockhash(); return ask(nearShape(20, 3), 10n).go().then(() => "signed", (e: any) => e.why); };
+    expect(await again()).toBe("pending");
+    const sig = limits.l.exec("SELECT sig FROM calls")[0].sig;
+    status[sig] = { confirmationStatus: "confirmed", err: null };
+    height = 10_000;
+    expect(await again()).toBe("used");
+
+    // The bell. The wallet pays its own collect fee, from the SOL the first
+    // call left it, and the position's rent comes back to it.
+    warpClockTo(w.ctx, w.settlesAt + 5n);
+    await w.ok(L.settleLadderIx(w.refs(), w.ser.series, w.keeper.publicKey, w.price(22_460_000n, w.settlesAt), w.fund(w.keeper.publicKey, 0n)), w.keeper);
+    const coins = balance(w, ata), sol = lamports(owner), rent = lamports(position);
+    const [c] = collectChunks({ ladder: w.ladder, l: w.state(), tokenProgram: TOKEN_2022_PROGRAM_ID, owner, held: [shape] });
+    w.svm.expireBlockhash();
+    await w.sign(txBase64(collectTx(c, owner, w.svm.latestBlockhash())), me);
+    expect(balance(w, ata) > coins).toBe(true);
+    expect(w.exists(position)).toBe(false);
+    const fee = sol + rent - lamports(owner);
+    expect(fee > 5_000n && fee < 20_000n, `collect fee ${fee}`).toBe(true);
+    console.log(`collect: the wallet paid ${fee} lamports and has ${lamports(owner)}`);
+  });
+
+  it("the app offers a free call only where the server would give one, and keeps it after a declined prompt", () => {
+    const yes = { on: true, eligible: true, pending: false, maxUsd: 5, funded: true, coins: ["ZCAT", "SI"], faucet: ["ZCAT"] };
+    const o = readOffer(yes, undefined, false);
+    expect([covers(o, "ZCAT", 5, false), covers(o, "ZCAT", 5.01, false), covers(o, "GP", 1, true), covers(o, "SI", 1, false), covers(o, "SI", 1, true)]).toEqual([true, false, false, false, true]);
+    const wait = { ...yes, eligible: false, pending: true, why: "pending" };
+    const kept = readOffer(wait, o, true);
+    expect([kept.eligible, kept.pending, covers(kept, "ZCAT", 1, false)]).toEqual([true, true, true]);
+    // A second poll while it is still held, then one after.
+    expect(readOffer(wait, kept, true).eligible).toBe(true);
+    const gone = readOffer(wait, kept, false);
+    expect([gone.eligible, gone.pending]).toEqual([false, true]);
+    expect([askAgain(kept, 5_000), askAgain(kept, 40_000), askAgain(gone, 0), askAgain(o, 0)]).toEqual([5_100, 15_000, 15_000, 60_000]);
+    expect(askAgain(readOffer({ on: true, eligible: false, why: "full" }, undefined, false), 0)).toBe(60_000);
+    expect(askAgain(readOffer({ on: true, eligible: false, why: "used" }, undefined, false), 0)).toBe(false);
+    expect(readOffer(null, o, true).eligible).toBe(false);
+    expect([hideMs("pending"), hideMs("price"), hideMs("coins"), hideMs("round")]).toEqual([0, 60_000, Infinity, Infinity]);
+  });
+
+  it("the app tells orders apart by their spend, and a closed prompt from a wallet that cannot sign", () => {
+    const s = nearShape(20, 3);
+    expect(markOf("l", s, "usd:1")).toBe(markOf("l", s, "usd:1"));
+    expect(markOf("l", s, "usd:1")).not.toBe(markOf("l", s, "usd:5"));
+    expect([declined(new Error("Plugin Closed")), declined({ code: 4001 }), declined(new Error("User rejected the request.")), declined(new Error("Signature verification failed"))]).toEqual([true, true, true, false]);
   });
 });

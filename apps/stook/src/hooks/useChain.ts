@@ -102,7 +102,7 @@ export const useLivePrice = (feedId: Uint8Array | null) => {
 const livePrice = async (connection: Parameters<typeof chain.fetchLivePrice>[0], feedId: Uint8Array): Promise<chain.LivePrice | null> => {
   const coin = poolCoinOf(Array.from(feedId, (b) => b.toString(16).padStart(2, "0")).join(""));
   if (!coin) return chain.fetchLivePrice(connection, feedId);
-  const q = ((await (await fetch("/prices")).json()) as Record<string, { price?: number; at?: number }>)[keyOf(coin)];
+  const q = ((await (await fetch("/prices", { cache: "no-store" })).json()) as Record<string, { price?: number; at?: number }>)[keyOf(coin)];
   if (typeof q?.price !== "number" || !(q.price > 0)) return null;
   return { price: BigInt(Math.round(q.price * 1e8)), expo: -8, conf: 0n, publishTime: Math.floor((q.at ?? Date.now()) / (q.at && q.at > 1e12 ? 1000 : 1)) };
 };

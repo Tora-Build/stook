@@ -1,0 +1,4 @@
+.tg-bell { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin: 1rem 0; padding: .7rem .9rem; border: 2px solid var(--line); background: var(--sky-2); color: var(--cream); }
+.tg-bell p { flex: 1 1 14rem; margin: 0; font-size: .88rem; line-height: 1.4; }
+.tg-bell b { display: block; }
+.tg-bell span { color: var(--cream-2); }

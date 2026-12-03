@@ -140,7 +140,8 @@ Then a few real turns, and the service:
 ## Telegram commands
 
 `stook-tgbot.service` runs `infra/sim/src/bot.mjs`: @stookstreet_bot answers
-commands from `TG_CHAT_ID` only (everyone else is ignored): `/status` (the
+the box commands from `TG_CHAT_ID` only; anyone can use `/follow`, `/call`,
+`/calls` and `/stop` in a private chat. The box commands: `/status` (the
 health report, `health.sh --print`), `/fleet`, `/activity [n]`, `/issues`,
 `/rounds`, `/wallet <n>`, `/pause` and `/resume` (stop or start `stook-sim`).
 Check every answer without Telegram: `node src/bot.mjs --selftest` from

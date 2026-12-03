@@ -27,6 +27,7 @@ import { nyWhen } from "../lib/time";
 import { callName, callShort, clamp, fromShape, makeGrid, nearAt, sameShape, toShape, type Grid, type Call } from "../lib/call";
 import type { MintInfo } from "../lib/chain";
 import { Title } from "../components/Title";
+import { TelegramBell } from "../components/TelegramBell";
 
 export function Market() {
   const { id } = useParams();
@@ -56,7 +57,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
   const feed = feedByHex(feedHex(l.feedId));
   // A pool-priced anchor charts from its coin's tape; a Pyth feed by its symbol.
   const poolCoin = poolCoinOf(feedHex(l.feedId));
-  const history = useQuery({ queryKey: ["hist", feed.symbol], queryFn: async () => (await fetch(poolCoin ? `/chart?coin=${keyOf(poolCoin)}` : `/chart?sym=${feed.symbol}`)).json() as Promise<{ points: [number, number][] }>, refetchInterval: 300_000 });
+  const history = useQuery({ queryKey: ["hist", feed.symbol], queryFn: async () => (await fetch(poolCoin ? `/chart?coin=${keyOf(poolCoin)}` : `/chart?sym=${feed.symbol}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>, refetchInterval: 300_000 });
   const positions = usePositions(refs.ladder);
   const tranches = useTranches(refs.ladder, true);
   const voidIt = useSend("Void");
@@ -161,7 +162,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
   // How sure is only for a call near a price: a range has nothing to pick there.
   useEffect(() => { if (coach === 3 && desk.kind === "between") goCoach(4); }, [coach, desk.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const bal = order.balance.data;
-  const walletState: WalletState = !publicKey ? "none" : FAUCET_AUTHORITY_BYTES && bal !== undefined && (bal === 0n || order.short) ? "empty" : "ready";
+  const walletState: WalletState = !publicKey ? "none" : FAUCET_AUTHORITY_BYTES && bal !== undefined && !order.sponsored && (bal === 0n || order.short) ? "empty" : "ready";
   const heldAny = (positions.data ?? []).some((r) => r.position.shares > 0n);
   const narrow = useNarrow();
   // The tower's clock moves in steps; the bell counts down on its own.
@@ -277,6 +278,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
               order={order} range={range} name={name} side={side} kind={kind} closedWords={closedWords}
               symbol={feed.symbol} coinSymbol={coin?.symbol} dp={feed.dp} quoteSymbol={quoteSymbol} tradeable={tradeable} final={final} positions={mine} tranches={tranches.data ?? []} transferFee={mint?.report.transferFee} now={now} usd={usd} tab={tab} setTab={setTab} />
           </div>
+          {!final && publicKey && <TelegramBell wallet={publicKey.toBase58()} />}
         </aside>
       </div>
       {coach === -1 && <GuideOffer onStart={() => goCoach(1)} onSkip={() => goCoach(0)} />}

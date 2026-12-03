@@ -2,6 +2,7 @@
 // since the open, and the one clock that matters for the phase it is in.
 import { useState, type ReactNode } from "react";
 import { useNow } from "../../hooks/useNow";
+import { CoinGeckoCredit } from "../CoinGeckoCredit";
 
 const hms = (t: number) => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + ":" + String(s).padStart(2, "0"); };
 
@@ -32,6 +33,7 @@ export function TradeHead(p: {
         </div>
         <div className="th-meta">
           {p.meta}
+          <CoinGeckoCredit symbol={p.mono} />
           {p.note && <button className="th-note" onClick={() => setOpen(!open)} aria-expanded={open} title={p.note.full}><i aria-hidden="true">i</i>{p.note.short}</button>}
           {p.onHelp && <button className="th-help" onClick={p.onHelp} aria-label="How it works, show the guide again" title="How it works">?</button>}
         </div>

@@ -3,9 +3,8 @@
 // state change (every swap) into a price: POLYMARKET/USDC, GLDx/USDC, ZEC/USDC,
 // SPYx/USDC, and STONK through STONK/SPYx. Keeps one-minute candles for a week on disk and
 // serves them, plus a live stream, on HTTP. This is the number on the tables
-// and in the charts. It is NOT the number a round settles on — that is Pyth,
-// read by the program on chain — and it never should be: a price this box
-// computes is a price this box could lie about.
+// and in the charts. Display only: a round settles on the price
+// the program reads on chain, and the tape is never used to settle.
 //
 // ENV  PORT (8791)  TAPE_WS_URL  TAPE_RPC_URL  TAPE_FILE (~/stook-tape.json)
 //      REGISTER_URL + TAPE_TOKEN  — where to announce this service's public URL

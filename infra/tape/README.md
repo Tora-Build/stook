@@ -1,9 +1,8 @@
 # tape
 
 Live prices for the street's anchors, from their Solana pools, for the tables
-and the charts. **Display only.** A round settles on Pyth, read by the program
-on chain; a price this box computes is a price this box could lie about, so it
-is never used to settle anything.
+and the charts. **Display only.** A round settles on the price the program
+reads on chain; the tape is never used to settle.
 
 | coin | pool | price |
 |---|---|---|

@@ -90,7 +90,7 @@ export function useAnchorPrice(hex: string | null) {
     retry: false,
     refetchInterval: 30_000,
     queryFn: async () => {
-      const r = await fetch(`/pyth?id=${hex}`);
+      const r = await fetch(`/pyth?id=${hex}`, { cache: "no-store" });
       if (!r.ok || !r.headers.get("content-type")?.includes("json")) return null;
       const j = await r.json();
       const p = Number(j?.price) * 10 ** Number(j?.expo);

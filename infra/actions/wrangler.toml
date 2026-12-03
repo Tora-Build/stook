@@ -24,3 +24,14 @@ RPC_URL = "https://soo-rpc.zak-a35.workers.dev"
 HEALTH_COIN = "ZCAT"
 # The coins that take calls now; a call on one that left can still be collected.
 CALL_COINS = "ZCAT,SI"
+
+# Free first calls (src/sponsor.mjs). Off until the SPONSOR_KEY secret is set;
+# FAUCET_KEY lets it mint the coins a wallet lacks. Both are JSON byte arrays,
+# devnet keys only:  wrangler secret put SPONSOR_KEY   wrangler secret put FAUCET_KEY
+[[durable_objects.bindings]]
+name = "SPONSOR_LIMITS"
+class_name = "SponsorLimits"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SponsorLimits"]

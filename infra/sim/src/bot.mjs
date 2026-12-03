@@ -1,5 +1,7 @@
-// The box's Telegram control panel: answers commands from one chat only
-// (TG_CHAT_ID), through TG_BOT_TOKEN, both from ~/stook-alerts.env.
+// The street's Telegram bot (TG_BOT_TOKEN). Everyone, in a private chat: follow
+// a wallet, get a call link and the bell (userbot.mjs, bell.mjs). The box's
+// control panel below answers one private chat only (TG_CHAT_ID). Both keys
+// come from ~/stook-alerts.env. It polls; a webhook must never be set.
 //   node src/bot.mjs            long-polls Telegram (stook-tgbot.service)
 //
 //   /status            services, keeper, wallet, tape, resolver, box
@@ -19,6 +21,8 @@ import { stook } from "@sooth/sdk-solana";
 import { COINS, loadConfig } from "./config.mjs";
 import { createReader, makeConnection, readWallets } from "./chain.mjs";
 import { RpcBucket } from "./rate.mjs";
+import { createBell, createChannel, deliver, message, sharing, tailOf } from "./bell.mjs";
+import { USER_COMMANDS, USER_HELP, createIntake, createRouter, createUserBot, ledgerReader, openBook } from "./userbot.mjs";
 
 const run = promisify(execFile);
 const HOME = homedir();
@@ -174,7 +178,22 @@ const HELP = `<b>Stook Street box</b>
 /issues unexpected failures it met
 /rounds today's and tomorrow's rounds
 /wallet &lt;n&gt; one fleet wallet
-/pause, /resume stop or start the fleet`;
+/pause, /resume stop or start the fleet
+
+${USER_HELP}`;
+
+// The fee a coin's mint takes on a transfer now, as the app nets a payout:
+// null for none, kept ten minutes; one lookup at a time for a mint.
+const fees = new Map();
+const feeOf = sharing(async (mint) => {
+  const had = fees.get(mint);
+  if (had && Date.now() - had.at < 600_000) return had.fee;
+  const [a, ep] = await Promise.all([conn.getAccountInfo(new PublicKey(mint)), conn.getEpochInfo()]);
+  if (!a) throw new Error("no mint");
+  const fee = stook.classifyMint(new Uint8Array(a.data), BigInt(ep.epoch)).transferFee ?? null;
+  fees.set(mint, { fee, at: Date.now() });
+  return fee;
+});
 
 async function handle(text) {
   const [cmd, arg] = text.trim().split(/\s+/);
@@ -206,7 +225,8 @@ async function main() {
     process.exit(0);
   }
   if (!TOKEN || !CHAT) { console.error("TG_BOT_TOKEN and TG_CHAT_ID are needed (~/stook-alerts.env)"); process.exit(2); }
-  await tg("setMyCommands", { commands: [
+  // The box's commands are listed in the admin's chat only.
+  const ADMIN = [
     { command: "status", description: "Services, keeper, wallet, prices, box" },
     { command: "fleet", description: "The simulated fleet today" },
     { command: "activity", description: "The fleet's last actions" },
@@ -215,20 +235,52 @@ async function main() {
     { command: "wallet", description: "One fleet wallet: /wallet 12" },
     { command: "pause", description: "Stop the fleet" },
     { command: "resume", description: "Start the fleet" },
-  ] }).catch(() => {});
+  ];
+  await tg("deleteMyCommands", {}).catch(() => {});
+  await tg("setMyCommands", { commands: USER_COMMANDS, scope: { type: "all_private_chats" } }).catch(() => {});
+  await tg("setMyCommands", { commands: [...ADMIN, ...USER_COMMANDS], scope: { type: "chat", chat_id: CHAT } }).catch(() => {});
+  let me = null;
+  for (let n = 0; n < 3 && !me; n++) { try { me = (await tg("getMe", {})).result?.username ?? null; } catch { await new Promise((ok) => setTimeout(ok, 2_000)); } }
+  console.log(new Date().toISOString(), `bot: ${me ? `@${me}` : "name not known"}`);
+
+  // Everyone's side. If its file cannot be opened the box's commands still run.
+  let user = async () => ({ text: "I cannot do that right now. Please try again later." }), book = null;
+  try {
+    book = openBook(process.env.BELL_FILE ?? join(HOME, "stook-bell.json"));
+    const history = ledgerReader(process.env.LEDGER_URL ?? "http://127.0.0.1:8792");
+    user = createUserBot({ book, history, site: SITE });
+    const bell = createBell({ book, history, feeOf, tg, site: SITE });
+    const every = (fn, ms) => { void fn(); setInterval(() => void fn(), ms); };
+    every(bell.tick, 60_000);
+    if (process.env.TG_CHANNEL_ROUNDS === "1" && process.env.TG_CHANNEL) {
+      const log = process.env.EVENTS_FILE ?? join(HOME, "stook-events.log");
+      every(createChannel({ book, read: () => tailOf(log), tg, channel: process.env.TG_CHANNEL, site: SITE }).tick, 60_000);
+    }
+  } catch (e) { console.error("bot: the bell is off:", e.message); }
+  // The limit for one chat is the intake's, before a message takes a place.
+  const route = createRouter({ adminChat: CHAT, admin: handle, user, allow: () => true, username: () => me });
+  const answer = async (m) => {
+    let out;
+    try { out = await route(m); }
+    catch (e) {
+      if (String(m.chat?.id) === String(CHAT) && m.chat?.type === "private") await reply(`⚠️ ${esc(e.message ?? e)}`).catch(() => {});
+      else console.error("bot:", e.message);
+      return;
+    }
+    if (!out?.text) return;
+    if (out.admin) { await reply(out.text).catch(() => {}); return; }
+    const d = await deliver(tg, message(m.chat.id, out));
+    if (d.state === "gone") { try { book?.drop(m.chat.id); } catch { /* it goes at the next note */ } }
+  };
+  const intake = createIntake({ adminChat: CHAT, answer });
   let offset = 0;
   for (;;) {
     let r;
     try { r = await tg("getUpdates", { offset, timeout: 50, allowed_updates: ["message"] }); }
     catch { await new Promise((ok) => setTimeout(ok, 5_000)); continue; }
-    for (const u of r.result ?? []) {
-      offset = u.update_id + 1;
-      const m = u.message;
-      // One chat only: everyone else is ignored without an answer.
-      if (!m?.text || String(m.chat?.id) !== String(CHAT)) continue;
-      try { const out = await handle(m.text); if (out) await reply(out); }
-      catch (e) { await reply(`⚠️ ${esc(e.message ?? e)}`).catch(() => {}); }
-    }
+    const updates = r.result ?? [];
+    if (updates.length) offset = updates.at(-1).update_id + 1;
+    await intake(updates.map((u) => u.message));
     if (!r.ok) await new Promise((ok) => setTimeout(ok, 5_000));
   }
 }

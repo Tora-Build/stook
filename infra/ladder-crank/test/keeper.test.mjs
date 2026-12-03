@@ -141,6 +141,30 @@ test("learn: Hermes without the update yet is waiting, a failed post is a failur
   assert.equal(await silenced(() => k2.learn()), 1); // cooling down after the failure
 });
 
+test("learn: a close CoinGecko has no price for fails two hours on, and is passed over after a week", async () => {
+  const midnight = (now() / DAY) * DAY, posted = stook.postedFeedId("zcash");
+  const base = { feedId: posted, periodSecs: 0, closeSecs: 0, clock: 0, observations: 25, varWad: 1n };
+  const run = async (lastAt, answer, over = {}) => {
+    const asked = [], s = { pubkey: key(), ...base, lastAt, ...over };
+    let posts = 0;
+    const w = world({ series: [s], hermes: async (path) => { const at = Number(path.split("/").pop()); asked.push(at); return answer(at); }, postAndConsume: () => { posts++; return "sig"; } });
+    const failing = await silenced(() => w.keeper().learn());
+    return { failing, asked, posts };
+  };
+  const none = async () => ({ parsed: undefined, vaas: {} });
+  // A day and more old: failing, and not passed over.
+  const young = await run(midnight - 3n * DAY, none);
+  assert.deepEqual([young.failing, young.posts, young.asked], [1, 0, [Number(midnight - 2n * DAY)]]);
+  // Over a week old: on to the next close, which posts.
+  const lost = Number(midnight - 9n * DAY);
+  const old = await run(midnight - 10n * DAY, async (at) => (at === lost ? { parsed: undefined, vaas: {} } : { parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: {} }));
+  assert.deepEqual([old.failing, old.asked.slice(0, 2), old.posts], [0, [lost, lost + 86_400], 1]);
+  // A request that threw is tried again, however old; a Pyth feed still waits.
+  const threw = await run(midnight - 10n * DAY, async () => { throw new Error("coingecko: 429"); });
+  assert.deepEqual([threw.failing, threw.asked], [1, [lost]]);
+  assert.equal((await run(midnight - 3n * DAY, none, { feedId })).failing, 0);
+});
+
 test("learn passes over an unpostable close only where the program would take the jump", async () => {
   const hermes = async (path) => { const at = Number(path.split("/").pop()); return { parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: [] }; };
   // The first post fails for good (a retired guardian set); count the posts after it.

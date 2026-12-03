@@ -51,7 +51,7 @@ export function WallCalendar(p: Props) {
   // gone; the ledger still has where it landed (infra/ledger, /days).
   const ledger = useQuery({
     queryKey: ["days", p.coinSymbol, first, first + daysIn - 1],
-    queryFn: async () => { const r = await fetch(`/days?${new URLSearchParams({ coin: keyOf(coinBySymbol(p.coinSymbol) ?? { symbol: p.coinSymbol }), from: String(first), to: String(first + daysIn - 1) })}`); if (!r.ok) throw new Error(`days ${r.status}`); return new Map(((await r.json()).days as LedgerDay[]).map((d) => [d.index, d])); },
+    queryFn: async () => { const r = await fetch(`/days?${new URLSearchParams({ coin: keyOf(coinBySymbol(p.coinSymbol) ?? { symbol: p.coinSymbol }), from: String(first), to: String(first + daysIn - 1) })}`, { cache: "no-store" }); if (!r.ok) throw new Error(`days ${r.status}`); return new Map(((await r.json()).days as LedgerDay[]).map((d) => [d.index, d])); },
     staleTime: 5 * 60_000,
   });
   const today = stook.daysFromCivil(ty, tm, td);

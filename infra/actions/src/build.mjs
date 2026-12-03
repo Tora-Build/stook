@@ -14,8 +14,8 @@
 // 150 bps in the last 6 h before the lock, where the depth thins and the fee
 // ramps, 50 bps before that.
 
-import { PublicKey, Transaction } from "@solana/web3.js";
-import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { createAssociatedTokenAccountIdempotentInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { stook } from "@sooth/sdk-solana";
 
 const LAST = stook.BINS - 1;
@@ -173,6 +173,29 @@ export function callTx({ ladder, l, tokenProgram, owner, quote, blockhash }) {
     stook.tradeLadderIx(refs, { user: owner, userToken: ataOf(l.quoteMint, owner, tokenProgram), shape: quote.shape, shares: quote.shares, limit: quote.limit }),
   ];
   return unsignedTx(ixs, stook.tradeComputeUnits(quote.shape), owner, blockhash);
+}
+
+/** Room over a call for what a sponsor adds: up to two transfers and a mint. */
+const SPONSOR_COMPUTE_UNITS = 30_000;
+
+/**
+ * A wallet's first call with someone else paying. `sponsor` pays the fee, the
+ * token account and (`rent`) the position; `faucet` mints `coins`; `tip` is
+ * the SOL its collect will need. The rent goes straight to the position's
+ * address, which Anchor's init then finds paid, so no rent passes through the
+ * wallet; the program hands it to the wallet when the call is collected.
+ */
+export function sponsoredTx({ ladder, l, tokenProgram, owner, shape, shares, limit, sponsor, faucet, coins, rent, tip, blockhash }) {
+  const refs = stook.ladderRefs(ladder, l, tokenProgram), ata = ataOf(l.quoteMint, owner, tokenProgram);
+  const pay = (to, lamports) => (lamports > 0 ? [SystemProgram.transfer({ fromPubkey: sponsor, toPubkey: to, lamports })] : []);
+  const ixs = [
+    createAssociatedTokenAccountIdempotentInstruction(sponsor, ata, owner, l.quoteMint, tokenProgram),
+    ...(coins > 0n ? [createMintToInstruction(l.quoteMint, ata, faucet, coins, [], tokenProgram)] : []),
+    ...pay(positionKeys(ladder, owner, [shape])[0], rent),
+    ...pay(owner, tip),
+    stook.tradeLadderIx(refs, { user: owner, userToken: ata, shape, shares, limit }),
+  ];
+  return unsignedTx(ixs, stook.tradeComputeUnits(shape) + SPONSOR_COMPUTE_UNITS, sponsor, blockhash);
 }
 
 /** The position PDA of each shape, in order. */

@@ -27,7 +27,7 @@ export interface Score { main: string; unit: string; sub?: string; tone: string;
 async function fetchBoard(coin: string, days: number, week: number | null): Promise<Board> {
   const q = new URLSearchParams({ coin, days: String(days), limit: "25" });
   if (week !== null) q.set("week", String(week));
-  const r = await fetch(`/leaderboard?${q}`);
+  const r = await fetch(`/leaderboard?${q}`, { cache: "no-store" });
   if (!r.ok) throw new Error(`leaderboard ${r.status}`);
   if (!(r.headers.get("content-type") ?? "").includes("json")) throw new Error("leaderboard: not JSON");
   return r.json();

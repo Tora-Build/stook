@@ -94,6 +94,31 @@ unknown count for nothing. Best net first, then hit rate, then rounds.
 `SIM_DIR/wallets.txt`), else null. The rounds are scored every five minutes;
 each answer ranks from the last scoring (`scoredAt`).
 
+`GET /stats` (`src/stats.mjs`): the usage counts, taken every five minutes with
+the board's scoring. Also at `/leaderboard?stats=1`, the path the tape passes on.
+
+    { sinceDec1: P, allTime: P, listed: { sim, operators }, at, indexed }
+    P = { since, rounds: { settled, voided, coins }, people: G, sim: G, operators: G }
+    G = { calls, callers, roundsCalled, collects, collectors, coins: { SYMBOL: the same five } }
+
+- `since`: `2026-12-01T00:00Z` as unix seconds (`sinceDec1`), or null.
+- Groups: `operators` is `LEDGER_OPERATORS`, `sim` the sim's list, `people`
+  every other wallet. Each wallet is in one group, operators first. A wallet
+  nobody listed counts as a person. Without both lists, or with a bad entry in
+  `LEDGER_OPERATORS`, the answer is 503.
+- `calls`: successful buys, a buy that adds to a call included; sells are not.
+  `callers`: the wallets that made them. `roundsCalled`: the rounds they are in.
+- `collects`: calls the wallet collected itself for more than 0 in a round that
+  was not voided. House claims, refunds, and payouts a keeper pushed are not
+  counted. `collectors`: the wallets that did. A collect counts in the period
+  it happened, even when the round settled before it.
+- `rounds.settled`, `rounds.voided`: every group's rounds, by when they ended.
+  Rounds nobody called are included.
+- Wallets are addresses: one person with two wallets counts twice, and a wallet
+  active in two coins counts in both, so add no per-coin wallet counts together.
+- `coins`: by symbol, as the history. A round in some other token, or one whose
+  coin is not known, is `OTHER`.
+
 `GET /days?coin=<SYMBOL>&from=<index>&to=<index>` (at most 62 days): the coin's
 finished days, closed rounds included, for the coin page's calendar:
 `{ coin, days: [{ index, ladder, status, bin, p0, expo, stepBps, closed }] }`.
@@ -111,7 +136,8 @@ reading a transaction twice changes nothing.
 
 `LEDGER_RPC_URL` (https://api.devnet.solana.com), `LEDGER_RPS` (3),
 `LEDGER_DIR`, `LEDGER_PORT` (8792), `LEDGER_HOST` (127.0.0.1),
-`LEDGER_POLL_MS` (15000), `LEDGER_BOTS` (the sim's wallets.txt), `LEDGER_STORE` (auto, sqlite, jsonl),
+`LEDGER_POLL_MS` (15000), `LEDGER_BOTS` (the sim's wallets.txt), `LEDGER_OPERATORS` (our own
+wallets, `keeper:<address>,house:<address>,…`, names optional), `LEDGER_STORE` (auto, sqlite, jsonl),
 `LEDGER_BACKFILL_MAX` (stop the backfill after that many signatures; for a
 local sample), `LEDGER_MINTS` or `DEVNET_MINTS` ({symbol: mint}; else the
 `DEVNET_MINTS` line of `~/sim/sim.env`).

@@ -51,8 +51,8 @@ export function Coin() {
   const hasHouse = houseKnown ? !!house : null;
   // A listed coin quoted under its own key has no anchor tape to chart.
   const chartOn = !!coin && (!listing || qk !== keyOf(coin));
-  const chart = useQuery({ queryKey: ["chart", qk], queryFn: async () => (await fetch(`${DATA}/chart?coin=${qk}`)).json() as Promise<{ points: [number, number][] }>, enabled: chartOn, refetchInterval: 300_000 });
-  const quote = useQuery({ queryKey: ["quote", coin?.symbol], queryFn: async () => (await fetch(`${DATA}/prices`)).json() as Promise<Record<string, unknown>>, enabled: !!coin, refetchInterval: 60_000 });
+  const chart = useQuery({ queryKey: ["chart", qk], queryFn: async () => (await fetch(`${DATA}/chart?coin=${qk}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>, enabled: chartOn, refetchInterval: 300_000 });
+  const quote = useQuery({ queryKey: ["quote", coin?.symbol], queryFn: async () => (await fetch(`${DATA}/prices`, { cache: "no-store" })).json() as Promise<Record<string, unknown>>, enabled: !!coin, refetchInterval: 60_000 });
   const cq = useCoinQuotes().data?.[coin?.symbol ?? ""];
 
   const anchor = coin ? anchorOf(coin) : null;

@@ -14,8 +14,8 @@ const LIVE_FALLBACK = {
 
 // stookstreet.xyz: static assets, plus two small data routes the page and the app
 // read. Market data for display comes from public sources (Yahoo, CoinGecko,
-// GeckoTerminal); settlement on chain is Pyth and only Pyth. Cached at the
-// edge so the sources see one request a minute, not one per visitor.
+// GeckoTerminal); a round settles only on the price the
+// program reads on chain, never on these routes. Cached at the edge so the sources see one request a minute, not one per visitor.
 const COINS = {
   ZCAT: { kind: "coingecko", id: "zcash", fallback: { kind: "yahoo", symbol: "ZEC-USD" } },
   SI: { kind: "coingecko", id: "nvidia-xstock", fallback: { kind: "yahoo", symbol: "NVDA" } },
@@ -134,7 +134,7 @@ async function series(src, record = false) {
 // coin's own dollar price and move, and the time to the bell.
 // A coin's ticker, where it differs from its key here.
 const TICKER = {};
-const ANCHORS = { ZCAT: ["Zcash", 2], SI: ["Nvidia", 2] };
+const ANCHORS = { ZCAT: ["Zcash", 2], SI: ["NVDAx", 2] };
 // The test build's feeds, the text `coingecko:<coin id>` (program: posted_oracle).
 const GECKO_FEEDS = Object.fromEntries(Object.values(COINS).map((c) => [[...`coingecko:${c.id}`].map((x) => x.charCodeAt(0).toString(16)).join("").padEnd(64, "0"), c.id]));
 
@@ -221,6 +221,16 @@ async function fromTape(env, path) {
   try { const r = await fetch(base + path, { signal: AbortSignal.timeout(2500) }); if (!r.ok) return null; return await r.json(); } catch { return null; }
 }
 
+/** A route's copy at the edge, if there is one. The zone puts its own browser
+ *  cache time (4 hours) on a hit, so it is set short again here: the edge, not
+ *  the browser, decides how long an answer lives. */
+async function cached(cache, key) {
+  const hit = await cache.match(key); if (!hit) return null;
+  const res = new Response(hit.body, hit);
+  res.headers.set("cache-control", "public, max-age=5");
+  return res;
+}
+
 const HOME = "stookstreet.xyz";
 
 export default {
@@ -238,7 +248,7 @@ export default {
     // and a redirected POST would lose its body.
     {
       const u = new URL(request.url);
-      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history)$|^\/actions\.json$|^\/(chatter|tape|hermes|api)\//.test(u.pathname);
+      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history|stats)$|^\/actions\.json$|^\/(chatter|tape|hermes|api)\//.test(u.pathname);
       if (u.hostname !== HOME && !data && !u.hostname.endsWith(".workers.dev") && u.hostname !== "localhost") {
         return Response.redirect(`https://${HOME}${u.pathname}${u.search}`, 301);
       }
@@ -248,9 +258,6 @@ export default {
     // a Solana Actions client which address answers for a page.
     if (url.pathname.startsWith("/api/")) return env.ACTIONS ? env.ACTIONS.fetch(request) : new Response("not found", { status: 404 });
     if (url.pathname === "/actions.json") return new Response(JSON.stringify({ rules: [{ pathPattern: "/call/*", apiPath: "/api/call/*" }, { pathPattern: "/api/**", apiPath: "/api/**" }] }), { headers: { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-methods": "GET,OPTIONS", "access-control-allow-headers": "*" } });
-    // /pyth?id=: the latest Pyth price for one of the app's feeds, from
-    // Hermes with the PYTH_API_KEY secret. The round page's live line uses
-    // it when Pyth's on-chain price account is stale.
     // Hermes for a keeper running away from the VPS: the price updates at one
     // second, for our feeds only, behind a token of its own. The Pyth key
     // stays here.
@@ -262,12 +269,14 @@ export default {
       const r = await fetch(`https://hermes.pyth.network/v2/updates/price/${at}?${q}`, { headers: { authorization: `Bearer ${env.PYTH_API_KEY}` } });
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } });
     }
+    // /pyth?id=: the live price for one of the app's feeds: CoinGecko for the
+    // test tables, Pyth (Hermes) for Pyth feeds. Display only.
     if (url.pathname === "/pyth") {
       const id = (url.searchParams.get("id") ?? "").toLowerCase().replace(/^0x/, "");
       const coinId = Object.hasOwn(GECKO_FEEDS, id) ? GECKO_FEEDS[id] : null;
       if (!coinId && !FEED_IDS.has(id)) return new Response(JSON.stringify({ error: "unknown feed" }), { status: 404, headers: { "content-type": "application/json" } });
       const cache = caches.default, key = new Request(`${url.origin}/pyth?id=${id}`);
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       let body, status = 200;
       if (coinId) {
         try {
@@ -311,7 +320,7 @@ export default {
     }
     if (url.pathname === "/chatter") {
       const cache = caches.default, key = new Request(url.origin + "/chatter");
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       const data = await floorData(env);
       const ai = (await kvJson(env.SERIES, AI_KEY))?.convos ?? [];
       const minute = Math.floor(Date.now() / 60_000);
@@ -358,7 +367,7 @@ export default {
       const coin = p.get("coin"); if (coin !== null) { if (!/^[A-Z]{1,10}$/.test(coin) && !B58.test(coin)) return bad("bad coin"); q.set("coin", coin); }
       const result = p.get("result"); if (result !== null) { if (!["won", "missed", "refunded", "open", "unclaimed"].includes(result)) return bad("bad result"); q.set("result", result); }
       const cache = caches.default, key = new Request(`${url.origin}/history?${q}`);
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       const base = await tapeUrl(env);
       let body = '{"error":"history unavailable"}', status = 503;
       if (base) {
@@ -377,7 +386,7 @@ export default {
       if (!/^[A-Z]{1,10}$/.test(coin) || !/^\d{1,7}$/.test(from) || !/^\d{1,7}$/.test(to)) return new Response(JSON.stringify({ error: "coin, from and to" }), { status: 400, headers: { "content-type": "application/json" } });
       const q = new URLSearchParams({ coin, from, to });
       const cache = caches.default, key = new Request(`${url.origin}/days?${q}`);
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       const base = await tapeUrl(env);
       let body = '{"error":"days unavailable"}', status = 503;
       if (base) {
@@ -400,7 +409,7 @@ export default {
       const limit = p.get("limit"); if (limit !== null) { if (!/^\d{1,3}$/.test(limit)) return bad("bad limit"); q.set("limit", limit); }
       const week = p.get("week"); if (week !== null) { if (!/^\d{1,2}$/.test(week)) return bad("bad week"); q.set("week", week); }
       const cache = caches.default, key = new Request(`${url.origin}/leaderboard?${q}`);
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       const base = await tapeUrl(env);
       let body = '{"error":"leaderboard unavailable"}', status = 503;
       if (base) {
@@ -411,12 +420,33 @@ export default {
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
+    // /stats: the usage counts, people apart from the sim's wallets and our
+    // own (infra/ledger/README.md says what each number is). From the ledger,
+    // by the board's path, as the tape passes that on. Counted every five
+    // minutes there; one minute at the edge.
+    if (url.pathname === "/stats") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const cache = caches.default, key = new Request(`${url.origin}/stats`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"stats unavailable"}', status = 503;
+      if (base) {
+        // a ledger without /stats answers this path with an error: still "unavailable"
+        try { const r = await fetch(`${base}/leaderboard?stats=1`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) { const t = await r.text(); if (JSON.parse(t).sinceDec1) { body = t; status = 200; } } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 60 : 5}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     // /usd: dollars per coin. /coins: the same with each coin's 24h move.
     if (url.pathname === "/usd" || url.pathname === "/coins") {
       const cache = caches.default, key = new Request(url.origin + url.pathname);
-      const hit = await cache.match(key); if (hit) return hit;
+      const hit = await cached(cache, key); if (hit) return hit;
       let body, age = 60;
-      try { const q = await coinQuotes(env); body = url.pathname === "/usd" ? Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.usd])) : q; } catch (e) { body = {}; age = 10; }
+      try { const q = await coinQuotes(env); body = url.pathname === "/usd" ? Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.usd])) : q; } catch (e) { body = {}; }
+      if (Object.keys(body).length < Object.keys(BASE_MINTS).length) age = 10; // a coin is missing: ask again soon
       const res = new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${age}`, "access-control-allow-origin": "*", "x-content-type-options": "nosniff" } });
       ctx.waitUntil(cache.put(key, res.clone()));
       return res;
@@ -427,9 +457,7 @@ export default {
     const cache = caches.default;
     const key = new Request(url.origin + url.pathname + (url.pathname === "/chart" ? `?coin=${url.searchParams.get("coin")}&sym=${url.searchParams.get("sym")}` : ""));
     let maxAge;
-    const debug = url.searchParams.has("debug");
-    const hit = debug ? null : await cache.match(key);
-    if (hit) return hit;
+    const hit = await cached(cache, key); if (hit) return hit;
 
     let body;
     if (url.pathname === "/chart") {
@@ -444,7 +472,7 @@ export default {
       const tapeCoin = coin.kind === "coingecko" ? null : coinKey;
       const t = tapeCoin ? await fromTape(env, `/candles?coin=${tapeCoin}&res=300`) : null;
       if (t?.candles?.length > 12) { body = { points: t.candles.map((c) => [c[0], c[4]]), source: "pool" }; maxAge = 30; }
-      else { try { body = { points: await series(coin) }; } catch (e) { body = { points: [], error: String(e).slice(0, 100) }; } maxAge = 300; }
+      else { try { body = { points: await series(coin) }; } catch (e) { body = { points: [], error: String(e).slice(0, 100) }; } maxAge = body.points.length ? 300 : 10; }
     } else {
       // The tape (live, from the pools) is the first source; each coin it
       // lacks falls through to the market-data sources below.
@@ -460,13 +488,11 @@ export default {
           if (!last) throw new Error("empty");
           body[sym] = { price: last[1], at: last[0], change24h: pts.length > 1 ? (last[1] / first[1] - 1) * 100 : null };
           ctx.waitUntil(cache.put(qkey, new Response(JSON.stringify(body[sym]), { headers: { "cache-control": "public, max-age=3600" } })));
-        } catch (e1) {
-          if (debug) body[sym + "_err"] = String(e1).slice(0, 120);
+        } catch {
           // GeckoTerminal drops requests now and then; DexScreener has the same pool's spot price.
           if (src.quoteFallback === "dexscreener") {
             try {
               const r = await fetch(`https://api.dexscreener.com/latest/dex/pairs/solana/${src.pool}`, { headers: UA });
-              if (debug) body[sym + "_ds"] = r.status;
               const j = await r.json();
               const p = j.pairs?.[0] ?? j.pair;
               if (p?.priceUsd) {
@@ -474,13 +500,13 @@ export default {
                 ctx.waitUntil(cache.put(qkey, new Response(JSON.stringify(body[sym]), { headers: { "cache-control": "public, max-age=3600" } })));
                 return;
               }
-            } catch (e2) { if (debug) body[sym + "_err2"] = String(e2).slice(0, 120); }
+            } catch { /* the last good quote */ }
           }
           const old = await cache.match(qkey);
           if (old) body[sym] = { ...(await old.json()), stale: true };
         }
       }));
-      maxAge = tape ? 5 : 60;
+      maxAge = Object.keys(COINS).every((sym) => body[sym]) ? 60 : 10;
     }
     const res = new Response(JSON.stringify(body), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${maxAge}`, "access-control-allow-origin": "*", "x-content-type-options": "nosniff" } });
     ctx.waitUntil(cache.put(key, res.clone()));

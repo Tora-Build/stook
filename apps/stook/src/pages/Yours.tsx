@@ -16,6 +16,7 @@ import { EVERY_COIN, anchorOf, coinByMint } from "../lib/coins";
 import { useUsdRates } from "../lib/usd";
 import { Title } from "../components/Title";
 import { History } from "../components/History";
+import { TelegramBell } from "../components/TelegramBell";
 import { YoursHero, type HeroNums } from "../components/yours/YoursHero";
 import { CallCard } from "../components/yours/CallCard";
 import { CollectDesk, slipOf } from "../components/yours/CollectDesk";
@@ -62,7 +63,7 @@ export function Yours() {
     enabled: !!publicKey,
     staleTime: 15_000,
     refetchInterval: 60_000,
-    queryFn: async (): Promise<Totals> => { const r = await fetch(`/history?wallet=${acct}&limit=1`); if (!r.ok) throw new Error(`history ${r.status}`); return (await r.json()).totals; },
+    queryFn: async (): Promise<Totals> => { const r = await fetch(`/history?wallet=${acct}&limit=1`, { cache: "no-store" }); if (!r.ok) throw new Error(`history ${r.status}`); return (await r.json()).totals; },
   });
 
   // Every finished round the wallet holds anything in: the slip lists these,
@@ -188,6 +189,7 @@ export function Yours() {
                 : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in rings its bell, what it pays waits here until you collect it." to="/#floor" cta={calls.length ? "See your open calls" : "Pick a table"} onGo={calls.length ? () => setTab("calls") : undefined} />)
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}
 
+            {own && <TelegramBell wallet={acct} />}
             {tab !== "history" && !empty && <p className="yours-foot dimmer">Amounts are in each round's coin; ≈ dollars move with today's price. Thirty days after a close, anyone may send what a round owes you to your wallet.</p>}
           </>}
       </div>

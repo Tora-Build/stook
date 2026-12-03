@@ -31,7 +31,7 @@
     "{anchor} {up}. You in?", "I've got a call at {level}.", "Anyone above {far}? Madness.", "{near} by the close, I'd say.", "Bands are tight on {coin}.",
     "The pool on {coin} is thin.", "{anchor} hasn't moved since lunch.", "Coffee? Then {coin}.", "Odds on {anchor} look wrong to me.", "Where does {anchor} land? {level}?",
     "I'm the house on {coin} today.", "{anchor} {chg}. Call's holding.", "Sold out of {coin} at the top.", "{price} on {anchor}, printed a minute ago.", "Reach 8 on {coin}. Don't tell anyone.",
-    "Pyth says {price}.", "{anchor}: {chg}. Boring. Good.", "Close is at four. Get your call in.", "Whoever starts Friday's {coin} round eats the fees.", "Range {near}–{far}? Coward's bet.",
+    "It says {price}.", "{anchor}: {chg}. Boring. Good.", "Close is at four. Get your call in.", "Whoever starts Friday's {coin} round eats the fees.", "Range {near}–{far}? Coward's bet.",
   ];
   const REPLIES = [
     "Bullshit.", "You're out of your fucking mind.", "That's what you said about {anchor} last week.", "Fine, {level}. Now shut up.", "Then fund the damn pool.", "I'll take that bet. All of it.", "Eat shit. {far} by Friday.",
@@ -82,7 +82,7 @@
   function refill() {
     if (feed.loading) return;
     feed.loading = true;
-    fetch("/chatter").then((r) => (r.ok ? r.json() : null)).then((j) => {
+    fetch("/chatter", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
       for (const c of j?.convos ?? []) if (Array.isArray(c.lines) && c.lines.length >= 2 && !c.lines.some((l) => feed.shown.has(l) || BAD.test(l))) feed.queue.push(c);
     }).catch(() => {}).finally(() => { feed.loading = false; });
   }

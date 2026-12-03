@@ -138,16 +138,26 @@ export async function fetchLivePrice(c: Connection, feedId: Uint8Array): Promise
   if (onChain && Date.now() / 1000 - onChain.publishTime < FRESH_SECS) return onChain;
   try {
     const hex = Array.from(feedId, (b) => b.toString(16).padStart(2, "0")).join("");
-    const r = await fetch(`/pyth?id=${hex}`);
+    const r = await fetch(`/pyth?id=${hex}`, { cache: "no-store" });
     if (r.ok) { const j = await r.json(); return { price: BigInt(j.price), conf: BigInt(j.conf), expo: Number(j.expo), publishTime: Number(j.publishTime) }; }
   } catch { /* keep what the chain had */ }
   return onChain;
 }
 
-/** Send signed bytes and re-send them every two seconds until they confirm, or
- *  the blockhash dies (null: not landed, looked for once more). */
+/** Send signed bytes and follow them until they confirm, or the blockhash dies (null: not landed). */
 async function broadcast(c: Connection, raw: Uint8Array, lastValidBlockHeight: number): Promise<string | null> {
   const sig = await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 });
+  return follow(c, raw, sig, lastValidBlockHeight);
+}
+
+/** Signed bytes whose fate is not known yet; nothing may be sent in their place. */
+export class Unconfirmed extends Error {}
+
+/** Re-send `raw` every two seconds until it confirms, or its blockhash dies
+ *  (null: not landed, looked for once more). `patient`: a read that fails is
+ *  asked again rather than thrown, for three minutes, then Unconfirmed. */
+async function follow(c: Connection, raw: Uint8Array, sig: string, lastValidBlockHeight: number, patient = false): Promise<string | null> {
+  const until = Date.now() + 180_000;
   // Read the block height BEFORE the status, so a transaction included in
   // the last valid block is seen as landed rather than declared expired.
   const landed = async () => {
@@ -155,17 +165,40 @@ async function broadcast(c: Connection, raw: Uint8Array, lastValidBlockHeight: n
     if (st?.err) throw new Error(`transaction failed: ${JSON.stringify(st.err)}`);
     return !!st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized");
   };
+  const ask = async <T,>(read: () => Promise<T>): Promise<T> => {
+    for (;;) {
+      try { return await read(); } catch (e) {
+        if (!patient || (e instanceof Error && e.message.startsWith("transaction failed"))) throw e;
+        if (Date.now() > until) throw new Unconfirmed("The network did not answer. Your call may still go through. Check again in a moment.");
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  };
   for (;;) {
     await new Promise((r) => setTimeout(r, 2000));
-    const dead = (await c.getBlockHeight("confirmed")) > lastValidBlockHeight;
-    if (await landed()) return sig;
+    const dead = (await ask(() => c.getBlockHeight("confirmed"))) > lastValidBlockHeight;
+    if (await ask(landed)) return sig;
     if (dead) break;
     await c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
   }
   // Before anyone signs again, look once more: a node that answered late must
   // not turn one buy into two.
   await new Promise((r) => setTimeout(r, 2000));
-  return (await landed()) ? sig : null;
+  return (await ask(landed)) ? sig : null;
+}
+
+/**
+ * Send bytes somebody else built and every signer has signed. Null means they
+ * can never land; Unconfirmed means they still might. `again`: they went out
+ * before, so a refusal now says nothing about the first time.
+ */
+export async function sendBuilt(c: Connection, raw: Uint8Array, lastValidBlockHeight: number, again = false): Promise<string | null> {
+  if (!again) try { return await follow(c, raw, await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 }), lastValidBlockHeight, true); } catch (e) {
+    // The program's own no, before anything was sent, is final. Any other
+    // trouble (a node behind, a lost answer) says nothing: follow the bytes.
+    if (e instanceof Unconfirmed || (e instanceof Error && (e.message.startsWith("transaction failed") || /custom program error/.test(e.message)))) throw e;
+  }
+  return follow(c, raw, base58(Transaction.from(raw).signature!), lastValidBlockHeight, true);
 }
 
 export async function send(c: Connection, wallet: WalletContextState, ixs: TransactionInstruction[], computeUnits = 120_000, extraSigners: Keypair[] = []): Promise<string> {
@@ -217,6 +250,7 @@ export function explain(e: unknown): string {
   // The token program's own errors: 0x1 is "insufficient funds".
   if (/Token(z|kegQ)[A-Za-z0-9]* failed: custom program error: 0x1\b/.test(logs + text) || (m?.[1] === "1" && /Token/.test(logs + text))) return `Not enough of the coin in your wallet for that.${FAUCET_AUTHORITY_BYTES ? " Use test coins in the header." : ""}`;
   if (m?.[1] === "1") return "Not enough of the coin in your wallet for that.";
+  if (/no record of a prior credit|insufficient (lamports|funds for (fee|rent))/i.test(logs + text)) return "Not enough SOL in your wallet for the network fee.";
   if (text.includes("User rejected")) return "Signature declined.";
   return code ? `Program refused: ${code}` : text.slice(0, 200);
 }

@@ -14,6 +14,7 @@
 //      LEDGER_POLL_MS (15000)  LEDGER_PROGRAM_ID  LEDGER_STORE (auto|sqlite|jsonl)
 //      LEDGER_BACKFILL_MAX (0: all the way; else stop after that many signatures)
 //      LEDGER_MINTS / DEVNET_MINTS ({symbol: mint}, see coins.mjs)
+//      LEDGER_OPERATORS (our own wallets, see stats.mjs; /stats needs it)
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -23,6 +24,7 @@ import { makeRpc } from "./rpc.mjs";
 import { openStore } from "./store.mjs";
 import { buildHistory, RESULTS } from "./history.mjs";
 import { ALL, SEASON, loadBots, rankBoard, scoreAll, weekOf } from "./board.mjs";
+import { buildStats, loadOperators } from "./stats.mjs";
 import { coinBook, loadMints } from "./coins.mjs";
 import { isPubkey } from "./b58.mjs";
 import { hydrate } from "./hydrate.mjs";
@@ -162,6 +164,14 @@ export function handle(req, res) {
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to - from > 62) return json(res, 400, { error: "from and to must be day indices at most 62 apart" });
     return json(res, 200, { coin, days: daysOf(coin, from, to) });
   }
+  // /stats under the board's path too: the tape passes /leaderboard on, so
+  // the site can ask without a tape restart (its tunnel would change address).
+  if (u.pathname === "/stats" || (u.pathname === "/leaderboard" && u.searchParams.has("stats"))) {
+    if (!scored) rescore();
+    const head = store.getKv("head"), bf = store.getKv("backfill");
+    if (!stats) return json(res, 503, { error: "stats unavailable" });
+    return json(res, 200, { ...stats, at: scoredAt, indexed: { through: head?.time ?? null, complete: !!bf?.done } });
+  }
   if (u.pathname === "/leaderboard") {
     const coin = u.searchParams.get("coin") ?? "";
     if (!/^[A-Z]{1,10}$/.test(coin)) return json(res, 400, { error: "coin must be a symbol" });
@@ -190,11 +200,15 @@ function daysOf(coin, from, to) {
 
 // The board reads every row, so the rounds are scored every five minutes, in the
 // background, and each answer ranks from the last scoring.
-let scored = null, scoredAt = 0;
+// The usage counts are taken from the same read.
+let scored = null, scoredAt = 0, stats = null;
 function rescore() {
   const t = Date.now();
-  scored = scoreAll({ walletRows: store.walletRows(), round: store.round, series: store.series, coins });
+  const walletRows = store.walletRows();
+  scored = scoreAll({ walletRows, round: store.round, series: store.series, coins });
   scoredAt = Math.floor(Date.now() / 1000);
+  try { stats = buildStats({ walletRows, rounds: store.rounds(), series: store.series, coins, bots: loadBots(), operators: loadOperators() }); }
+  catch (e) { stats = null; log(`ledger: stats: ${e.message}`); }
   if (Date.now() - t > 5_000) log(`ledger: scoring the board took ${Date.now() - t} ms`);
 }
 /** A coin's board (or `ALL`'s) over the last `days` (0: all of it), or over prize week `week` back. */
