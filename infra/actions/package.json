@@ -8,8 +8,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "bundle": "wrangler deploy --dry-run --outdir dist",
+    "dev": "npx -y wrangler@4.170.0 dev",
+    "bundle": "npx -y wrangler@4.170.0 deploy --dry-run --outdir dist",
     "lint": "for f in src/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",
     "test": "node --test test/*.test.mjs"
   },

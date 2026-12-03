@@ -1,14 +1,20 @@
 # stook-actions: the call-link API, reached through the site Worker's /api/*.
-# Devnet only. Bundle check (sends nothing): npx wrangler deploy --dry-run --outdir dist
+# Devnet only. Bundle check (sends nothing): pnpm bundle
+# Needs wrangler 4.170.0 or later for this compatibility_date; the package
+# scripts pin it, as a global wrangler may be too old.
 name = "stook-actions"
 main = "src/index.mjs"
 compatibility_date = "2026-08-01"
 # web3.js and spl-token import Buffer and other Node built-ins.
 # global_fetch_strictly_public: the RPC proxy is a workers.dev Worker on the
 # same account; without it a Worker-to-Worker fetch can fail with error 1042.
+# Not yet seen live. On the first deploy, check that a read reaches soo-rpc
+# without error 1042 and which key its LIMITER sees: every request from here
+# may share one key. If so, move to a service binding before T3 and T10.
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 # DEVNET_MINTS and FEED_OVERRIDES ({key: mint}, {key: {symbol, name, feedId, dp}})
 # are set in the dashboard, never here, so no mint is in the repo. They survive a deploy.
+# Either var type works: Text (a JSON string) or JSON.
 keep_vars = true
 
 [vars]

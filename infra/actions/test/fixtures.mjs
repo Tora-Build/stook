@@ -23,10 +23,10 @@ class Writer {
   skip(n) { this.at += n; return this; }
 }
 
-/** A daily New York series closing at 4 PM, warmed up. */
-export function seriesBytes({ feedId, quoteMint }) {
+/** A New York series closing at 4 PM (every day, or weekdays only), warmed up. */
+export function seriesBytes({ feedId, quoteMint, clock = stook.CLOCK_NEW_YORK }) {
   const w = new Writer(stook.SERIES_SIZE).bytes(stook.SERIES_DISCRIMINATOR).bytes(feedId).key(quoteMint);
-  w.u32(0).u32(57_600).u8(stook.CLOCK_NEW_YORK).u8(1).skip(1);
+  w.u32(0).u32(57_600).u8(clock).u8(1).skip(1);
   return w.i128(stook.varFromSigma(0.03)).u64(0n).i32(-8).u64(0n).u32(30).b;
 }
 
@@ -38,8 +38,8 @@ export function houseBytes({ series, quoteMint, round }) {
   return w.u32(3).u32(1).u32(20_789).skip(2).u64(10_000_000n).u64(0n).b;
 }
 
-/** An open round of `series` on the SDK's own opening maths, so the curve is real. */
-export function openLadder({ series, feedId, quoteMint, index, settlesAt, decimals = 6 }) {
+/** A round of `series` on the SDK's own opening maths, so the curve is real. */
+export function openLadder({ series, feedId, quoteMint, index, settlesAt, decimals = 6, status = "open", settledBin = null }) {
   const o = stook.openingTerms(stook.varFromSigma(0.03), settlesAt, settlesAt - 86_400n);
   const depositTotal = 10_000n * 10n ** BigInt(decimals);
   return {
@@ -48,7 +48,7 @@ export function openLadder({ series, feedId, quoteMint, index, settlesAt, decima
     stepBps: o.stepBps, feeBps: stook.LADDER_FEE_BPS, index, openPositions: 2, openTranches: 1,
     feedId, quoteMint, vault: key(), creator: key(), sponsor: key(), series,
     b: stook.liquidityForDeposit(o.curve, depositTotal, decimals), accFee: 0n, curve: o.curve,
-    status: "open", settledBin: null, decimals, varBandsE9: o.varBandsE9, sharedVault: true, authorityBump: 254,
+    status, settledBin, decimals, varBandsE9: o.varBandsE9, sharedVault: true, authorityBump: 254,
   };
 }
 

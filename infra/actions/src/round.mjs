@@ -1,7 +1,11 @@
 // The round resolver: a coin's symbol to the round a call link trades.
 //
 //   SYM -> devnet mint (DEVNET_MINTS) -> feed (FEED_OVERRIDES, else the coin's
-//   anchor) -> series PDA -> house -> house.round -> decodeLadder
+//   anchor) -> series PDA -> next day's index -> ladder PDA -> decodeLadder
+//
+// The day is chosen as the app chooses it (useStreet.ts), not from house.round:
+// the house still names a round after its bell until the keeper collects it,
+// and a link must never trade a day the app has already left.
 //
 // plus the mint account and the cluster epoch, so `classifyMint` reports the
 // transfer fee in force now. Nothing is cached: every call reads the chain
@@ -26,8 +30,17 @@ export class NotFound extends Error {
   constructor(message) { super(message); this.name = "NotFound"; this.status = 404; }
 }
 
+/** A coin whose mint the program would refuse: a 409, never a 0 bps fee. */
+export class Refused extends Error {
+  constructor(message) { super(message); this.name = "Refused"; this.status = 409; }
+}
+
 // As apps/stook/src/lib/coins.ts: a bad or missing JSON var is an empty map.
-const jsonVar = (v) => { try { const j = JSON.parse(v || "{}"); return j && typeof j === "object" ? j : {}; } catch { return {}; } };
+// A dashboard var of type JSON (or a TOML table) reaches env already parsed.
+const jsonVar = (v) => {
+  if (v && typeof v === "object") return v;
+  try { const j = JSON.parse(v || "{}"); return j && typeof j === "object" ? j : {}; } catch { return {}; }
+};
 export const hexBytes = (h) => Uint8Array.from(h.match(/.{2}/g).map((b) => parseInt(b, 16)));
 
 /**
@@ -42,24 +55,45 @@ export function coinOf(sym, env) {
   if (!coin || !mint) throw new NotFound(`unknown coin: ${String(sym ?? "").slice(0, 16)}`);
   // As the app's `anchorOf`: an override replaces the anchor's feed and labels.
   const o = jsonVar(env.FEED_OVERRIDES)[key];
-  const feed = o?.feedId ? { symbol: o.symbol, name: o.name, feedId: o.feedId, dp: o.dp } : coin.anchor;
+  // The app parses hex in either case, so the same override must work here.
+  const feed = o?.feedId ? { symbol: o.symbol, name: o.name, feedId: String(o.feedId).toLowerCase(), dp: o.dp } : coin.anchor;
   if (!/^[0-9a-f]{64}$/.test(feed.feedId)) throw new NotFound(`no feed for ${key}`);
-  return { key, symbol: coin.symbol, mint: new PublicKey(mint), feed };
+  // A bad mint is a config error; it must not read as a chain outage (502).
+  let pk;
+  // A number would make a key from its value, so only a base58 string counts.
+  try { if (typeof mint !== "string") throw 0; pk = new PublicKey(mint); } catch { throw new NotFound(`no devnet mint for ${key}`); }
+  return { key, symbol: coin.symbol, mint: pk, feed };
 }
 
 export const connectionFor = (env) => new Connection(env.RPC_URL, { commitment: "confirmed", disableRetryOnRateLimit: true });
 
-/** The next index of `s` with a round after the one closing at or before `t` (as the sim's `todayAndTomorrow`). */
+/**
+ * The next index of `s` with a round after the one closing at or before `t`,
+ * as the app's useStreetRounds: the first bell still ahead. Bounded as there,
+ * so an odd series cannot loop for ever.
+ */
 export function nextIndex(s, t) {
-  let i = stook.indexAtOrBefore(s, BigInt(t)) + 1;
-  while (!stook.hasRound(s, i)) i++;
+  const last = stook.indexAtOrBefore(s, BigInt(t));
+  let i = last + 1;
+  while (!stook.hasRound(s, i) && i < last + 60) i++;
   return i;
 }
 
 /**
- * Today's round for `sym`. The house names the round its money is in; while
- * it is idle, the round is the series' next day, which may not exist yet
- * (`ladder` then is null and `status` is "none").
+ * What a round is doing at `t` (unix s), as the app's phaseOf. A round past
+ * locksAt is still "open" on chain but takes no calls: that is "locked".
+ */
+export function phaseOf(l, t) {
+  if (!l) return "none";
+  if (l.status === "open") return t < Number(l.locksAt) ? "live" : "locked";
+  if (l.status === "seeding") return "opening";
+  return l.status;
+}
+
+/**
+ * The round for `sym` whose bell is next: the series' next day, which may not
+ * exist yet (`l` then is null and `phase` is "none"). `houseRound` is the
+ * round the house's money is in, which can still be an older day.
  */
 export async function resolveRound(conn, sym, env, now = Date.now()) {
   const coin = coinOf(sym, env);
@@ -75,14 +109,17 @@ export async function resolveRound(conn, sym, env, now = Date.now()) {
   const h = hA ? stook.decodeHouse(hA.data) : null;
   const epoch = BigInt(epochInfo.epoch);
   const mint = { tokenProgram: mA.owner, report: stook.classifyMint(new Uint8Array(mA.data), epoch) };
+  if (mint.report.verdict === "refused") throw new Refused(`mint refused for ${coin.key}`);
 
-  const index = h?.round ? null : nextIndex(s, Math.floor(now / 1000));
-  const ladder = h?.round ?? stook.deriveLadderPda({ series, index });
+  const t = Math.floor(now / 1000);
+  const index = nextIndex(s, t);
+  const ladder = stook.deriveLadderPda({ series, index });
   const lA = await conn.getAccountInfo(ladder);
   const l = lA && lA.data.length >= stook.LADDER_SIZE ? stook.decodeLadder(lA.data) : null;
-  // A house round must belong to this series; anything else is a bad read.
-  if (l && !l.series.equals(series)) throw new Error(`ladder ${ladder.toBase58()} is not in series ${series.toBase58()}`);
-  return { coin, series, s, house, h, ladder, l, index: l?.index ?? index, status: l?.status ?? "none", epoch, mint };
+  // The PDA fixes series and index; a mismatch means a bad read.
+  if (l && (!l.series.equals(series) || l.index !== index)) throw new Error(`ladder ${ladder.toBase58()} is not day ${index} of ${series.toBase58()}`);
+  const houseRound = h?.round ?? null;
+  return { coin, series, s, house, h, houseRound, ladder, l, index, status: l?.status ?? "none", phase: phaseOf(l, t), epoch, mint };
 }
 
 /** The JSON a caller sees: addresses as base58, no mint. */
@@ -94,9 +131,14 @@ export function roundSummary(r) {
     ladder: r.ladder.toBase58(),
     index: r.index,
     status: r.status,
+    // Use phase, not status, to decide whether a call is possible.
+    phase: r.phase,
+    houseRound: r.houseRound ? r.houseRound.toBase58() : null,
     locksAt: r.l ? Number(r.l.locksAt) : null,
     settlesAt: r.l ? Number(r.l.settlesAt) : null,
     epoch: Number(r.epoch),
+    mintVerdict: r.mint.report.verdict,
+    // resolveRound refuses a "refused" mint, so a missing fee here is a real 0.
     feeBps: r.mint.report.transferFee?.bps ?? 0,
   };
 }
