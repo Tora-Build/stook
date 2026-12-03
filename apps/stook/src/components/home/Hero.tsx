@@ -64,7 +64,7 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
         tower={{ x: 0.62, w: 150, h: 540, floors: FLOORS, band: phase === "live" ? BAND : null }} onLayout={setLay}>
         {lay && lay.tower && (
           <div className="home-tower" aria-hidden="true">
-            <img className="home-tower-coin" src={round?.coin.logo ?? "/stook-coin.svg"} alt="" style={{ left: lay.tower.left + lay.tower.width / 2, top: lay.tower.top - 52 }} />
+            <img className="home-tower-coin" src="/logos/stook.png" alt="" style={{ left: lay.tower.left + lay.tower.width / 2, top: lay.tower.top - 52 }} />
             {tags.map((t) => lay.tower && (
               <span key={t.kind + t.text} className={`home-tag home-tag-${t.kind}`}
                 style={t.kind === "now" ? { right: lay.width - lay.tower.left + 24, top: t.y } : { left: lay.tower.left + lay.tower.width + 32, top: t.y }}>{t.text}</span>
