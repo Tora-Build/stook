@@ -1,12 +1,13 @@
 // GET and POST /api/call/:SYM, in the Solana Actions shape. GET is the card,
 // POST is the unsigned transaction for one call.
 import { AccountLayout } from "@solana/spl-token";
-import { stook } from "@sooth/sdk-solana";
-import { resolveRound } from "./round.mjs";
+import { PublicKey } from "@solana/web3.js";
+import { SOOTH_CORE_PROGRAM_ID, stook } from "@sooth/sdk-solana";
+import { COINS, NotFound, coinOf, resolveRound } from "./round.mjs";
 import { livePrice, usdRate, site } from "./price.mjs";
 import {
   BUTTONS, SURE, USD_AMOUNTS, COIN_AMOUNTS, DEFAULT_USD, DEFAULT_COINS, USD_MIN, USD_MAX, COIN_MAX, MAX_S,
-  ataOf, callTx, floorOf, fromUsd, nearShape, priceText, quoteCall, rawPrice, shapeKey, txBase64, walletKey,
+  ataOf, callTx, collectChunks, collectTx, floorOf, fromUsd, nearShape, parseShapes, positionKeys, priceText, quoteCall, rawPrice, shapeKey, txBase64, walletKey,
 } from "./build.mjs";
 
 /** A request the caller can fix; `status` and `message` are what they see. */
@@ -106,8 +107,71 @@ export async function callFor(conn, sym, query, account, env, now = Date.now(), 
   return {
     type: "transaction",
     transaction: txBase64(tx),
-    message: `${r.coin.feed.symbol} near $${c.price}. Pays up to ${whole(quote.toWin)} ${r.coin.key} for ${whole(quote.pays)}.`,
+    message: `${r.coin.feed.symbol} near ${money({ price: rawPrice(c.price, r.l.p0Expo), expo: r.l.p0Expo }, r.coin.feed.dp ?? 2)}. Pays up to ${whole(quote.toWin)} ${r.coin.key} for ${whole(quote.pays)}.`,
     // Beside the spec: what the share page needs to send the tx and draw the call.
     stook: { ladder: r.ladder.toBase58(), shape: shapeKey(shape), shares: quote.shares.toString(), pays: quote.pays.toString(), limit: quote.limit.toString(), toWin: quote.toWin.toString(), decimals: dec, lastValidBlockHeight },
+  };
+}
+
+// GET and POST /api/collect/:ladder?s=lo-hi-h,...: the calls come from the
+// link, never from a scan of every position.
+
+/** The finished or live round at `key`, if it is paid in one of our coins. */
+async function roundAt(conn, key, env) {
+  let ladder;
+  try { ladder = new PublicKey(key); } catch { throw new NotFound("unknown round"); }
+  const a = await conn.getAccountInfo(ladder);
+  if (!a || !a.owner.equals(SOOTH_CORE_PROGRAM_ID) || a.data.length < stook.LADDER_SIZE) throw new NotFound("unknown round");
+  let l;
+  try { l = stook.decodeLadder(a.data); } catch { throw new NotFound("unknown round"); }
+  const coin = Object.keys(COINS).map((k) => { try { return coinOf(k, env); } catch { return null; } }).find((c) => c?.mint.equals(l.quoteMint));
+  if (!coin) throw new NotFound("unknown round");
+  return { ladder, l, coin };
+}
+
+const isFinished = (l) => l.status === "settled" || l.status === "void";
+const shapesOf = (query) => {
+  const s = parseShapes(query.get("s"));
+  if (!s) throw new BadCall("Bad list of calls.");
+  return s;
+};
+const collectHref = (ladder, shapes) => `/api/collect/${ladder.toBase58()}?s=${shapes.map(shapeKey).join(",")}`;
+
+function collectCard({ ladder, l, coin }, shapes, env) {
+  const done = isFinished(l);
+  const card = {
+    type: "action", icon: `${site(env)}/og.png`,
+    title: l.status === "void" ? "This round was void. Take your money back." : done ? "The bell rang. Collect your call." : "This round has not settled yet.",
+    description: `${dayOf(Number(l.settlesAt))}, 4 PM New York, paid in ${coin.key} test coins on devnet.`,
+    label: "Collect",
+  };
+  if (!done) return { ...card, disabled: true, error: { message: "Come back after the bell." } };
+  return { ...card, links: { actions: [{ type: "transaction", label: "Collect", href: collectHref(ladder, shapes) }] } };
+}
+
+export async function collectCardFor(conn, key, query, env) {
+  const shapes = shapesOf(query);
+  return collectCard(await roundAt(conn, key, env), shapes, env);
+}
+
+export async function collectFor(conn, key, query, account, env) {
+  const owner = walletKey(account);
+  if (!owner) throw new BadCall("Bad wallet address.");
+  const shapes = shapesOf(query), r = await roundAt(conn, key, env);
+  if (!isFinished(r.l)) throw new BadCall("This round has not settled yet. Come back after the bell.", 409);
+  const [mint, ...positions] = await conn.getMultipleAccountsInfo([r.l.quoteMint, ...positionKeys(r.ladder, owner, shapes)]);
+  if (!mint) throw new NotFound("unknown round");
+  const held = shapes.filter((_, i) => positions[i]);
+  if (!held.length) throw new BadCall("Nothing to collect: this wallet holds none of these calls.", 404);
+  const [first, ...rest] = collectChunks({ ladder: r.ladder, l: r.l, tokenProgram: mint.owner, owner, held });
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const left = rest.flatMap((c) => c.shapes);
+  return {
+    type: "transaction",
+    transaction: txBase64(collectTx(first, owner, blockhash)),
+    message: left.length ? `Collects ${first.shapes.length} of ${held.length} calls.` : "Collects your call.",
+    // One round's calls can need more than one tx: the rest is the next card.
+    ...(left.length ? { links: { next: { type: "inline", action: collectCard(r, left, env) } } } : {}),
+    stook: { ladder: r.ladder.toBase58(), collects: first.shapes.map(shapeKey), left: left.map(shapeKey), lastValidBlockHeight },
   };
 }

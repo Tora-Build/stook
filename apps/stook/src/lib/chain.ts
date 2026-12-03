@@ -143,6 +143,40 @@ export async function fetchLivePrice(c: Connection, feedId: Uint8Array): Promise
   return onChain;
 }
 
+/** Send signed bytes and re-send them every two seconds until they confirm, or
+ *  the blockhash dies (null: not landed, looked for once more). */
+async function broadcast(c: Connection, raw: Uint8Array, lastValidBlockHeight: number): Promise<string | null> {
+  const sig = await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 });
+  // Read the block height BEFORE the status, so a transaction included in
+  // the last valid block is seen as landed rather than declared expired.
+  const landed = async () => {
+    const st = (await c.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
+    if (st?.err) throw new Error(`transaction failed: ${JSON.stringify(st.err)}`);
+    return !!st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized");
+  };
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const dead = (await c.getBlockHeight("confirmed")) > lastValidBlockHeight;
+    if (await landed()) return sig;
+    if (dead) break;
+    await c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+  }
+  // Before anyone signs again, look once more: a node that answered late must
+  // not turn one buy into two.
+  await new Promise((r) => setTimeout(r, 2000));
+  return (await landed()) ? sig : null;
+}
+
+/** Sign and send a transaction the call-link server built, unchanged. */
+export async function sendBuilt(c: Connection, wallet: WalletContextState, b64: string, lastValidBlockHeight: number): Promise<string> {
+  if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
+  const tx = Transaction.from(Buffer.from(b64, "base64"));
+  const signed = await wallet.signTransaction(tx);
+  const sig = await broadcast(c, signed.serialize(), lastValidBlockHeight);
+  if (!sig) throw new Error("The network did not include the transaction in time. Try again.");
+  return sig;
+}
+
 export async function send(c: Connection, wallet: WalletContextState, ixs: TransactionInstruction[], computeUnits = 120_000, extraSigners: Keypair[] = []): Promise<string> {
   if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
   // The wallet only signs. Broadcasting and confirming are done here: the
@@ -157,26 +191,8 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
     tx.recentBlockhash = blockhash;
     if (extraSigners.length) tx.partialSign(...extraSigners);
     const signed = await wallet.signTransaction(tx);
-    const raw = signed.serialize();
-    const sig = await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 });
-    // Read the block height BEFORE the status, so a transaction included in
-    // the last valid block is seen as landed rather than declared expired.
-    const landed = async () => {
-      const st = (await c.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
-      if (st?.err) throw new Error(`transaction failed: ${JSON.stringify(st.err)}`);
-      return !!st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized");
-    };
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const dead = (await c.getBlockHeight("confirmed")) > lastValidBlockHeight;
-      if (await landed()) return sig;
-      if (dead) break;
-      await c.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
-    }
-    // Before signing again, look once more: a node that answered late must
-    // not turn one buy into two.
-    await new Promise((r) => setTimeout(r, 2000));
-    if (await landed()) return sig;
+    const sig = await broadcast(c, signed.serialize(), lastValidBlockHeight);
+    if (sig) return sig;
     if (attempt >= 1) throw new Error("The network did not include the transaction in time, twice. Try again in a moment.");
   }
 }

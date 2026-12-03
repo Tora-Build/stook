@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { ACCOUNT_SIZE, AccountLayout } from "@solana/spl-token";
 import { stook } from "@sooth/sdk-solana";
-import worker, { call } from "../src/index.mjs";
+import worker, { call, collect } from "../src/index.mjs";
 import { decodePush, livePrice } from "../src/price.mjs";
-import { ataOf, collectChunks, parseShape, parseShapes, priceText, rawPrice, rescale, sharesFor, shapeKey, slippageFor } from "../src/build.mjs";
+import { ataOf, collectChunks, positionKeys, parseShape, parseShapes, priceText, rawPrice, rescale, sharesFor, shapeKey, slippageFor } from "../src/build.mjs";
 import { THU_11_NY, account, fakeConn, key, mintAccount, world } from "./fixtures.mjs";
 
 const T = THU_11_NY / 1000;
@@ -158,4 +158,42 @@ test("thirteen held calls pack into two collect txs, one ATA only", () => {
   const c = collectChunks({ ladder: w.ladderKey, l: w.l, tokenProgram: mintAccount(new Uint8Array(0)).owner, owner: OWNER, held });
   assert.equal(c.flatMap((x) => x.shapes).length, 13);
   assert.deepEqual(c.map((x) => [x.shapes.length, x.ixs.length]), [[12, 13], [1, 1]]);
+});
+
+const collectGo = async (w, method, q, owner = OWNER, key = w.ladderKey.toBase58()) => {
+  const url = new URL(`https://x.test/api/collect/${key}?s=${q}`);
+  const res = await collect(new Request(url, { method, ...(method === "POST" ? { body: JSON.stringify({ account: owner.toBase58() }) } : {}) }), url, key, w.env, { conn: connOf(w) });
+  return { status: res.status, body: await res.json() };
+};
+const hold = (w, shapes) => positionKeys(w.ladderKey, OWNER, shapes).forEach((k) => w.accounts.set(k.toBase58(), account(new Uint8Array(1))));
+
+test("collect: only the calls the wallet holds are redeemed, and only after the bell", async () => {
+  const w = world({ status: "settled" });
+  hold(w, [{ lo: 5, hi: 5, h: 1 }]);
+  assert.match((await collectGo(w, "GET", "5-5-1")).body.links.actions[0].href, /s=5-5-1$/);
+  const r = await collectGo(w, "POST", "5-5-1,6-6-1");
+  assert.equal(r.status, 200, r.body.message);
+  assert.deepEqual(r.body.stook.collects, ["5-5-1"]);
+  assert.equal(Transaction.from(Buffer.from(r.body.transaction, "base64")).instructions.length, 5);
+  assert.equal((await collectGo(w, "POST", "5-5-1", key())).status, 404);
+  const open = world();
+  assert.equal((await collectGo(open, "POST", "5-5-1")).status, 409);
+  assert.ok((await collectGo(open, "GET", "5-5-1")).body.disabled);
+});
+
+test("collect: thirteen calls give a tx for twelve and a card for the last", async () => {
+  const w = world({ status: "settled" }), shapes = Array.from({ length: 13 }, (_, i) => ({ lo: i, hi: i, h: 1 }));
+  hold(w, shapes);
+  const { body } = await collectGo(w, "POST", shapes.map(shapeKey).join(","));
+  assert.deepEqual([body.stook.collects.length, body.stook.left], [12, ["12-12-1"]]);
+  assert.match(body.links.next.action.links.actions[0].href, /s=12-12-1$/);
+  assert.ok(Buffer.from(body.transaction, "base64").length <= 1232, "fits a packet");
+});
+
+test("collect: a bad list, an unknown round, or one in another coin is refused", async () => {
+  const w = world({ status: "settled" });
+  assert.equal((await collectGo(w, "GET", "nope")).status, 400);
+  assert.equal((await collectGo(w, "GET", "5-5-1", OWNER, key().toBase58())).status, 404);
+  assert.equal((await collectGo(w, "GET", "5-5-1", OWNER, w.mint.toBase58())).status, 404);
+  assert.equal((await collectGo({ ...w, env: { DEVNET_MINTS: JSON.stringify({ KNOTS: key().toBase58() }) } }, "GET", "5-5-1")).status, 404);
 });

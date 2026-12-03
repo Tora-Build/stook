@@ -17,6 +17,7 @@ import "./web/yours.css";
 import "./web/board.css";
 import "./web/list.css";
 import "./web/how.css";
+import "./web/call.css";
 import { RPC_URL, WS_URL } from "./lib/config";
 import { ToastProvider } from "./components/Toast";
 import { ThemeProvider } from "./components/Theme";
@@ -27,6 +28,7 @@ import { Markets } from "./pages/Markets";
 const Market = lazy(() => import("./pages/Market").then((m) => ({ default: m.Market })));
 const How = lazy(() => import("./pages/How").then((m) => ({ default: m.How })));
 const Coin = lazy(() => import("./pages/Coin").then((m) => ({ default: m.Coin })));
+const CallLink = lazy(() => import("./pages/CallLink").then((m) => ({ default: m.CallLink })));
 const Yours = lazy(() => import("./pages/Yours").then((m) => ({ default: m.Yours })));
 const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.BoardPage })));
 const List = lazy(() => import("./pages/List").then((m) => ({ default: m.List })));
@@ -61,6 +63,7 @@ function App() {
                     <Route path="/m/:id" element={<Page><Market /></Page>} />
                     <Route path="/how" element={<Page><How /></Page>} />
                     <Route path="/c/:symbol" element={<Page><Coin /></Page>} />
+                    <Route path="/call/:symbol" element={<Page><CallLink /></Page>} />
                     <Route path="/yours" element={<Page><Yours /></Page>} />
                     <Route path="/board" element={<Page><BoardPage /></Page>} />
                     <Route path="/list" element={<Page><List /></Page>} />

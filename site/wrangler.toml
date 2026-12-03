@@ -25,3 +25,9 @@ crons = ["7 * * * *", "*/5 * * * *"]
 [[kv_namespaces]]
 binding = "SERIES"
 id = "a9bb0c3390bb486d969c2a16f946fe73"
+
+# Call links (infra/actions). Deploy stook-actions first: a binding to a
+# Worker that does not exist fails this one's deploy.
+[[services]]
+binding = "ACTIONS"
+service = "stook-actions"

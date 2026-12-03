@@ -141,6 +141,19 @@ async function videoRange(request, res) {
 }
 
 function coinPreview(url, res) {
+  const call = url.pathname.match(/^\/call\/([A-Za-z]+)\/?$/), paid = call && call[1].toUpperCase();
+  // On devnet a coin can follow another price than its own, so a call link's
+  // preview names the coin it pays and leaves the price to the page.
+  if (paid && ANCHORS[paid] && (res.headers.get("content-type") || "").includes("text/html")) {
+    const t = `Call today's close, paid in ${paid} · Stook Street`, d = "Where will the price be at 4 PM New York? The closer you are, the more it pays.";
+    const put = (v) => ({ element(e) { e.setAttribute("content", v); } });
+    return new HTMLRewriter()
+      .on("title", { element(e) { e.setInnerContent(t); } })
+      .on('meta[property="og:title"]', put(t)).on('meta[name="twitter:title"]', put(t))
+      .on('meta[name="description"]', put(d)).on('meta[property="og:description"]', put(d)).on('meta[name="twitter:description"]', put(d))
+      .on('meta[property="og:url"]', put(url.origin + url.pathname))
+      .transform(res);
+  }
   const m = url.pathname.match(/^\/c\/([A-Za-z]+)\/?$/), sym = m && m[1].toUpperCase();
   if (!sym || !ANCHORS[sym] || !(res.headers.get("content-type") || "").includes("text/html")) return res;
   const tk = TICKER[sym] ?? sym;
@@ -208,12 +221,16 @@ export default {
     // and a redirected POST would lose its body.
     {
       const u = new URL(request.url);
-      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history)$|^\/(chatter|tape|hermes)\//.test(u.pathname);
+      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history)$|^\/actions\.json$|^\/(chatter|tape|hermes|api)\//.test(u.pathname);
       if (u.hostname !== HOME && !data && !u.hostname.endsWith(".workers.dev") && u.hostname !== "localhost") {
         return Response.redirect(`https://${HOME}${u.pathname}${u.search}`, 301);
       }
     }
     const url = new URL(request.url);
+    // Call links: the Worker in infra/actions builds them; /actions.json tells
+    // a Solana Actions client which address answers for a page.
+    if (url.pathname.startsWith("/api/")) return env.ACTIONS ? env.ACTIONS.fetch(request) : new Response("not found", { status: 404 });
+    if (url.pathname === "/actions.json") return new Response(JSON.stringify({ rules: [{ pathPattern: "/call/*", apiPath: "/api/call/*" }, { pathPattern: "/api/**", apiPath: "/api/**" }] }), { headers: { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-methods": "GET,OPTIONS", "access-control-allow-headers": "*" } });
     // /pyth?id=: the latest Pyth price for one of the app's feeds, from
     // Hermes with the PYTH_API_KEY secret. The round page's live line uses
     // it when Pyth's on-chain price account is stale.

@@ -23,6 +23,7 @@ export default defineConfig({
     "/history": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/leaderboard": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/days": { target: "https://stookstreet.xyz", changeOrigin: true },
+    "/api": { target: process.env.ACTIONS_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/chatter": { target: "https://stookstreet.xyz", changeOrigin: true },
   } },
 });

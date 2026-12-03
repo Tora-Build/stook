@@ -3,7 +3,7 @@
 // All reads go through the same devnet RPC proxy the app uses.
 
 import { COINS, NotFound, Refused, connectionFor, resolveRound, roundSummary } from "./round.mjs";
-import { BadCall, callFor, cardFor } from "./call.mjs";
+import { BadCall, callFor, cardFor, collectCardFor, collectFor } from "./call.mjs";
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -64,25 +64,32 @@ const action = (body, status = 200) => {
   return res;
 };
 
-export async function call(request, url, sym, env, { conn = connectionFor(env), now = Date.now(), get = fetch } = {}) {
+/** One Action request: `get` answers a GET, `post` a POST with its wallet. */
+async function answer(request, get, post) {
   try {
-    if (request.method === "GET") return action(await cardFor(conn, sym, env, now, get));
+    if (request.method === "GET") return action(await get());
     const body = await request.json().catch(() => null);
-    return action(await callFor(conn, sym, url.searchParams, body?.account, env, now, get));
+    return action(await post(body?.account));
   } catch (e) {
     if (e instanceof BadCall || e instanceof NotFound || e instanceof Refused) return action({ message: e.message }, e.status);
-    console.error("call", e);
+    console.error("action", e);
     return action({ message: "The chain could not be read. Try again." }, 502);
   }
 }
+
+export const call = (request, url, sym, env, { conn = connectionFor(env), now = Date.now(), get = fetch } = {}) =>
+  answer(request, () => cardFor(conn, sym, env, now, get), (account) => callFor(conn, sym, url.searchParams, account, env, now, get));
+
+export const collect = (request, url, ladder, env, { conn = connectionFor(env) } = {}) =>
+  answer(request, () => collectCardFor(conn, ladder, url.searchParams, env), (account) => collectFor(conn, ladder, url.searchParams, account, env));
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/api/health") return cachedHealth(url, env, ctx);
-    const m = /^\/api\/call\/([A-Za-z]{1,10})\/?$/.exec(url.pathname);
+    const m = /^\/api\/(?:call\/([A-Za-z]{1,10})|collect\/([1-9A-HJ-NP-Za-km-z]{32,44}))\/?$/.exec(url.pathname);
     if (m && request.method === "OPTIONS") return new Response(null, { status: 204, headers: ACTION_HEADERS });
-    if (m && (request.method === "GET" || request.method === "POST")) return call(request, url, m[1], env);
+    if (m && (request.method === "GET" || request.method === "POST")) return m[1] ? call(request, url, m[1], env) : collect(request, url, m[2], env);
     return json({ ok: false, error: "not found" }, 404);
   },
 };
