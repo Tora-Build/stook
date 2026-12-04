@@ -102,6 +102,9 @@
 .how-door h2 { font-size: 32px; letter-spacing: -.8px; margin: 8px 0 8px; }
 .how-door p { margin: 0; font-size: 16px; color: var(--ink2); }
 .how-door-ctas { display: flex; gap: 12px; flex: none; flex-wrap: wrap; }
+.how-cone-tables { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 15px; color: var(--ink2); }
+.how-cone-tables b { color: var(--text); font-weight: 800; }
+.how-cone-tables li { margin: 0; padding: 0; }
 
 /* ── narrower screens ─────────────────────────────────────────────────── */
 @media (max-width: 1180px) {
@@ -135,5 +138,8 @@
   .how-text { padding: 24px 20px; }
   .how-text h2 { font-size: 26px; }
   .how-door { padding: 24px; }
+  .how-door-ctas { width: 100%; }
+  .how-door-ctas .btn { flex: 1 1 100%; }
+  .how-body { padding-bottom: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { .how-placard { animation: none; } }

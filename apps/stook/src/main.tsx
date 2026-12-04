@@ -32,6 +32,7 @@ const Yours = lazy(() => import("./pages/Yours").then((m) => ({ default: m.Yours
 const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.BoardPage })));
 const List = lazy(() => import("./pages/List").then((m) => ({ default: m.List })));
 const Cone = lazy(() => import("./pages/Cone").then((m) => ({ default: m.Cone })));
+const NotFound = lazy(() => import("./pages/NotFound").then((m) => ({ default: m.NotFound })));
 /** The old /rush page is gone: its links land on /cone, query kept. */
 function ToCone() {
   const { search } = useLocation();
@@ -74,6 +75,7 @@ function App() {
                     <Route path="/list" element={<Page><List /></Page>} />
                     <Route path="/rush" element={<ToCone />} />
                     <Route path="/cone" element={<Page><Cone /></Page>} />
+                    <Route path="*" element={<Page><NotFound /></Page>} />
                   </Route>
                 </Routes>
               </BrowserRouter>

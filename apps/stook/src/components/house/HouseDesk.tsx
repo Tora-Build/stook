@@ -25,40 +25,35 @@ function bigUsd(v: number): string {
   return fmtUsd(v);
 }
 
-/** The house's numbers: its size, its average fee income per round, rounds played. */
+/** The Floors house as a card: what it does, then four numbers in the same
+ *  layout as the Cone pot's card beside it. Deposits go in the box (#house). */
 export function HouseStats(p: Props) {
   const read = useHouseRead(p.series);
   const info = useMint(p.mint).data;
   const rate = useUsdRates().data?.[p.symbol] ?? null;
   const h = read.data?.h;
   const day = useRoundDay(p.series, h);
-  if (!h || !info) return <div className="house-tiles house-tiles-wait" aria-hidden="true"><div className="card" /><div className="card" /><div className="card" /></div>;
+  if (!h || !info) return <div className="card house-two house-two-wait" aria-busy="true"><div className="label">Floors house</div><p className="dimmer">Reading the house</p></div>;
   const dec = info.decimals;
   const coin = (v: bigint) => `${fmtCompact(v, dec)} ${p.symbol}`;
-  // Dollars when the coin has a price; otherwise the coin, its ticker small.
-  const main = (v: bigint) => (rate !== null ? bigUsd(toUsd(v, dec, rate)) : <>{fmtCompact(v, dec)}<small className="house-unit">{p.symbol}</small></>);
+  const money = (v: bigint) => (rate !== null ? bigUsd(toUsd(v, dec, rate)) : coin(v));
   const capital = stook.houseCapital(h);
   const busy = h.round !== null;
   return (
-    <div className="house-tiles">
-      <div className="card house-tile">
-        <div className="label">House size</div>
-        <div className="house-tile-v num">{main(capital)}</div>
-        <div className="house-tile-s">{rate !== null && <span>{coin(capital)}</span>}
-          {busy && <span title="Each round gets what the house's fee income can carry; the rest waits in the vault.">{fmtCompact(h.inRound, dec)} in {day ? `the ${day} round` : "a round"}</span>}
-          {busy && h.assets > 0n && <span>{fmtCompact(h.assets, dec)} in the vault</span>}</div>
+    <section className="card house-two" aria-label={`The Floors house, ${p.symbol}`}>
+      <div className="house-pot-top">
+        <span className="label">Floors house</span>
+        <span className={`house-pot-tag ${busy ? "up" : "taxi"}`}>{busy ? "In a round" : "Between rounds"}</span>
       </div>
-      {h.feeEma > 0n && <div className="card house-tile">
-        <div className="label">Fees per round, average</div>
-        <div className="house-tile-v num up">+{main(h.feeEma)}</div>
-        <div className="house-tile-s">{rate !== null && <span>{coin(h.feeEma)}</span>}<span>90% of trading fees</span></div>
-      </div>}
-      <div className="card house-tile">
-        <div className="label">Rounds played</div>
-        <div className="house-tile-v num">{h.epoch.toLocaleString("en-US")}</div>
-        <div className="house-tile-s">{h.pendingDeposits > 0n ? <span>{coin(h.pendingDeposits)} joins after the round</span> : <span>one a day</span>}</div>
+      <p className="house-pot-line">Takes the other side of every Floors call on {p.symbol}. One round a day.</p>
+      <div className="house-pot-stats">
+        <div><span className="label">House size</span><b className="num">{money(capital)}</b><small className="dimmer">{rate !== null ? coin(capital) : ""}</small></div>
+        <div><span className="label">In a round now</span><b className="num">{money(busy ? h.inRound : 0n)}</b><small className="dimmer">{busy && day ? `the ${day} round` : "no round now"}</small></div>
+        <div><span className="label">Fees per round</span><b className={`num ${h.feeEma > 0n ? "up" : ""}`}>{h.feeEma > 0n ? `+${money(h.feeEma)}` : "None yet"}</b><small className="dimmer">Average, 90% of fees</small></div>
+        <div><span className="label">Rounds played</span><b className="num">{h.epoch.toLocaleString("en-US")}</b><small className="dimmer">{h.pendingDeposits > 0n ? `${coin(h.pendingDeposits)} joins after the round` : "one a day"}</small></div>
       </div>
-    </div>
+      <a className="btn btn-sm house-two-go" href="#house">Deposit or withdraw</a>
+    </section>
   );
 }
 

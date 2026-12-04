@@ -62,13 +62,13 @@
   for (const pool of [OPENERS, REPLIES, CLOSERS, HOT, COLD, FLAT]) for (let i = pool.length - 1; i >= 0; i--) if (BAD.test(pool[i])) pool.splice(i, 1);
   const mood = (chg) => (chg == null ? FLAT : chg > 2.5 ? HOT : chg < -2.5 ? COLD : Math.random() < 0.5 ? FLAT : null);
 
-  const GENERIC = ["Coffee?", "Long day.", "Close is at four.", "Watch the tape.", "Who's on the board today?", "Nothing moves before lunch.", "You seen the new post?", "Same as yesterday.", "Calls in?", "I'll be at the $ZCAT table."];
+  const GENERIC = ["Coffee?", "Long day.", "Close is at four.", "Watch the tape.", "Who's on the board today?", "Nothing moves before lunch.", "You seen the new post?", "Same as yesterday.", "Calls in?", "I'll be at the ZCAT table."];
   function line(tpl, k, q) {
     if (!q || q.price == null) return pick(GENERIC);       // no number to talk about: small talk
     const dp = q.dp ?? 2, p = q.price, chg = q.change24h;
     const lvl = (m) => fmt(p * (1 + m), dp);
     const abs = chg == null ? "0.0" : Math.abs(chg).toFixed(1);
-    return tpl.replace("{coin}", "$" + k).replace("{anchor}", q.anchor || k).replace("{price}", fmt(p, dp)).replace("{chg}", pctf(chg)).replace("{abs}", abs)
+    return tpl.replace("{coin}", k).replace("{anchor}", q.anchor || k).replace("{price}", fmt(p, dp)).replace("{chg}", pctf(chg)).replace("{abs}", abs)
       .replace("{bands}", chg == null ? "0" : String(Math.max(1, Math.round(Math.abs(chg)))))
       .replace("{band}", fmt(p * 0.01, dp)).replace("{up}", chg == null ? "flat" : chg >= 0 ? "up" : "down")
       .replace("{level}", lvl(rnd(-0.02, 0.02))).replace("{near}", lvl(rnd(-0.01, 0.01))).replace("{far}", lvl(rnd(0.05, 0.12)));
@@ -159,7 +159,8 @@
     }
 
     function bubble(agent, text) {
-      const el = document.createElement("div"); el.className = "floor-bubble"; el.textContent = text;
+      // No cashtags on the street: "$ZCAT" reads "ZCAT"; prices keep their "$".
+      const el = document.createElement("div"); el.className = "floor-bubble"; el.textContent = String(text).replace(/\$(?=[A-Za-z])/g, "");
       // above the head, unless that would leave the floor — then below it
       const above = agent.y * P > 70;
       Object.assign(el.style, { position: "absolute", left: agent.x * P + "px", top: (above ? agent.y - 14 : agent.y + 8) * P + "px", transform: above ? "translate(-50%, -100%)" : "translate(-50%, 0)", whiteSpace: "normal", width: "max-content", maxWidth: "150px", textAlign: "center" });

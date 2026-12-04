@@ -19,7 +19,7 @@ export function CallCard({ h, line, now, rate }: { h: Holding; line: Line; now: 
   const dp = coin ? anchorOf(coin).dp : feed.dp;
   const stage = stageOf(l, now);
   const live = useLivePrice(l.p0 > 0n ? l.feedId : null).data;
-  const sym = coin ? `$${coin.symbol}` : "";
+  const sym = coin ? coin.symbol : "";
   const dec = l.decimals;
   const shape = line.shape!;
   const best = line.size * BigInt(shape.h);

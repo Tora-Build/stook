@@ -56,7 +56,7 @@ export function BoardPage() {
             </button>
             {COINS.map((c) => (
               <button key={c.symbol} className={`board-coin ${coin?.symbol === c.symbol ? "on" : ""}`} aria-pressed={coin?.symbol === c.symbol} onClick={() => setCoin(c)}>
-                <img src={c.logo} alt="" /><span><b>${c.symbol}</b><small>plays {anchorOf(c).symbol}</small></span>
+                <img src={c.logo} alt="" /><span><b>{c.symbol}</b><small>plays {anchorOf(c).symbol}</small></span>
               </button>
             ))}
           </div>
@@ -83,7 +83,7 @@ export function BoardPage() {
         )}
 
         <Stage
-          left={<>{all ? "ALL COINS" : `$${sym}`} · {label}</>}
+          left={<>{all ? "ALL COINS" : sym} · {label}</>}
           mid={all ? (race === "past" ? "THE WEEK'S WINNERS" : "MOST POINTS FIRST") : "BEST NET FIRST"}
           right={all && race === "week" && week ? <Countdown to={week.to} /> : scored ? <>SCORED {scored} NY</> : q.isLoading ? "READING THE LEDGER" : "LEDGER OFFLINE"}>
           {q.isLoading ? <PodiumSkeleton />
@@ -92,7 +92,7 @@ export function BoardPage() {
               <Podium top={list.slice(0, 3)} score={score} me={me} />
               {list.length === 0 && (
                 <div className="board-empty">
-                  <h3>{people && b.players > 0 ? "Only the sim's bots have called here in this period." : all ? `No settled calls ${when}.` : `No settled calls in $${sym} ${days ? `in the last ${days} days` : "yet"}.`}</h3>
+                  <h3>{people && b.players > 0 ? "Only the sim's bots have called here in this period." : all ? `No settled calls ${when}.` : `No settled calls in ${sym} ${days ? `in the last ${days} days` : "yet"}.`}</h3>
                   {all && race === "past"
                     ? <p>No round settled with a call in it that week, so it has no winners.</p>
                     : <>
@@ -105,7 +105,7 @@ export function BoardPage() {
         </Stage>
 
         {q.isLoading && <LadderSkeleton />}
-        {b && list.length > 0 && <Ladder rows={list.slice(3)} all={list} total={people ? b.people : b.players} score={score} col={all ? "Points" : `Net, $${sym}`} where={all ? "any coin" : `$${sym}`} me={me} callTo={callTo} />}
+        {b && list.length > 0 && <Ladder rows={list.slice(3)} all={list} total={people ? b.people : b.players} score={score} col={all ? "Points" : `Net, ${sym}`} where={all ? "any coin" : sym ?? ""} me={me} callTo={callTo} />}
 
         {b && (
           <p className="board-foot">
@@ -130,7 +130,7 @@ function netScore(coin: Coin, b: Board | undefined, rate: number | null) {
   const dec = b?.decimals ?? coin.decimals;
   return (p: Player): Score => {
     const net = BigInt(p.net ?? 0), best = BigInt(p.best ?? 0);
-    return { main: coinAmt(net, dec, true), unit: `$${coin.symbol}`, sub: rate !== null ? `≈ ${signOf(net)}${fmtUsd(toUsd(abs(net), dec, rate))}` : undefined, tone: tone(net), title: `Best round ${coinAmt(best, dec, true)} $${coin.symbol} · ${p.points} points` };
+    return { main: coinAmt(net, dec, true), unit: coin.symbol, sub: rate !== null ? `≈ ${signOf(net)}${fmtUsd(toUsd(abs(net), dec, rate))}` : undefined, tone: tone(net), title: `Best round ${coinAmt(best, dec, true)} ${coin.symbol} · ${p.points} points` };
   };
 }
 
@@ -142,7 +142,7 @@ function pointsScore(rates: Record<string, number>) {
     const parts: string[] = [];
     for (const [k, c] of Object.entries(p.coins ?? {})) {
       const coin = sym[k], net = BigInt(c.net), dec = c.decimals ?? coin?.decimals ?? 0, rate = coin ? rates[coin.symbol] : undefined;
-      parts.push(`${coinAmt(net, dec, true)} $${coin?.symbol ?? k}`);
+      parts.push(`${coinAmt(net, dec, true)} ${coin?.symbol ?? k}`);
       if (rate !== undefined) { usd += (net < 0n ? -1 : 1) * toUsd(abs(net), dec, rate); known = true; }
     }
     return { main: p.points.toLocaleString("en-US"), unit: "pts", sub: known ? `net ≈ ${usd > 0 ? "+" : usd < 0 ? "−" : ""}${fmtUsd(Math.abs(usd))}` : undefined, tone: "board-pts", title: parts.length ? `Net ${parts.join(", ")}` : undefined };

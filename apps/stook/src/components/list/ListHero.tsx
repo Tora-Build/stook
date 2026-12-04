@@ -22,7 +22,7 @@ export function ListHero({ logo, sym, apply }: { logo: string | null; sym: strin
   const [lay, setLay] = useState<CityLayout | null>(null);
   const phone = usePhone();
   const lit = !!logo;
-  const tag = lit && sym ? `$${sym.toUpperCase()}` : "";
+  const tag = lit && sym ? sym.toUpperCase() : "";
   const plate = sym.toUpperCase();
   const sign = lit && SIGNABLE.test(plate) ? plate : "YOUR COIN";
   const lockDays = Number(stook.LIST_LOCK_SECS / DAY), delayDays = Number(stook.LIST_DELAY_SECS / DAY);

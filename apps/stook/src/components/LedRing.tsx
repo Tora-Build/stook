@@ -18,7 +18,7 @@ function Quote({ symbol, usd, change }: { symbol: string; usd: number; change: n
   const p = parts(usd);
   return (
     <>
-      <tspan className="led-coin">${symbol}</tspan>
+      <tspan className="led-coin">{symbol}</tspan>
       <tspan className="led-sep">{"  "}</tspan>
       {typeof p === "string"
         ? <tspan className="led-px">${p}</tspan>
@@ -34,7 +34,7 @@ export function LedRing({ symbol, usd, change }: { symbol: string; usd: number |
   // A full circle as one path, starting at the top, clockwise.
   const d = `M ${C} ${C - r} a ${r} ${r} 0 1 1 0 ${2 * r} a ${r} ${r} 0 1 1 0 ${-2 * r}`;
   return (
-    <svg className="led-ring" viewBox="0 0 262 262" role="img" aria-label={usd !== undefined ? `$${symbol} at $${usd}` : `$${symbol}`}>
+    <svg className="led-ring" viewBox="0 0 262 262" role="img" aria-label={usd !== undefined ? `${symbol} at $${usd}` : symbol}>
       <circle className="led-band" cx={C} cy={C} r={R} />
       <circle className="led-dots" cx={C} cy={C} r={R} />
       <circle className="led-edge" cx={C} cy={C} r={R + 11} />

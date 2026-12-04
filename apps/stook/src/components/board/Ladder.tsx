@@ -12,7 +12,7 @@ import { Trader } from "./Trader";
 /** Rows shown before "Show all": ranks 4 to 10. */
 const FOLD = 10;
 
-/** `col` heads the score column; `where` names the board in copy: "$ZCAT", "any coin". */
+/** `col` heads the score column; `where` names the board in copy: "ZCAT", "any coin". */
 interface Props { rows: Player[]; all: Player[]; total: number; score: (p: Player) => Score; col: string; where: string; me?: string; callTo: string }
 
 export function Ladder({ rows, all, total, score, col, where, me, callTo }: Props) {

@@ -50,7 +50,7 @@ export function TablePreview({ mint, sym, name, logo, anchor, price, state }: {
               {state === "ready" ? (
                 <>
                   <span className="hf-logos">{anchor?.logo && <img src={anchor.logo} alt="" />}{logo && <img src={logo} alt="" />}</span>
-                  <span className="hf-sym">${sym}</span>
+                  <span className="hf-sym">{sym}</span>
                   <span className="hf-plays">{anchor ? `plays ${anchor.name}` : "pick what it follows"}</span>
                   <span className="hf-px num">{anchor && price !== null ? fmtAnchor(price, anchor.dp) : anchor ? anchor.symbol : "?"}</span>
                 </>
@@ -64,7 +64,7 @@ export function TablePreview({ mint, sym, name, logo, anchor, price, state }: {
           </div>
           <div className="list-floor-cap">
             {state === "ready"
-              ? <><b>{name || `$${sym}`}</b><span className="dimmer">{mint ? short(mint) : ""}</span></>
+              ? <><b>{name || sym}</b><span className="dimmer">{mint ? short(mint) : ""}</span></>
               : <span className="dimmer">An empty table, waiting</span>}
           </div>
         </div>
@@ -81,7 +81,7 @@ function SideTable({ c, pos }: { c: (typeof COINS)[number]; pos: "l" | "r" }) {
       <div className="hf-table">
         <div className="hf-screen" data-coin={c.symbol}>
           <span className="hf-logos"><img src={c.anchor.logo} alt="" /><img src={c.logo} alt="" /></span>
-          <span className="hf-sym">${c.symbol}</span>
+          <span className="hf-sym">{c.symbol}</span>
           <span className="hf-plays">plays {a.name}</span>
         </div>
       </div>

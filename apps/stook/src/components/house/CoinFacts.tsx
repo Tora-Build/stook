@@ -18,16 +18,16 @@ export function CoinFacts({ coin, anchorPrice, anchorChange, coinUsd, coinChange
         <span className="house-cf-v"><b className="num">{anchorPrice !== undefined ? `$${anchorPrice.toLocaleString("en-US", { minimumFractionDigits: coin.anchor.dp, maximumFractionDigits: coin.anchor.dp })}` : "…"}</b><Move v={anchorChange} dp={2} /></span>
       </div>
       <div className="house-cf-row">
-        <span className="label house-cf-tick">${coin.symbol}</span>
+        <span className="label house-cf-tick">{coin.symbol}</span>
         <span className="house-cf-v"><b className="num">{coinUsd ? fmtUsd(coinUsd) : "…"}</b><Move v={coinChange} dp={1} /></span>
       </div>
-      <div className="house-cf-row" title={coin.feeBps > 0 ? `$${coin.symbol} takes ${coin.feeBps / 100}% on every transfer. Every quote in the app includes it.` : undefined}>
+      <div className="house-cf-row" title={coin.feeBps > 0 ? `${coin.symbol} takes ${coin.feeBps / 100}% on every transfer. Every quote in the app includes it.` : undefined}>
         <span className="label">Transfer fee</span>
         <span className="house-cf-v"><b className="num">{coin.feeBps > 0 ? `${coin.feeBps / 100}%` : "None"}</b></span>
       </div>
       <div className="house-cf-addr">
         <Address label={`${coin.anchor.symbol} token`} value={coin.anchor.mint} />
-        {live && <Address label={`$${coin.symbol}${twin ? " (devnet)" : ""}`} value={live} devnet={twin} />}
+        {live && <Address label={`${coin.symbol}${twin ? " (devnet)" : ""}`} value={live} devnet={twin} />}
       </div>
     </section>
   );

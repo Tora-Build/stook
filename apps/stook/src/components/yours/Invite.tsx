@@ -17,13 +17,13 @@ export function Invite() {
         <div className="yours-invite-copy">
           <span className="kicker taxi">AN EMPTY DESK</span>
           <h2>Connect to open your desk</h2>
-          <p className="dim">Your calls, your house stakes and every payout, for every table, in one place. Nothing to sign to look.</p>
+          <p className="dim">Your calls, your Cone lines, your house stakes and every payout, in one place. Nothing to sign to look.</p>
           <div className="yours-connect"><ConnectWallet>Connect a wallet</ConnectWallet></div>
-          <p className="yours-invite-links dimmer">Just looking? <Link to="/#floor">Pick a table ›</Link> or <Link to="/how">take the walk through ›</Link></p>
+          <p className="yours-invite-links dimmer">Just looking? <Link to="/#floor">Pick a floor ›</Link>, <Link to="/cone">draw a line ›</Link> or <Link to="/how">see how it works ›</Link></p>
         </div>
       </div>
       <ol className="yours-preview" aria-label="What your desk shows">
-        <li className="card"><span className="yours-ico yours-ico-now"><PixelCall /></span><div><b>Open calls</b><p className="dimmer">Each call on its floors, the price now marked, and what it is worth if you sell.</p></div></li>
+        <li className="card"><span className="yours-ico yours-ico-now"><PixelCall /></span><div><b>Calls and lines</b><p className="dimmer">Each call on its floors and each line on its cone, with the price now and what it is worth.</p></div></li>
         <li className="card"><span className="yours-ico yours-ico-up"><PixelCoins /></span><div><b>Ready to collect</b><p className="dimmer">Finished rounds on one payout slip. One button collects them all.</p></div></li>
         <li className="card"><span className="yours-ico yours-ico-taxi"><PixelBell size={36} /></span><div><b>Every bell</b><p className="dimmer">A ticket for each round you played: paid, got back, won or lost.</p></div></li>
       </ol>
@@ -35,7 +35,7 @@ export function Invite() {
 export function FirstSteps() {
   const steps = [
     FAUCET_AUTHORITY_BYTES && { t: "Get test coins", d: "Free on devnet: each table's coin, enough to try a few calls.", act: <Faucet /> },
-    { t: "Make a call", d: "Pick a table, then the floor where you think today's price closes.", act: <Link className="btn btn-sm" to="/#floor">Pick a table <span aria-hidden="true">→</span></Link> },
+    { t: "Make a call", d: "Pick a table, then the floor where you think today's price closes. Or draw where it goes in the next hour.", act: <span className="yours-empty-acts"><Link className="btn btn-sm" to="/#floor">Pick a floor <span aria-hidden="true">→</span></Link><Link className="btn btn-sm btn-ghost" to="/cone">Draw a line <span aria-hidden="true">→</span></Link></span> },
     { t: "Or back the house", d: "Each coin's house funds every one of its rounds and keeps 90% of every fee.", act: <Link className="btn btn-sm btn-ghost" to={`${coinPath(COINS[0])}#house`}>Back the house <span aria-hidden="true">→</span></Link> },
   ].filter(Boolean) as { t: string; d: string; act: ReactNode }[];
   return (
@@ -45,7 +45,7 @@ export function FirstSteps() {
         <div className="yours-invite-copy">
           <span className="kicker taxi">YOUR DESK IS OPEN</span>
           <h2>Nothing on the books yet</h2>
-          <p className="dim">Make your first call and it shows up here, with the price now and what it pays.</p>
+          <p className="dim">Make your first call or draw your first line. It shows up here, with the price now and what it pays.</p>
         </div>
       </div>
       <ol className="yours-steps">
@@ -55,12 +55,29 @@ export function FirstSteps() {
   );
 }
 
-/** A tab with nothing in it: a picture, a line, one way forward. */
-export function Empty({ art, title, line, to, cta, onGo }: { art: ReactNode; title: string; line: string; to: string; cta: string; onGo?: () => void }) {
+/** A way forward from an empty card: a link, or a button when `onGo` is set. */
+export interface EmptyGo { label: string; to?: string; onGo?: () => void }
+
+function GoBtn({ go, ghost }: { go: EmptyGo; ghost?: boolean }) {
+  const cls = `btn btn-sm${ghost ? " btn-ghost" : ""}`, inner = <>{go.label} <span aria-hidden="true">→</span></>;
+  return go.onGo || !go.to ? <button className={cls} onClick={go.onGo}>{inner}</button> : <Link className={cls} to={go.to}>{inner}</Link>;
+}
+
+/**
+ * The street's one empty card: a picture, a heading, one line, up to two ways
+ * forward. Used for an empty tab on Yours, the list page while it is closed,
+ * and the page that does not exist. `page` makes the heading the page's h1.
+ */
+export function Empty({ art, kicker, title, line, go, alt, page }: { art: ReactNode; kicker?: string; title: string; line: ReactNode; go: EmptyGo; alt?: EmptyGo; page?: boolean }) {
+  const H = page ? "h1" : "h3";
   return (
-    <div className="card yours-empty">
+    <div className={`card yours-empty${page ? " yours-empty-page" : ""}`}>
       <span className="yours-empty-ico">{art}</span>
-      <div><h3>{title}</h3><p className="dim">{line}</p>{onGo ? <button className="btn btn-sm" onClick={onGo}>{cta} <span aria-hidden="true">→</span></button> : <Link className="btn btn-sm" to={to}>{cta} <span aria-hidden="true">→</span></Link>}</div>
+      <div>
+        {kicker && <span className="kicker taxi yours-empty-kick">{kicker}</span>}
+        <H>{title}</H><p className="dim">{line}</p>
+        <div className="yours-empty-acts"><GoBtn go={go} />{alt && <GoBtn go={alt} ghost />}</div>
+      </div>
     </div>
   );
 }

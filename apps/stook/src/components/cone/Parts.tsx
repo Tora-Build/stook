@@ -23,24 +23,28 @@ export function Bot({ text }: { text: string }) {
 
 export interface CellView {
   t: number;
-  kind: "empty" | "closing" | "draft" | "out" | "open" | "locked" | "settling" | "late" | "hit" | "miss" | "void" | "soon";
+  kind: "empty" | "closing" | "draft" | "out" | "small" | "open" | "locked" | "settling" | "late" | "hit" | "miss" | "void" | "soon";
   range: string | null;
   chance: number | null;
   mult: number | null;
   result: LegResult | null;
   countdown: string | null;
+  /** A "soon" cell's reason, when the round will not come: closed hours, the daily reset, learning, paused. */
+  why?: { mid: string; foot: string } | null;
+  /** An empty cell a tap fills (a gate that opened after the stroke). */
+  add?: boolean;
 }
 
 /** One cell per gate, in the chart's order. On a wide screen the page moves each cell under its gate (`--cx`). */
-export const Readout = forwardRef<HTMLDivElement, { cells: CellView[]; selected: number | null; onSelect(i: number | null): void; onStep(i: number, d: number): void }>(function Readout(p, ref) {
+export const Readout = forwardRef<HTMLDivElement, { cells: CellView[]; selected: number | null; onSelect(i: number | null): void; onStep(i: number, d: number): void; onAdd?(i: number): void }>(function Readout(p, ref) {
   return (
     <div className="cone-readout" role="group" aria-label={`Your ${p.cells.length} points`} ref={ref}>
       {p.cells.map((c, i) => {
         const sel = p.selected === i && c.kind === "draft";
         return (
           <div key={c.t} className={`cone-cell k-${c.kind} ${sel ? "sel" : ""}`} data-t={c.t}>
-            <button type="button" className="cone-cell-b" onClick={() => p.onSelect(sel ? null : i)} disabled={c.kind !== "draft"} aria-pressed={sel}
-              aria-label={`${hm(c.t)} close. ${cellLabel(c)}`}>
+            <button type="button" className="cone-cell-b" onClick={() => (c.add && p.onAdd ? p.onAdd(i) : p.onSelect(sel ? null : i))} disabled={c.kind !== "draft" && !(c.add && p.onAdd)} aria-pressed={c.kind === "draft" ? sel : undefined}
+              aria-label={`${hm(c.t)} close. ${c.add ? "Tap to add a point here." : cellLabel(c)}`}>
               <span className="cone-cell-t"><span>{hm(c.t)}{glyph(c.kind)}</span>{!sel && <CellTag c={c} />}</span>
               {!sel && <CellBody c={c} />}
             </button>
@@ -63,6 +67,8 @@ function cellLabel(c: CellView): string {
   if (c.kind === "hit" && c.result?.closed) return `Hit. Closed ${money(c.result.closed)}.`;
   if (c.kind === "miss" && c.result?.closed) return `Miss. Closed ${money(c.result.closed)}.`;
   if (c.kind === "out") return "Locked. Not placed.";
+  if (c.kind === "small") return "Too small to place. Spend more.";
+  if (c.kind === "soon" && c.why) return `${c.why.mid}, ${c.why.foot}.`;
   if (c.kind === "closing") return "Closed. No call here.";
   if (c.kind === "void") return "Void. Spend back.";
   return c.range ? `${c.range}. ${c.chance !== null ? `${Math.round(c.chance * 100)}% chance.` : ""}` : "No point yet.";
@@ -73,12 +79,13 @@ function cellRows(c: CellView): { tag: ReactNode; mid: ReactNode; foot: ReactNod
   const r = c.result;
   switch (c.kind) {
     case "out": return { tag: null, mid: "Locked", foot: <small>not placed</small> };
+    case "small": return { tag: null, mid: "Too small", foot: <small>spend more</small> };
     // A result: the word sits in the tag row, the closing price has the middle row to itself.
     case "hit": return { tag: <em className="up">Hit</em>, mid: money(r?.closed ?? 0), foot: `+${money(r?.gainUsd ?? 0)}`, cls: "up" };
     case "miss": return { tag: <em className="down">Miss</em>, mid: money(r?.closed ?? 0), foot: r?.offUsd != null ? `${money(r.offUsd)} off` : "", cls: "down" };
     case "void": return { tag: <em>Void</em>, mid: "no result", foot: <small>spend back</small> };
-    case "empty": return { tag: null, mid: <span className="dim">draw here</span>, foot: null };
-    case "soon": return { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
+    case "empty": return c.add ? { tag: null, mid: <span className="add">+ tap to add</span>, foot: null } : { tag: null, mid: <span className="dim">draw here</span>, foot: null };
+    case "soon": return c.why ? { tag: null, mid: <span className="dim">{c.why.mid}</span>, foot: <small>{c.why.foot}</small> } : { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
     case "closing": return { tag: null, mid: <span className="dim">Closed</span>, foot: <small>no call</small> };
     case "draft": return { tag: <em className="roll" key={String(c.chance)}>{c.chance !== null ? `${Math.round(c.chance * 100)}%` : ""}</em>, mid: c.range, foot: c.mult ? <span className="roll" key={c.mult.toFixed(1)}>pays {multText(c.mult)}</span> : " ", cls: "up" };
     default: return { tag: <em className={c.kind === "late" ? "down" : ""}>{c.kind === "open" ? "Placed" : c.kind === "locked" ? "Locked" : c.kind === "late" ? "Late" : "Settling"}</em>, mid: c.range, foot: c.countdown ?? " " };
@@ -157,7 +164,9 @@ export function Dock(p: DockProps) {
                 <button key={v} type="button" role="radio" aria-checked={p.spend === v && !other} className={p.spend === v && !other ? "on" : ""} disabled={p.spendDisabled(v)} onClick={() => { setOther(false); p.onSpend(v); }}>${v}</button>
               ))}
               {other
-                ? <input className="cone-other" type="number" inputMode="decimal" min={1} step={1} aria-label="Spend in dollars" autoFocus defaultValue={p.spend} onChange={(e) => { const v = Number(e.target.value); if (v > 0) p.onSpend(v); }} />
+                ? <input className="cone-other" type="number" inputMode="decimal" min={1} step={1} aria-label="Spend in dollars, at least $1" autoFocus defaultValue={p.spend}
+                    onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) p.onSpend(Math.max(1, v)); }}
+                    onBlur={(e) => { const v = Number(e.target.value); if (!(v >= 1)) { e.target.value = "1"; p.onSpend(1); } }} />
                 : <button type="button" className={![1, 5, 20].includes(p.spend) ? "on" : ""} onClick={() => setOther(true)}>Other</button>}
             </div>
             <div className="cone-toggle" role="radiogroup" aria-label="Spend is">

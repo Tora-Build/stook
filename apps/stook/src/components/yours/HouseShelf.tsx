@@ -43,7 +43,7 @@ function StakeCard({ s, own, rate }: { s: Stake; own: boolean; rate: number | nu
   const { coin, h, mine } = s;
   const info = useMint(own ? s.h.quoteMint : null).data;
   const claim = useSend("Claimed");
-  const dec = coin.decimals, sym = `$${coin.symbol}`;
+  const dec = coin.decimals, sym = coin.symbol;
   const money = (u: bigint) => (rate !== null ? fmtUsd(toUsd(u, dec, rate)) : coinText(u, dec, sym));
   const share = h.totalShares > 0n ? Number((mine.shares * 10_000n) / h.totalShares) / 100 : 0;
   const busy = h.round !== null;
@@ -80,7 +80,7 @@ function StakeCard({ s, own, rate }: { s: Stake; own: boolean; rate: number | nu
 
 function DepositCard({ h, now, rate }: { h: Holding; now: number; rate: number | null }) {
   const l = h.ladder, coin = coinByMint(l.quoteMint), stage = stageOf(l, now);
-  const v = value(h, now, coin ? anchorOf(coin).dp : 2), sym = coin ? `$${coin.symbol}` : "";
+  const v = value(h, now, coin ? anchorOf(coin).dp : 2), sym = coin ? coin.symbol : "";
   const money = (u: bigint) => (rate !== null ? fmtUsd(toUsd(u, l.decimals, rate)) : coinText(u, l.decimals, sym));
   const lines = v.lines.filter((x) => x.kind === "house");
   const put = lines.reduce((a, x) => a + x.cost, 0n), fees = lines.reduce((a, x) => a + (x.fees ?? 0n), 0n);

@@ -1,14 +1,10 @@
-// The home page's header picture: the night city with one lit tower, and the
-// question the featured round asks. Every number on it is read, not drawn:
-// the anchor's price, its move, the clock to the lock or the bell, and the
-// round's own floors as tags on the tower.
+// The home page's header picture: the night city with one lit tower, one
+// line on what the street is, the featured table's price and clock, and one
+// button down to the tables. Every number on it is read, not drawn.
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
-import { coinPath } from "../../lib/coins";
-import { CONE_TABLES } from "../../lib/rush";
-import { nyAt, nyDate, nyWhen } from "../../lib/time";
+import { nyAt, nyDate } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
 const FLOORS = 18, MID = 9, BAND: [number, number] = [7, 11];
@@ -35,14 +31,18 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
   const l = round?.round?.ladder;
   const a = round?.anchor;
   const bellAt = l ? Number(l.settlesAt) : round?.closesAt ?? nextBell(now);
-  const bellHour = nyWhen(bellAt, { hour: "numeric", minute: "2-digit" }).replace(":00", "");
 
   // The clock counts to the next thing that happens to this round.
   const [until, what] = phase === "live" ? [Number(l!.locksAt), "left to call"]
     : phase === "opening" ? [Number(l!.opensAt), "until it opens"]
     : [bellAt, "to the bell"];
-  const roundTo = round?.round ? `/m/${round.round.pubkey.toBase58()}` : round ? coinPath(round.coin) : "/how";
-  const cta = phase === "live" ? "Make your call" : phase === "locked" ? "Watch the bell" : phase === "opening" ? "See the round" : phase === "settled" || phase === "void" ? "See where it landed" : "See the coin";
+  const toTables = (e: React.MouseEvent) => {
+    const el = document.getElementById("floor");
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    history.replaceState(null, "", "#floor");
+  };
 
   // The round's own floors, beside the lit tower: one floor is one band of
   // the round, the middle one holds the price now. Only while calls are open.
@@ -56,7 +56,6 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
     const hiBin = k + (MID - BAND[0]), loBin = k - (BAND[1] - MID);
     if (hiBin < 63) tags.push({ y: fy(BAND[0]), text: fmtAnchor(at(hiBin, "hi"), a.dp), kind: "edge" });
     if (loBin > 0) tags.push({ y: fy(BAND[1] + 1), text: fmtAnchor(at(loBin, "lo"), a.dp), kind: "edge" });
-    tags.push({ y: fy(MID) + lay.tower.floorH / 2, text: `NOW ${fmtAnchor(q.price, a.dp)}`, kind: "now" });
   }
 
   return (
@@ -77,13 +76,14 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
         {round && a ? (
           <div className="home-today">
             <img src={round.coin.logo} alt="" />
-            <span>${round.coin.symbol}</span>
+            <span>{round.coin.symbol}</span>
             <span className="home-today-on">on {a.name}</span>
             {phase === "live" && <span className="home-live">Live</span>}
             {phase === "locked" && <span className="home-locked">Locked</span>}
           </div>
         ) : <div className="home-today"><img src="/stook-coin.svg" alt="" /><span>Stook Street</span></div>}
-        <h1 className="home-h1">Where will {a ? a.symbol : "it"}<br />close at <em>{bellHour}?</em></h1>
+        <h1 className="home-h1">Call where a price goes.</h1>
+        <p className="home-sub">Today's close, or the next hour.</p>
         <div className="home-row">
           {q && a ? (
             <div className="home-price num">{fmtAnchor(q.price, a.dp)}
@@ -96,9 +96,8 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
           </div>
         </div>
         <div className="home-ctas">
-          <Link className="btn" to={roundTo}>{cta} <span aria-hidden="true">→</span></Link>
+          <a className="btn" href="#floor" onClick={toTables}>Pick a table <span aria-hidden="true">↓</span></a>
         </div>
-        <p className="home-or">Or draw {CONE_TABLES.length > 1 ? "the" : `${CONE_TABLES[0]!.anchor}'s`} next hour: <Link to="/cone">The Cone <span aria-hidden="true">→</span></Link></p>
       </div>
     </section>
   );

@@ -62,6 +62,8 @@ export function WallCalendar(p: Props) {
   // A series part way through learning cannot open a day that locks before it has learned enough.
   const firstOpen = firstOpenableDay(p.series);
   // With a house, the next day it will open says so; the days after it wait their turn.
+  // Only the next day that still closes ahead counts down; the rest show their date alone.
+  const nextOpen = indices.find((i) => stook.hasRound(p.series, i) && Number(stook.closeOf(p.series, i)) > p.now);
   const houseNext = p.house === true ? indices.find((i) => !rounds.data?.get(i) && stook.hasRound(p.series, i) && Number(stook.closeOf(p.series, i)) - p.now >= p.minLeadSecs) : undefined;
 
   return (
@@ -92,7 +94,7 @@ export function WallCalendar(p: Props) {
           const l = r?.ladder;
           const gone = !r ? ledger.data?.get(index) : undefined;
           const state = !l ? "" : l.status === "open" ? (p.now < Number(l.locksAt) ? "trading" : "locked") : l.status === "seeding" ? (p.now < Number(l.opensAt) ? "funded" : p.now < Number(l.opensAt) + Number(stook.OPEN_WINDOW_SECS) && p.now < Number(l.locksAt) ? "opening" : "void soon") : l.status;
-          const closesIn = offset === 0 && at > p.now && (!l || l.status === "open" || l.status === "seeding") && !early && !learning && !paused ? untilText(BigInt(at), p.now) : null;
+          const closesIn = offset === 0 && index === nextOpen && at > p.now && (!l || l.status === "open" || l.status === "seeding") && !early && !learning && !paused ? untilText(BigInt(at), p.now) : null;
           // Finished days are stamped, as a clerk would: settled, void, or
           // passed with no round; closed for a market holiday. Today and the
           // days ahead carry their facts instead.

@@ -71,7 +71,7 @@ export function useListing() {
     : !look.data || !info ? { kind: "missing", text: "No coin at that address on this network." }
     : info.report.verdict === "refused" ? { kind: "refused", text: `The street cannot hold this coin: ${info.report.reasons.join("; ")}.` }
     : info.report.verdict === "issuer-trusted" ? { kind: "trusted", text: `Its issuer keeps powers over holders (${info.report.reasons.join("; ")}). The street has to approve it first.` }
-    : street && !("listing" in street) ? { kind: "street", text: `$${street.symbol} is already on the street.` }
+    : street && !("listing" in street) ? { kind: "street", text: `${street.symbol} is already on the street.` }
     : taken.data ? { kind: "taken", text: `${sym || "This coin"} is already listed on ${anchor?.name}. Pick another asset.` }
     : null;
   const coinOk = !!mint && !!look.data && !!info && !problem && !coinLoading;

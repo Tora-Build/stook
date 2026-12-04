@@ -4,13 +4,17 @@
 // once. The daily tables (lib/coins) are not touched: a Cone series is a
 // second series on the same coin, period 900 s, found by its own address.
 //
-// The build lists the tables in VITE_CONE_SERIES as [{sym, series, anchor}].
+// The build lists the tables in VITE_CONE_SERIES as [{sym, series, anchor, hours}].
+// `hours` ("09:30-16:00", New York, trading days) matches the keeper's
+// RUSH_HOURS_<COIN>: outside it the table is closed. Missing: always open.
 // Unset, there is one table: ZCAT on ZEC, its series derived from the ZCAT
 // mint (so no devnet address lives in the repo).
 import { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { anchorOf, coinBySymbol, mintOf, type Coin } from "./coins";
-import { parseConeSeries, type ConeTableSpec } from "./rushGrid";
+import { drainUntil, hoursText, nextCallsStart, nyLabel, parseConeSeries, parseHours, type ConeTableSpec, type Hours } from "./rushGrid";
+
+export { inHours, newYorkTime, nextHoursStart, roundInHours, tradingDay, type Hours } from "./rushGrid";
 
 export const RUSH = {
   periodSecs: 900,
@@ -27,6 +31,8 @@ export interface ConeTable {
   coin: Coin | undefined;
   /** The series' address on this cluster, or null when it is not known here. */
   series: PublicKey | null;
+  /** New York hours the table runs in, or null for always. */
+  hours: Hours | null;
 }
 
 /** The ZCAT table's series, derived: ZEC's posted CoinGecko feed, the ZCAT mint, 900 s. */
@@ -40,10 +46,10 @@ const key = (s: string | null): PublicKey | null => { try { return s ? new Publi
 function tableOf(spec: ConeTableSpec): ConeTable {
   const coin = coinBySymbol(spec.sym);
   const series = key(spec.series) ?? (spec.sym === "ZCAT" ? zcatSeries(coin) : null);
-  return { sym: coin?.symbol ?? spec.sym, anchor: spec.anchor ?? (coin ? anchorOf(coin).symbol : spec.sym), coin, series };
+  return { sym: coin?.symbol ?? spec.sym, anchor: spec.anchor ?? (coin ? anchorOf(coin).symbol : spec.sym), coin, series, hours: parseHours(spec.hours) };
 }
 
-const DEFAULT: ConeTableSpec[] = [{ sym: "ZCAT", series: null, anchor: "ZEC" }];
+const DEFAULT: ConeTableSpec[] = [{ sym: "ZCAT", series: null, anchor: "ZEC", hours: null }];
 
 /** The Cone's tables in this build, in the picker's order. Never empty. */
 export const CONE_TABLES: ConeTable[] = parseConeSeries(import.meta.env.VITE_CONE_SERIES, DEFAULT).map(tableOf);
@@ -65,6 +71,25 @@ export const conePath = (t: ConeTable, extra?: Record<string, string>): string =
   const s = q.toString();
   return s ? `/cone?${s}` : "/cone";
 };
+
+/**
+ * Is the table taking calls at `now` (unix seconds)? Closed outside its hours,
+ * and also after the day's last round locks. Closed: when it opens, and that
+ * time as "Mon 9:30 AM" (New York).
+ */
+export function coneOpen(t: ConeTable, now: number): { open: true } | { open: false; opensAt: number; label: string } {
+  const at = nextCallsStart(t.hours, now, RUSH.periodSecs, Number(stook.roundSpan(RUSH.periodSecs)));
+  return at === null ? { open: true } : { open: false, opensAt: at, label: nyLabel(at) };
+}
+
+/** "9:30 AM to 4 PM New York, trading days", or null for a table that is always open. */
+export const coneHoursText = (t: ConeTable): string | null => (t.hours ? hoursText(t.hours) : null);
+
+/** The daily reset of the Cone pots: while it cuts the next four closes short, when the full cone is back. */
+export function coneDrain(now: number): { until: number } | null {
+  const until = drainUntil(now, RUSH.periodSecs, RUSH.columns);
+  return until === null ? null : { until };
+}
 
 /** The indices to read at `now`: the last close (for its result) and the next four. */
 export function rushIndices(s: Pick<stook.SeriesAccount, "periodSecs" | "closeSecs" | "clock">, now: number): { past: number; next: number[] } {

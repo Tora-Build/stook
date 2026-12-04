@@ -34,7 +34,7 @@ export function ApplyForm({ L, onBack, f }: { L: Listing; onBack?: () => void; f
   const ok = !Object.values(errs).some(Boolean);
   const [tried, setTried] = useState(false);
   const body = { mint: mint?.toBase58() ?? "", symbol: L.sym, asset: asset.trim(), source: source.trim(), seed: seed.trim(), contact: contact.trim(), note: note.trim() };
-  const message = [`List a coin on Stook Street`, `Coin: ${body.mint}${body.symbol ? ` ($${body.symbol})` : ""}`, `Follows: ${body.asset}`, body.source && `Price source: ${body.source}`, body.seed && `Seed: ${body.seed}`, `Contact: ${body.contact}`, body.note && `Note: ${body.note}`].filter(Boolean).join("\n");
+  const message = [`List a coin on Stook Street`, `Coin: ${body.mint}${body.symbol ? ` (${body.symbol})` : ""}`, `Follows: ${body.asset}`, body.source && `Price source: ${body.source}`, body.seed && `Seed: ${body.seed}`, `Contact: ${body.contact}`, body.note && `Note: ${body.note}`].filter(Boolean).join("\n");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setTried(true);
@@ -50,7 +50,7 @@ export function ApplyForm({ L, onBack, f }: { L: Listing; onBack?: () => void; f
 
   if (state === "sent") return (
     <div className="card list-done">
-      <div className="list-done-stub"><span className="kicker taxi">RECEIVED</span><b className="list-done-sym">{L.sym ? `$${L.sym}` : "Sent"}</b><span className="dim">on {body.asset}</span></div>
+      <div className="list-done-stub"><span className="kicker taxi">RECEIVED</span><b className="list-done-sym">{L.sym ? L.sym : "Sent"}</b><span className="dim">on {body.asset}</span></div>
       <div className="list-done-copy">
         <h3>We have your application</h3>
         <p className="dim">We read every one and reply to {body.contact} on Telegram or X. Want to talk sooner? Message us.</p>

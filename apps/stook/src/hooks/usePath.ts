@@ -27,7 +27,7 @@ import { useBalance, useSend } from "./useChain";
 export type PathStage = "idle" | "wallet" | "sending" | "placed" | "error";
 /** roundIndex lists. */
 export interface PathSendResult { sigs: string[]; placed: number[]; missed: number[] }
-export type PathErrorKind = "moved" | "declined" | "network" | "unsure" | "short" | "few" | "other";
+export type PathErrorKind = "moved" | "declined" | "network" | "unsure" | "short" | "few" | "partial" | "other";
 export interface PathError { kind: PathErrorKind; text: string; legs?: number[] }
 
 const PACKET = 1232;
@@ -44,6 +44,12 @@ export const PATH_TEXT = {
   short: "Not enough coin",
   few: "Only 1 point is still open. Wait for the next round to open.",
 } as const;
+
+/** "3 of 4 points placed. The other point was not." */
+export function partialText(placed: number, of: number): string {
+  const miss = of - placed;
+  return `${placed} of ${of} points placed. ${miss === 1 ? "The other point was not." : `The other ${miss} were not.`}`;
+}
 
 const nowSecs = () => Math.floor(Date.now() / 1000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -97,8 +103,11 @@ export function usePath(p: {
   const latest = useRef(p); latest.current = p;
   const callSend = useCallSend("Point placed");
 
-  const fail = (e: PathError) => { setError(e); setStage("error"); return null; };
-  const unsure = () => { setError({ kind: "unsure", text: PATH_TEXT.unsure }); setStage("sending"); };
+  // The last error, readable right after send() resolves (state lags a render).
+  const lastError = useRef<PathError | null>(null);
+  const setErr = (e: PathError | null) => { lastError.current = e; setError(e); };
+  const fail = (e: PathError) => { setErr(e); setStage("error"); return null; };
+  const unsure = () => { setErr({ kind: "unsure", text: PATH_TEXT.unsure }); setStage("sending"); };
 
   /**
    * Sign one transaction, send it and follow it to its end. While its fate is
@@ -121,7 +130,7 @@ export function usePath(p: {
         follow: () => sendBuilt(connection, raw, lastValidBlockHeight, true),
         unsure: (e) => e instanceof Unconfirmed, onUnsure: unsure, wait: async () => { await sleep(UNSURE_WAIT_MS); },
       });
-      if (sig) { if (doubt) setError(null); return sig; }
+      if (sig) { if (doubt) setErr(null); return sig; }
       if (doubt || attempt >= 1) throw new Error("The network did not include the transaction in time.");
     }
   };
@@ -131,7 +140,7 @@ export function usePath(p: {
     const seen = shown.current, q = latest.current;
     if (!seen || !q.points) return null;
     busy.current = true;
-    setError(null);
+    setErr(null);
     try {
       // Quote again at the clock the trades land on. A leg now under 90 s to its lock drops out (why "soon").
       const fresh = quotePath(q.data.cols, q.points, q.spendPerPoint, q.sure, { now: mock ? q.data.now : nowSecs(), transferFee: q.data.transferFee, dropped: q.dropped, total: q.total ?? null });
@@ -147,6 +156,7 @@ export function usePath(p: {
         setStage("sending");
         await sleep(MOCK_MS);
         setStage("placed");
+        if (lost.length) setErr({ kind: "partial", text: partialText(legs.length, legs.length + lost.length), legs: lost });
         return { sigs: legs.map((l) => `mock-${l.roundIndex}-${Date.now().toString(36)}`), placed: legs.map((l) => l.roundIndex), missed: lost };
       }
 
@@ -193,15 +203,17 @@ export function usePath(p: {
         } catch (e) {
           const missed = legs.filter((l) => !placed.includes(l.roundIndex)).map((l) => l.roundIndex);
           if (!placed.length) return fail(errorOf(e, missed));
-          // Some points are in: say which are not, and keep what landed.
+          // Some points are in: say how many, keep what landed, and leave the rest as a draft.
           void qc.invalidateQueries();
-          setError({ ...errorOf(e, missed), legs: missed });
+          const all = [...missed, ...lost];
+          setErr({ kind: "partial", text: partialText(placed.length, placed.length + all.length), legs: all });
           setStage("error");
-          return { sigs, placed, missed: [...missed, ...lost] };
+          return { sigs, placed, missed: all };
         }
       }
       void qc.invalidateQueries();
-      setStage("placed");
+      if (lost.length) { setErr({ kind: "partial", text: partialText(placed.length, placed.length + lost.length), legs: lost }); setStage("error"); }
+      else setStage("placed");
       return { sigs, placed, missed: lost };
     } finally {
       busy.current = false;
@@ -209,11 +221,16 @@ export function usePath(p: {
   }, [mock, owner, wallet, mint, tokenProgram, balance.data, connection, coin, callSend, qc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The next send() takes the new odds. */
-  const confirmMoved = useCallback(() => { accept.current = true; setError(null); setStage("idle"); }, []);
+  const confirmMoved = useCallback(() => { accept.current = true; setErr(null); setStage("idle"); }, []);
+  /** A fresh start (a new stroke, another line): old errors leave the screen. Not while a send is out or its fate is unsure. */
+  const reset = useCallback(() => {
+    if (busy.current || Date.now() < hold.current) return;
+    accept.current = false; setErr(null); setStage("idle");
+  }, []);
 
   // "Not enough coin" names the table's coin.
   const errShown = error?.kind === "short" && p.coin ? { ...error, text: `Not enough ${p.coin}` } : error;
-  return { quote, stage, error: errShown, short, sponsored, connected: mock || !!owner, send, confirmMoved };
+  return { quote, stage, error: errShown, short, sponsored, connected: mock || !!owner, send, confirmMoved, reset, lastError: () => lastError.current };
 }
 
 export type PathOrder = ReturnType<typeof usePath>;

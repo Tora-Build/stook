@@ -35,7 +35,7 @@ const order = (h: { ladder: { status: string; locksAt: bigint; settlesAt: bigint
   (h.ladder.status === "open" && now < Number(h.ladder.locksAt) ? 0 : now < Number(h.ladder.settlesAt) ? 1e12 : 2e12) + Number(h.ladder.settlesAt);
 
 const INTRO: Record<"calls" | "collect" | "house", string> = {
-  calls: "A live call can be sold any time before trading closes. After that it waits for the 4 PM New York bell and pays if the price lands in its range.",
+  calls: "A floor call can be sold any time before trading closes. Then it waits for the 4 PM New York bell and pays if the price lands in its range. A Cone line has four points. Each one is scored when its time comes.",
   collect: "These rounds have rung their bell. What they pay sits in the round until you collect it to your wallet.",
   house: "The house takes the other side of every call and keeps 90% of the fees. A stake works every day's round until you withdraw.",
 };
@@ -161,7 +161,7 @@ export function Yours() {
   const houseStakes = stakes.filter((s) => pass(s.coin.symbol));
   const houseCount = stakes.length + running.filter((h) => h.tranches.length).length;
   const count: Record<Tab, number | null> = { calls: calls.length + liveLines.length, collect: dailyFinished.length + readyLines.length, house: houseCount, history: totals.data?.rounds ?? null };
-  const LABEL: Record<Tab, string> = { calls: "Open calls", collect: "Ready to collect", house: "In the house", history: "History" };
+  const LABEL: Record<Tab, string> = { calls: "Calls and lines", collect: "Ready to collect", house: "In the house", history: "History" };
 
   const empty = publicKey && !holdings.isLoading && !holdings.isError && rounds.length === 0 && stakes.length === 0 && !stakesQ.isLoading;
 
@@ -185,7 +185,7 @@ export function Yours() {
               </div>
               {tab !== "history" && coinsHeld.length > 1 && <div className="yours-coins" role="group" aria-label="Coin">
                 <button className={coinF === "all" ? "on" : ""} aria-pressed={coinF === "all"} onClick={() => setCoinF("all")}>Every coin</button>
-                {coinsHeld.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
+                {coinsHeld.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}{s}</button>; })}
               </div>}
             </div>}
 
@@ -195,11 +195,11 @@ export function Yours() {
               : tab === "calls" ? <>{lines(liveLines)}{shownCalls.length
                 ? <div className="yours-grid">{shownCalls.map((x) => <CallCard key={x.line.key} h={x.h} line={x.line} now={now} rate={rates[x.sym] ?? null} />)}</div>
                 : liveLines.some(linePass) ? null
-                : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls running" : `No $${coinF} calls running`} line="Pick a table and call where today's price closes. The closer you are, the more it pays." to="/#floor" cta="Pick a table" />}</>
+                : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls or lines running" : `No ${coinF} calls or lines running`} line="Call where today's price closes, or draw where it goes in the next hour." go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "or draw a line", to: "/cone" }} />}</>
               : tab === "collect" ? <>{lines(readyLines)}{slip.length
                 ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(dailyFinished)} />
                 : readyLines.some(linePass) ? null
-                : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in rings its bell, what it pays waits here until you collect it." to="/#floor" cta={calls.length ? "See your open calls" : "Pick a table"} onGo={calls.length ? () => setTab("calls") : undefined} />}</>
+                : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in ends, what it pays waits here until you collect it." go={calls.length || liveLines.length ? { label: "See what is running", onGo: () => setTab("calls") } : { label: "Pick a floor", to: "/#floor" }} alt={calls.length || liveLines.length ? undefined : { label: "or draw a line", to: "/cone" }} />}</>
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}
 
             {own && <TelegramBell wallet={acct} />}

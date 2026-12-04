@@ -249,7 +249,7 @@ button.house-amt-alt:disabled { cursor: default; }
   .house-main, .house-side { display: contents; }
   .house-grid > *, .house-main > *, .house-side > * { min-width: 0; max-width: 100%; }
   .house-main > .house-notice { order: 0; }
-  .house-tiles { order: 1; }
+  .house-tiles, .house-pair-sec { order: 1; }
   .house-side > .house-box { order: 2; }
   .house-yours { order: 3; }
   .house-today { order: 4; }
@@ -264,9 +264,19 @@ button.house-amt-alt:disabled { cursor: default; }
 :root[data-theme="day"] .house-hero-line b { color: #8a6200; }
 
 /* ── the Cone pot (components/house/ConePot.tsx) ─────────────────────── */
-.house-pot { display: grid; grid-template-columns: minmax(0, 1fr) 360px; padding: 0; overflow: hidden; }
-.house-pot-main { padding: 24px; display: flex; flex-direction: column; gap: 16px; border-right: 1px solid var(--line); min-width: 0; }
-.house-pot-side { padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+/* the two houses, side by side: the same card, the same four numbers */
+.house-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.house-pair > :only-child { grid-column: 1 / -1; }
+.house-two { padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.house-two-wait { min-height: 360px; justify-content: flex-start; }
+.house-two-wait p { margin: 0; font-size: 14px; font-weight: 600; }
+.house-two-go { align-self: flex-start; }
+.house-two-acts { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.house-pot-hours { display: flex; align-items: center; gap: 8px; margin: -4px 0 0; font-size: 13px; font-weight: 700; color: var(--ink2); }
+.house-pot-hours i { width: 8px; height: 8px; border-radius: 50%; background: var(--now); flex: none; }
+.house-pot-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); }
+.house-cal-wait { min-height: 640px; }
+.house-pair-sec { margin-top: 0; }
 .house-pot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .house-pot-top .label { text-transform: uppercase; font-size: 12px; letter-spacing: .6px; }
 .house-pot-tag { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 10px; background: var(--bg2); color: var(--ink2); white-space: nowrap; }
@@ -286,13 +296,21 @@ button.house-amt-alt:disabled { cursor: default; }
 .house-pot-yours { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
 .house-pot-yours .label { text-transform: uppercase; font-size: 12px; letter-spacing: .6px; }
 :root[data-theme="day"] .house-pot-tag.taxi, :root[data-theme="day"] .house-pot-play { color: #8a6200; }
-@media (max-width: 1180px) {
-  .house-pot { grid-template-columns: minmax(0, 1fr); }
-  .house-pot-main { border-right: 0; border-bottom: 1px solid var(--line); }
-}
-@media (max-width: 1023px) { .house-pot-sec { order: 5; } }
+@media (max-width: 860px) and (min-width: 641px) { .house-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1023px) { .house-pair-sec { order: 1; margin-top: 0; } .house-cal-wait { min-height: 420px; } }
 @media (max-width: 640px) {
-  .house-pot-main, .house-pot-side { padding: 16px; }
+  .house-pair { grid-template-columns: minmax(0, 1fr); }
+  .house-two { padding: 16px; }
+  .house-two-wait { min-height: 280px; }
   .house-pot-stats { gap: 12px; }
   .house-pot-stats b { font-size: 18px; }
 }
+
+/* the table's tab row (Floors | The Cone | Earn) sits on top of the page */
+.house-body > .gc { margin-bottom: 24px; position: relative; z-index: 3; }
+@media (max-width: 640px) { .house-body > .gc { margin-bottom: 16px; } }
+/* at 1280 the side column (deposit box, facts) stays in view while the page scrolls */
+@media (min-width: 1024px) {
+  .house-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-width: thin; }
+}
+.house-two > .house-two-go:last-child, .house-two > .house-two-acts { margin-top: auto; }

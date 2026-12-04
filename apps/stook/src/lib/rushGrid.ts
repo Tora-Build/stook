@@ -111,13 +111,38 @@ export function mockRound(i: number, now: number): MockRound {
 
 // ── the Cone's tables (VITE_CONE_SERIES) ─────────────────────────────────────
 
-/** One Cone table as the build names it: the coin calls are paid in, its 15-minute series, the price it follows. */
-export interface ConeTableSpec { sym: string; series: string | null; anchor: string | null }
+/** One Cone table as the build names it: the coin calls are paid in, its 15-minute series, the price it follows, and its hours. */
+export interface ConeTableSpec {
+  sym: string;
+  series: string | null;
+  anchor: string | null;
+  /** "09:30-16:00": rounds only in these New York hours, on NYSE trading days. Null: always open. */
+  hours: string | null;
+}
+
+/** Trading hours in New York minutes: from (inclusive) to (exclusive), and the text they came from. */
+export interface Hours { from: number; to: number; text: string }
 
 /**
- * VITE_CONE_SERIES: a JSON list of {sym, series, anchor}. Bad JSON, a non-list,
+ * "09:30-16:00" in New York time, as the keeper's RUSH_HOURS reads it. Empty,
+ * "always", "any" or "24/7" give null (no limit). A bad value also gives null:
+ * the page then treats the table as always open, as the keeper would refuse to start.
+ */
+export function parseHours(text: unknown): Hours | null {
+  const t = typeof text === "string" ? text.trim() : "";
+  if (!t || /^(always|any|24\/7)$/i.test(t)) return null;
+  const m = t.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const from = Number(m[1]) * 60 + Number(m[2]), to = Number(m[3]) * 60 + Number(m[4]);
+  if (Number(m[2]) > 59 || Number(m[4]) > 59 || !(from < to) || to > 24 * 60) return null;
+  return { from, to, text: t };
+}
+
+/**
+ * VITE_CONE_SERIES: a JSON list of {sym, series, anchor, hours}. Bad JSON, a non-list,
  * or entries without a symbol are skipped. A symbol listed twice keeps its first
- * entry. Nothing usable gives `fallback` (the ZCAT table).
+ * entry. Nothing usable gives `fallback` (the ZCAT table). Hours that do not
+ * parse, or say "always", are null.
  */
 export function parseConeSeries(raw: string | undefined | null, fallback: ConeTableSpec[]): ConeTableSpec[] {
   let v: unknown;
@@ -129,7 +154,111 @@ export function parseConeSeries(raw: string | undefined | null, fallback: ConeTa
     const o = e as Record<string, unknown>;
     const sym = typeof o.sym === "string" ? o.sym.trim().toUpperCase() : "";
     if (!sym || out.some((x) => x.sym === sym)) continue;
-    out.push({ sym, series: typeof o.series === "string" && o.series.trim() ? o.series.trim() : null, anchor: typeof o.anchor === "string" && o.anchor.trim() ? o.anchor.trim() : null });
+    const hours = parseHours(o.hours);
+    out.push({
+      sym,
+      series: typeof o.series === "string" && o.series.trim() ? o.series.trim() : null,
+      anchor: typeof o.anchor === "string" && o.anchor.trim() ? o.anchor.trim() : null,
+      hours: hours ? hours.text : null,
+    });
   }
   return out.length ? out : fallback;
+}
+
+// ── trading hours and the daily reset (ports of infra/ladder-crank/src/rush.mjs) ──
+//
+// A table with hours (SI on NVDAx: 9:30 to 16:00 New York, trading days) only
+// gets rounds whose whole hour of trading falls inside them. The keeper makes
+// no others, so the page shows those quarter hours as closed, not as late.
+
+/** New York's local day (days since 1970-01-01) and seconds into it, at unix time `t`. */
+export function newYorkTime(t: number): { day: number; secs: number } {
+  let day = Math.floor(t / 86_400);
+  for (let i = 0; i < 2; i++) {
+    const d = Math.floor((t + stook.newYorkOffset(day)) / 86_400);
+    if (d === day) break;
+    day = d;
+  }
+  return { day, secs: t + stook.newYorkOffset(day) - day * 86_400 };
+}
+
+/** A weekday that is not an NYSE holiday. Day 0 (1970-01-01) was a Thursday. */
+export const tradingDay = (day: number): boolean => { const wd = (((day + 4) % 7) + 7) % 7; return wd !== 0 && wd !== 6 && !stook.nyseHoliday(day); };
+
+/** Are the hours on at `t`? Always, with no hours. */
+export function inHours(hours: Hours | null, t: number): boolean {
+  if (!hours) return true;
+  const { day, secs } = newYorkTime(t);
+  return tradingDay(day) && secs >= hours.from * 60 && secs < hours.to * 60;
+}
+
+/** May a round trading from `opensAt` to `settlesAt` run inside `hours`? Always, with no hours. */
+export function roundInHours(hours: Hours | null, opensAt: number, settlesAt: number): boolean {
+  if (!hours) return true;
+  const o = newYorkTime(opensAt), c = newYorkTime(settlesAt);
+  return o.day === c.day && tradingDay(o.day) && o.secs >= hours.from * 60 && c.secs <= hours.to * 60;
+}
+
+/** Unix time of the next start of `hours`, or null while they are on now (or with no hours). */
+export function nextHoursStart(hours: Hours | null, now: number): number | null {
+  if (!hours || inHours(hours, now)) return null;
+  const { day } = newYorkTime(now);
+  for (let d = day; d < day + 15; d++) {
+    if (!tradingDay(d)) continue;
+    const at = d * 86_400 + hours.from * 60 - stook.newYorkOffset(d);
+    if (at > now) return at;
+  }
+  return null;
+}
+
+/**
+ * When a table with `hours` next takes calls, or null while one of its rounds
+ * takes calls now (and always, with no hours). A round trades for `span`
+ * before its close and locks `lockGap` before it, so near the end of the day
+ * the hours are still on but no round is left: the answer is the next day.
+ */
+export function nextCallsStart(hours: Hours | null, now: number, periodSecs = 900, span = 3600, lockGap = 150): number | null {
+  if (!hours) return null;
+  for (let s = (Math.floor(now / periodSecs) + 1) * periodSecs; s <= now + span; s += periodSecs)
+    if (now < s - lockGap && roundInHours(hours, s - span, s)) return null;
+  const { day } = newYorkTime(now);
+  for (let d = day; d < day + 15; d++) {
+    if (!tradingDay(d)) continue;
+    const at = d * 86_400 + hours.from * 60 - stook.newYorkOffset(d);
+    if (at > now) return at;
+  }
+  return null;
+}
+
+/** "Mon 9:30 AM": a start as a person reads it, in New York time. */
+export const nyLabel = (at: number): string =>
+  new Date(at * 1000).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" });
+
+/** 570 → "9:30 AM", 960 → "4 PM". */
+const clockText = (min: number): string => {
+  const h = Math.floor(min / 60) % 24, m = min % 60, h12 = h % 12 || 12;
+  return `${h12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/** "9:30 AM to 4 PM New York, trading days". */
+export const hoursText = (hours: Hours): string => `${clockText(hours.from)} to ${clockText(hours.to)} New York, trading days`;
+
+/**
+ * The daily reset of a Cone pot: rounds that close in the first span (plus ten
+ * minutes) after 00:00 UTC are not made, so the pot can settle up. While one of
+ * the next four closes falls in it, the cone is short. `until` is when all four
+ * are back: the last close inside the window.
+ */
+export function drainUntil(now: number, periodSecs = 900, columns = 4): number | null {
+  const span = stook.roundSpan(periodSecs);
+  const first = Math.floor(now / periodSecs) + 1;
+  let until: number | null = null;
+  for (let k = 0; k < columns; k++) {
+    const at = (first + k) * periodSecs;
+    if (stook.inDrain(BigInt(at), span)) until = at;
+  }
+  if (until === null) return null;
+  // The last close still inside this window, past the ones on screen.
+  while (stook.inDrain(BigInt(until + periodSecs), span)) until += periodSecs;
+  return until;
 }

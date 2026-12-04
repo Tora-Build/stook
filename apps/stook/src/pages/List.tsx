@@ -15,9 +15,18 @@ import { TablePreview } from "../components/list/TablePreview";
 import { ListFlow } from "../components/list/ListFlow";
 import { ApplyForm, isContact } from "../components/list/ApplyForm";
 import { useListing } from "../components/list/useListing";
+import { LotArt } from "../components/list/Art";
+import { Empty } from "../components/yours/Invite";
 
 export function List() {
-  if (!SHOW_LISTED) return <p className="page trade-msg"><Title text="List your coin" />Listing is closed for now.</p>;
+  if (!SHOW_LISTED) return (
+    <div className="wrap notfound">
+      <Title text="List your coin" />
+      <Empty page art={<LotArt size={84} />} kicker="LIST A COIN" title="Listing opens soon"
+        line="For now the street runs two tables while the games are tested. New coins get their own table later."
+        go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "Draw the next hour", to: "/cone" }} />
+    </div>
+  );
   return <ListPage />;
 }
 

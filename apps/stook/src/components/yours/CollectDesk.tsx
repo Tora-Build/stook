@@ -29,7 +29,7 @@ export function CollectDesk({ slip, now, own, progress, onCollectAll }: {
   const priced = paying.length > 0 && paying.every((x) => x.usd !== null) && usd > 0;
   const perCoin = [...paying.reduce((m, x) => { const k = x.c?.symbol ?? ""; const t = m.get(k); m.set(k, { dec: x.h.ladder.decimals, v: (t?.v ?? 0n) + x.ready }); return m; }, new Map<string, { dec: number; v: bigint }>())]
     .map(([k, x]) => `${fmtCompact(x.v, x.dec)} $${k}`).join(" + ");
-  const total = one ? coinText(paying.reduce((a, x) => a + x.ready, 0n), one.h.ladder.decimals, `$${one.c?.symbol ?? ""}`) : priced ? `≈ ${fmtUsd(usd)}` : perCoin;
+  const total = one ? coinText(paying.reduce((a, x) => a + x.ready, 0n), one.h.ladder.decimals, one.c?.symbol ?? "") : priced ? `≈ ${fmtUsd(usd)}` : perCoin;
   const nothing = slip.length - paying.length;
   const [more, setMore] = useState(false);
   const SHOWN = 5;
@@ -73,7 +73,7 @@ function SlipRound({ x, now, own }: { x: SlipItem; now: number; own: boolean }) 
   const [open, setOpen] = useState(false);
   const { publicKey } = useWallet();
   const { h, c, ready, usd } = x;
-  const l = h.ladder, dec = l.decimals, sym = `$${c?.symbol ?? ""}`;
+  const l = h.ladder, dec = l.decimals, sym = c?.symbol ?? "";
   const v = value(h, now, c ? anchorOf(c).dp : 2);
   const mint = useMint(l.quoteMint);
   const send = useSend(l.status === "void" ? "Refunded" : "Collected");

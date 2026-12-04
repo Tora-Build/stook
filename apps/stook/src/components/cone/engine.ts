@@ -13,6 +13,8 @@ export interface EngineGate {
   roundIndex: number; t: number; locksAt: number; state: KnotState;
   /** Null when the round is not priced yet: no node, no violin. */
   p0: number; stepBps: number; probs: number[] | null;
+  /** The word on a gate with no round yet, when there will be none: "closed" (outside the hours) or "reset". Default "soon". */
+  tag?: string;
 }
 
 export interface DraftNode { price: number | null; hollow: boolean; dropped: boolean }
@@ -23,7 +25,8 @@ export interface FocusLeg {
   closed: number | null; gain: string | null; off: string | null; hollow: boolean; dropped: boolean;
 }
 export interface FocusLine { id: string; start: Pt; placedAt: number; legs: FocusLeg[]; perfect: boolean }
-export interface CanvasLine { start: Pt; pts: Pt[]; gold: boolean }
+/** Another line of yours still in play: drawn grey behind the draft, with its time tag (e.g. "4:58") at its end. */
+export interface CanvasLine { id?: string; tag?: string; start: Pt; pts: Pt[]; gold: boolean }
 export interface GhostDraw { pts: Pt[]; lead: boolean }
 
 export interface EngineState {
@@ -52,6 +55,8 @@ export interface EngineHooks {
   onSelect(i: number | null): void;
   onDrop(i: number): void;
   onHint(kind: "left"): void;
+  /** A tap on one of your other open lines (by its id): show it. */
+  onOther?(id: string): void;
   onSure(c: number): void;
   sure(): number;
   onReplay(step: number, done: boolean): void;
@@ -95,6 +100,8 @@ interface Gesture {
   id: number; x0: number; y0: number; node: number; moved: boolean; timer: number; lastX: number;
   ink: [number, number][];
   before: DraftNode[];
+  /** A stroke that began left of the now line: its ink starts on the line. A tap there that never moves shows the hint. */
+  left?: boolean;
   pinch?: { a: number; b: number; d0: number; c0: number };
 }
 
@@ -123,6 +130,8 @@ export class ConeEngine {
   private morph: { from: [number, number][]; at: number } | null = null;
   private solid = new Tw(1);
   private g: Gesture | null = null;
+  /** A draft the page sent while a stroke or a node drag was down: applied on release. */
+  private pendingDraft: { nodes: DraftNode[]; how: "jump" | "detent" | "sure" | "new" } | null = null;
   private pointers = new Map<number, { x: number; y: number }>();
   private seen = new Map<string, LegVis>();
   private perfectSeen = new Map<string, boolean>();
@@ -246,6 +255,8 @@ export class ConeEngine {
       this.yTarget = yRange(s.cone, recent, this.yTarget);
       this.applyY(t);
     }
+    // The gates moved on while a finger is down (a round closed): carry the draft over by round, not by slot.
+    if (this.g && (this.g.kind === "stroke" || this.g.kind === "node") && prev && prev.gates.map((g) => g.roundIndex).join(",") !== s.gates.map((g) => g.roundIndex).join(",")) this.remapGates(prev.gates, s.gates);
     // A gate that joins after the first draw fades in; the first gates are just there.
     for (const g of s.gates) if (!this.gateSeen.has(g.roundIndex)) this.gateSeen.set(g.roundIndex, prev && prev.gates.length && !this.reduced ? t : -Infinity);
     // The x window: sliding with the clock, or frozen on a placed line.
@@ -272,8 +283,33 @@ export class ConeEngine {
     this.paint();
   }
 
-  /** The draft from the page (keys, stepper, follow the crowd, clear, undo). */
+  /** Slot i was gate `from[i]`; now the slots are `to`. The draft, its positions and the gesture follow their rounds. */
+  private remapGates(from: EngineGate[], to: EngineGate[]) {
+    const g = this.g!, empty = (): DraftNode => ({ price: null, hollow: false, dropped: false });
+    const idx = to.map((x) => from.findIndex((y) => y.roundIndex === x.roundIndex));
+    const pick = <T>(arr: T[], fill: () => T) => idx.map((k) => (k >= 0 && arr[k] !== undefined ? arr[k]! : fill()));
+    const fresh = () => ({ y: new Tw(0), lo: new Tw(0), hi: new Tw(0), pop: new Tw(1), stamp: new Tw(1) });
+    this.draft = pick(this.draft, empty);
+    g.before = pick(g.before, empty);
+    const old = this.dpos.slice();
+    this.dpos = idx.map((k) => (k >= 0 && old[k] ? old[k]! : fresh()));
+    while (this.dpos.length < 4) this.dpos.push(fresh());
+    if (g.kind === "node") {
+      g.node = idx.indexOf(g.node);
+      // The gate being dragged has closed: let go.
+      if (g.node < 0) { clearTimeout(g.timer); this.g = null; this.el.head.classList.remove("paused"); this.host.parentElement?.classList.remove("drawing"); this.applyPending(); }
+    }
+  }
+
+  private applyPending() {
+    const p = this.pendingDraft;
+    this.pendingDraft = null;
+    if (p) this.setDraft(p.nodes, p.how);
+  }
+
+  /** The draft from the page (keys, stepper, follow the crowd, clear, undo). While a finger is down it waits for the release. */
   setDraft(nodes: DraftNode[], how: "jump" | "detent" | "sure" | "new") {
+    if (this.g && (this.g.kind === "stroke" || this.g.kind === "node")) { this.pendingDraft = { nodes, how }; return; }
     const t = performance.now();
     const prev = this.draft;
     this.draft = nodes.map((n) => ({ ...n }));
@@ -505,7 +541,15 @@ export class ConeEngine {
     }
 
     // Other lines of yours, at half strength.
-    if (!this.rp) for (const l of s.others) this.drawPolyline([l.start, ...l.pts], m, l.gold ? col.taxi : col.now, 0.5, 2, true);
+    // Your other open lines: grey (ink3 at 40%), so they never read as the draft, each with its time at its end.
+    if (!this.rp) for (const l of s.others) {
+      this.drawPolyline([l.start, ...l.pts], m, l.gold ? col.taxi : col.ink3, 0.4, 2, true);
+      const end = l.pts[l.pts.length - 1];
+      if (l.tag && end) {
+        c.font = "700 10px Inter, system-ui, sans-serif"; c.textBaseline = "middle"; c.textAlign = "right"; c.fillStyle = col.ink3; c.globalAlpha = 0.85;
+        c.fillText(l.tag, clamp(this.X(end.t, m) - 6, 24, pw - 4), clamp(this.Y(end.p) - 10, 8, ph - 8)); c.globalAlpha = 1;
+      }
+    }
 
     // 7. Ghosts.
     const ghosts = this.rp ? this.rp.ghosts : s.ghosts;
@@ -555,7 +599,7 @@ export class ConeEngine {
     if (!isShut && !soon) return;
     const x0 = this.X(g.t, m);
     if (x0 < -20 || x0 > this.pw + 20) return;
-    const text = isShut ? (g.state === "locking" ? "closing" : "closed") : "soon";
+    const text = isShut ? (g.state === "locking" ? "closing" : "closed") : g.tag ?? "soon";
     c.font = "700 10px Inter, system-ui, sans-serif";
     const tw = c.measureText(text).width, lockW = isShut ? 11 : 0, w = tw + lockW + 12, h = 16;
     // Below the "now" tag, so the two never overlap.
@@ -958,9 +1002,9 @@ export class ConeEngine {
       }, 400);
       return;
     }
-    const m = this.xMap(), xn = this.X(this.nowT(), m);
-    if (p.x < xn) { this.hooks.onHint("left"); return; }
-    this.g = { kind: "stroke", id: e.pointerId, x0: p.x, y0: p.y, node: -1, moved: false, lastX: p.x, ink: [[p.x, p.y]], before: this.draft.map((d) => ({ ...d })), timer: 0 };
+    // A stroke may start left of the now line: its ink starts on the line. Only a tap there that never moves gets the hint (on release).
+    const m = this.xMap(), xn = Math.max(0, this.X(this.nowT(), m)), left = p.x < xn;
+    this.g = { kind: "stroke", id: e.pointerId, x0: p.x, y0: p.y, node: -1, moved: false, lastX: Math.max(p.x, xn), ink: [[Math.max(p.x, xn), p.y]], before: this.draft.map((d) => ({ ...d })), timer: 0, left };
     // A new stroke starts a new line.
     this.draft = this.st.gates.map(() => ({ price: null, hollow: false, dropped: false }));
     this.el.head.classList.add("paused");
@@ -1001,8 +1045,10 @@ export class ConeEngine {
     }
     if (g.kind !== "stroke") return;
     // The raw ink follows the finger; each gate it crosses sets that node.
-    const m = this.xMap(), events = (e.getCoalescedEvents?.() ?? []).map((ce) => this.local(ce));
-    for (const q of events.length ? events : [p]) {
+    const m = this.xMap(), xn = Math.max(0, this.X(this.nowT(), m)), events = (e.getCoalescedEvents?.() ?? []).map((ce) => this.local(ce));
+    for (const q0 of events.length ? events : [p]) {
+      // Ink left of now sits on the now line.
+      const q = { x: Math.max(q0.x, xn), y: q0.y };
       const prev = g.ink[g.ink.length - 1]!;
       g.ink.push([q.x, clamp(q.y, 0, this.ph)]);
       s.gates.forEach((gate, i) => {
@@ -1035,16 +1081,33 @@ export class ConeEngine {
     this.yHoldUntil = performance.now() + 300;
     this.el.head.classList.remove("paused");
     this.host.parentElement?.classList.remove("drawing");
+    const pending = this.pendingDraft;
+    this.pendingDraft = null;
     if (g.kind === "node") {
-      if (!g.moved) this.hooks.onSelect(this.st!.selected === g.node ? null : g.node);
+      if (pending) {
+        // The page changed the draft during the drag (a gate shut or moved on): its draft wins, with the dragged point kept if its gate still takes one.
+        const mine = this.draft[g.node];
+        const nodes = pending.nodes.map((n, i) => (i === g.node && g.moved && mine?.price != null && drawable(this.st!.gates[i]) ? { ...mine } : n));
+        this.setDraft(nodes, "jump");
+        if (g.moved) this.hooks.onDraft(this.draft.map((x) => ({ ...x })), "end");
+      } else if (!g.moved) this.hooks.onSelect(this.st!.selected === g.node ? null : g.node);
       else this.hooks.onDraft(this.draft.map((x) => ({ ...x })), "end");
       this.kick();
       return;
     }
     // A stroke: fill the gates it did not reach, then morph the ink into the spline.
     const s = this.st!;
+    // A point on a gate that shut during the stroke does not count.
+    this.draft = this.draft.map((d, i) => (d.price !== null && !drawable(s.gates[i]) ? { price: null, hollow: false, dropped: false } : d));
     const set = this.draft.map((d, i) => (d.price !== null && drawable(s.gates[i]) ? i : -1)).filter((i) => i >= 0);
-    if (!set.length) { this.draft = g.before; this.kick(); return; }
+    if (!set.length) {
+      // Nothing drawn: the old draft (or the page's newer one) comes back. A tap left of now says where to start.
+      if (pending) this.setDraft(pending.nodes, pending.how); else this.draft = g.before;
+      const other = !g.moved ? this.otherAt(g.x0, g.y0) : null;
+      if (other) this.hooks.onOther?.(other);
+      else if (g.left && !g.moved) this.hooks.onHint("left");
+      this.kick(); return;
+    }
     const m = this.xMap(), lastY = g.ink[g.ink.length - 1]![1], startP = this.headP.v || (s.price ?? 0);
     const first = set[0]!;
     s.gates.forEach((gate, i) => {
@@ -1078,6 +1141,25 @@ export class ConeEngine {
     this.hooks.onDraft(this.draft.map((x) => ({ ...x })), "stroke");
     this.kick();
   };
+
+  /** The id of your other open line within 12 px of (x, y), if any. */
+  private otherAt(x: number, y: number): string | null {
+    const s = this.st;
+    if (!s || !s.others.length) return null;
+    const m = this.xMap();
+    let best: string | null = null, bd = 12;
+    for (const l of s.others) {
+      if (!l.id) continue;
+      const pts = [l.start, ...l.pts].map((p) => [this.X(p.t, m), this.Y(p.p)] as const);
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, ay] = pts[i - 1]!, [bx, by] = pts[i]!, dx = bx - ax, dy = by - ay;
+        const w = clamp(((x - ax) * dx + (y - ay) * dy) / Math.max(1e-9, dx * dx + dy * dy), 0, 1);
+        const d = Math.hypot(x - (ax + w * dx), y - (ay + w * dy));
+        if (d < bd) { bd = d; best = l.id; }
+      }
+    }
+    return best;
+  }
 
   private leave = () => { if (!this.g) { this.cross(null); this.svg.style.cursor = ""; } };
 

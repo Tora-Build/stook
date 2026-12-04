@@ -167,11 +167,11 @@ function Totals({ totals, rates }: { totals: Page["totals"]; rates: Record<strin
         <div className="label">{label}</div>
         {rows.length === 0 ? <div className="yours-tile-v dimmer">0</div>
           : rows.length === 1 ? <>
-            <div className={`yours-tile-v ${cls}`}>{priced.length ? `${tone && usd > 0 ? "+" : ""}${fmtUsd(usd)}` : `${tone ? signed(rows[0]!.v) : ""}${coinText(abs(rows[0]!.v), rows[0]!.c.decimals!, `$${rows[0]!.c.k?.symbol ?? rows[0]!.c.coin ?? ""}`)}`}</div>
-            {priced.length > 0 && <div className="yours-tile-s">{tone ? signed(rows[0]!.v) : ""}{coinText(abs(rows[0]!.v), rows[0]!.c.decimals!, `$${rows[0]!.c.k?.symbol ?? rows[0]!.c.coin ?? ""}`)}</div>}
+            <div className={`yours-tile-v ${cls}`}>{priced.length ? `${tone && usd > 0 ? "+" : ""}${fmtUsd(usd)}` : `${tone ? signed(rows[0]!.v) : ""}${coinText(abs(rows[0]!.v), rows[0]!.c.decimals!, rows[0]!.c.k?.symbol ?? rows[0]!.c.coin ?? "")}`}</div>
+            {priced.length > 0 && <div className="yours-tile-s">{tone ? signed(rows[0]!.v) : ""}{coinText(abs(rows[0]!.v), rows[0]!.c.decimals!, rows[0]!.c.k?.symbol ?? rows[0]!.c.coin ?? "")}</div>}
           </> : <>
             <div className={`yours-tile-v ${cls}`}>{priced.length ? `${tone && usd > 0 ? "+" : ""}${fmtUsd(usd)}` : "–"}</div>
-            <div className="yours-chips">{rows.map((x) => <span key={x.c.mint} className={`yours-chip ${tone ? (x.v > 0n ? "up" : "down") : ""}`} title={`$${x.c.k?.symbol ?? x.c.coin ?? ""}`}>{x.c.k && <img src={x.c.k.logo} alt={`$${x.c.k.symbol}`} />}{tone ? signed(x.v) : ""}{fmtCompact(abs(x.v), x.c.decimals!)}</span>)}</div>
+            <div className="yours-chips">{rows.map((x) => <span key={x.c.mint} className={`yours-chip ${tone ? (x.v > 0n ? "up" : "down") : ""}`} title={x.c.k?.symbol ?? x.c.coin ?? ""}>{x.c.k && <img src={x.c.k.logo} alt={x.c.k.symbol} />}{tone ? signed(x.v) : ""}{fmtCompact(abs(x.v), x.c.decimals!)}</span>)}</div>
           </>}
         {note && <div className="yours-tile-s">{note}</div>}
       </div>
@@ -206,7 +206,7 @@ const VERB: Record<string, string> = {
 function Ticket({ r, own, rates, onCollect }: { r: Round; own: boolean; rates: Record<string, number>; onCollect?: () => void }) {
   const [open, setOpen] = useState(false);
   const coin = coinOf(r.quoteMint, r.coin);
-  const sym = `$${coin?.symbol ?? r.coin ?? ""}`;
+  const sym = coin?.symbol ?? r.coin ?? "";
   const dec = r.decimals ?? coin?.decimals ?? 6;
   const rate = coin ? rates[coin.symbol] ?? null : null;
   const paid = BigInt(r.paid), got = BigInt(r.got), net = BigInt(r.net);

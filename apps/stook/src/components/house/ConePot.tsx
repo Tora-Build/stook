@@ -1,4 +1,6 @@
 // The Cone's pot on the Earn page: one card per Cone series paid in this coin.
+// It sits beside the Floors house card with the same layout; its deposit box
+// opens inside the card.
 // A pot is a multi house: each 15-minute round takes 1% of it, several rounds
 // run at once, and once a day (00:00 UTC) every round ends and the pot drains.
 // While any round holds its money, deposits and withdrawals wait for that drain.
@@ -12,7 +14,7 @@ import { fmtCompact, parseAmount } from "../../lib/format";
 import { ataOf, ensureAta } from "../../lib/chain";
 import { isDevnet } from "../../lib/coins";
 import { coneSeries } from "../../lib/coneSeries";
-import { conePath, tableOfSeries } from "../../lib/rush";
+import { coneHoursText, coneOpen, conePath, tableOfSeries } from "../../lib/rush";
 import { useBalance, useMint, useSend, useSeries } from "../../hooks/useChain";
 import { useHouseRead } from "../../hooks/useHouse";
 import { useNow } from "../../hooks/useNow";
@@ -20,9 +22,12 @@ import { fmtUsd, toUsd, useUsdRates } from "../../lib/usd";
 
 interface Props { mint: PublicKey; symbol: string; anchor: string }
 
-/** Every Cone pot paid in this coin. Nothing when there is none. */
+/** Every Cone pot paid in this coin. Nothing when there is none. A series
+ *  that belongs to another coin's table is skipped before any read, so no
+ *  placeholder flashes up for it. */
 export function ConePots(p: Props) {
-  return <>{coneSeries().map((s) => <ConePot key={s.toBase58()} series={s} {...p} />)}</>;
+  const mine = coneSeries().filter((s) => { const t = tableOfSeries(s); return !t?.coin || t.coin.symbol === p.symbol; });
+  return <>{mine.map((s) => <ConePot key={s.toBase58()} series={s} {...p} />)}</>;
 }
 
 /** "5h 12m", "12m", "under a minute". */
@@ -46,6 +51,7 @@ function ConePot(p: Props & { series: PublicKey }) {
   const [tab, setTab] = useState<"in" | "out">("in");
   const [text, setText] = useState("");
   const [outPct, setOutPct] = useState<number>(100);
+  const [moneyOpen, setMoneyOpen] = useState(false);
   const deposit = useSend("Deposit");
   const withdraw = useSend("Withdrawal");
   const cancel = useSend("Deposit taken back");
@@ -53,7 +59,9 @@ function ConePot(p: Props & { series: PublicKey }) {
 
   const h = read.data?.h, s = read.data?.s ?? null;
   // Only a pot of this coin: its series is paid in this mint and runs 15-minute rounds.
-  if (!isDevnet || !sa || !sa.quoteMint.equals(p.mint) || !stook.isMultiSeries(sa) || !h || !info) return null;
+  if (!isDevnet) return null;
+  if (sa && (!sa.quoteMint.equals(p.mint) || !stook.isMultiSeries(sa))) return null;
+  if (!sa || !h || !info) return read.isError && !read.data ? null : <div className="card house-two house-two-wait" aria-busy="true"><div className="label">The Cone pot</div><p className="dimmer">Reading the pot</p></div>;
 
   const house = read.house!;
   const dec = info.decimals;
@@ -70,7 +78,12 @@ function ConePot(p: Props & { series: PublicKey }) {
   const down = h.peakPrice > 0n && price < h.peakPrice ? Number(((h.peakPrice - price) * 10_000n) / h.peakPrice) / 100 : 0;
   const paused = stook.drawnDown(price, h.peakPrice);
   const tooSmall = !busy && stook.multiCommit(h.assets, h.inRound) < one;
-  const status = paused ? { tag: "Paused", tone: "down", line: "New rounds stopped: the pot is down 20% from its peak." }
+  // A table that only runs in market hours (SI on NVDAx) is shut outside them.
+  const table = tableOfSeries(p.series);
+  const shut = table ? coneOpen(table, now) : { open: true as const };
+  const hours = table ? coneHoursText(table) : null;
+  const status = !shut.open && h.liveRounds === 0 ? { tag: "Market closed", tone: "taxi", line: `Market closed. Opens ${shut.label} New York.` }
+    : paused ? { tag: "Paused", tone: "down", line: "New rounds stopped: the pot is down 20% from its peak." }
     : !sa.active ? { tag: "Paused", tone: "down", line: "The series is paused." }
     : h.liveRounds > 0 ? { tag: "Live", tone: "up", line: `Backing ${h.liveRounds} round${h.liveRounds === 1 ? "" : "s"} now.` }
     : tooSmall ? { tag: "Waiting", tone: "taxi", line: `Too small for a round. A round needs 1 ${p.symbol}, 1% of the pot.` }
@@ -101,32 +114,30 @@ function ConePot(p: Props & { series: PublicKey }) {
   const canClaim = !!mine && (mine.claimable > 0n || (!!epoch && mine.queuedShares > 0n));
 
   return (
-    <section className="house-sec house-pot-sec" aria-label={`The Cone pot, ${p.symbol}`}>
-      <div className="house-sec-head">
-        <h2>The Cone pot</h2>
-        <span className="dimmer">15-minute rounds on {p.anchor}, paid in {p.symbol}.</span>
+    <section className="card house-two house-pot" aria-label={`The Cone pot, ${p.symbol}`}>
+      <div className="house-pot-top">
+        <span className="label">The Cone pot</span>
+        <span className={`house-pot-tag ${status.tone}`}>{status.tag}</span>
       </div>
-      <div className="card house-pot">
-        <div className="house-pot-main">
-          <div className="house-pot-top">
-            <span className="label">{p.symbol} on {p.anchor}</span>
-            <span className={`house-pot-tag ${status.tone}`}>{status.tag}</span>
-          </div>
-          <p className="house-pot-line">Back The Cone on {p.symbol}. The pot takes the other side of every line, a small part of it each round.</p>
+      <p className="house-pot-line">Takes the other side of every Cone line on {p.anchor}. A small part of it backs each 15-minute round.</p>
+      {hours && <p className="house-pot-hours"><i aria-hidden="true" />Open {hours}.</p>}
 
-          <div className="house-pot-stats">
-            <div><span className="label">Pot size</span><b className="num">{money(size)}</b><small className="dimmer">{rate !== null ? coin(size) : ""}</small></div>
-            <div><span className="label">In rounds now</span><b className="num">{money(h.inRound)}</b><small className="dimmer">{h.liveRounds} live round{h.liveRounds === 1 ? "" : "s"}</small></div>
-            <div><span className="label">From its peak</span><b className={`num ${down >= 5 ? "down" : ""}`}>{h.peakPrice === 0n ? "No peak yet" : down > 0 ? `${down.toFixed(1)}% down` : "At its peak"}</b><small className="dimmer">Pauses at 20% down</small></div>
-            <div><span className="label">Fees per round</span><b className={`num ${h.feeEma > 0n ? "up" : ""}`}>{h.feeEma > 0n ? `+${money(h.feeEma)}` : "None yet"}</b><small className="dimmer">Average, 90% of fees</small></div>
-          </div>
+      <div className="house-pot-stats">
+        <div><span className="label">Pot size</span><b className="num">{money(size)}</b><small className="dimmer">{rate !== null ? coin(size) : ""}</small></div>
+        <div><span className="label">In rounds now</span><b className="num">{money(h.inRound)}</b><small className="dimmer">{h.liveRounds} live round{h.liveRounds === 1 ? "" : "s"}</small></div>
+        <div><span className="label">Fees per round</span><b className={`num ${h.feeEma > 0n ? "up" : ""}`}>{h.feeEma > 0n ? `+${money(h.feeEma)}` : "None yet"}</b><small className="dimmer">Average, 90% of fees</small></div>
+        <div><span className="label">From its peak</span><b className={`num ${down >= 5 ? "down" : ""}`}>{h.peakPrice === 0n ? "No peak yet" : down > 0 ? `${down.toFixed(1)}% down` : "At its peak"}</b><small className="dimmer">Pauses at 20% down</small></div>
+      </div>
 
-          <p className={`house-note ${status.tone === "down" ? "down" : ""}`}>{status.line} {busy ? `Money in and out moves once a day, at ${resetLine}.` : "Deposits and withdrawals go through now."}</p>
-          <p className="house-pot-risk">The pot can lose. Each round puts in 1% of it, and at most 8 rounds run at once. New rounds stop if the pot falls 20% from its peak.</p>
-          <Link className="house-pot-play" to={(() => { const t = tableOfSeries(p.series); return t ? conePath(t) : "/cone"; })()}>Play The Cone</Link>
-        </div>
+      <p className={`house-note ${status.tone === "down" ? "down" : ""}`}>{status.line} {busy ? `Money in and out moves once a day, at ${resetLine}.` : "Deposits and withdrawals go through now."}</p>
+      <div className="house-two-acts">
+        <button className="btn btn-sm house-two-go" aria-expanded={moneyOpen} aria-controls={`pot-${p.series.toBase58()}`} onClick={() => setMoneyOpen((o) => !o)}>{moneyOpen ? "Hide deposit" : "Deposit or withdraw"}</button>
+        <Link className="house-pot-play" to={table ? conePath(table) : "/cone"}>Play The Cone ›</Link>
+      </div>
 
-        <div className="house-pot-side">
+      {moneyOpen && <>
+        <p className="house-pot-risk">The pot can lose. Each round puts in 1% of it, and at most 8 rounds run at once. New rounds stop if the pot falls 20% from its peak.</p>
+        <div className="house-pot-side" id={`pot-${p.series.toBase58()}`}>
           <div className="seg2 house-tabs" role="tablist" aria-label="Deposit or withdraw">
             <button role="tab" aria-selected={tab === "in"} className={tab === "in" ? "on" : ""} onClick={() => setTab("in")}>Deposit</button>
             <button role="tab" aria-selected={tab === "out"} className={tab === "out" ? "on" : ""} onClick={() => setTab("out")}>Withdraw</button>
@@ -188,7 +199,7 @@ function ConePot(p: Props & { series: PublicKey }) {
             </div>
           )}
         </div>
-      </div>
+      </>}
     </section>
   );
 }

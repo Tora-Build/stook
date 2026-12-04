@@ -430,3 +430,19 @@
   .cone-sweep.on { opacity: 0; }
   .cone-node.s-settling .cone-arc, .cone-node.s-late .cone-arc { animation: none; }
 }
+
+/* Closed, paused, learning or reset: the reason, the hours, and a way to an open table. */
+.cone-soon .cone-soon-h { color: var(--ink3); font-size: 12px; }
+.cone-soon-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
+.cone-soon-acts .btn { min-height: 36px; }
+.cone-tbl-s.s-closed, .cone-tbl-s.s-reset, .cone-tbl-s.s-learning { color: var(--ink2); }
+/* A cell a tap fills, and a point too small to place. */
+.cone-cell .add { color: var(--now); font-weight: 700; }
+.cone-cell.k-empty .cone-cell-b:not(:disabled) { cursor: pointer; }
+.cone-cell.k-empty .cone-cell-b:not(:disabled):hover { background: color-mix(in srgb, var(--now) 8%, transparent); }
+.cone-cell.k-small { background: var(--bg2); }
+.cone-cell.k-small .cone-cell-mid { color: var(--down); }
+.cone-legend .k-grey { background: var(--ink3); opacity: .6; }
+.cone-other-game { font-size: 13px; color: var(--ink2); }
+.cone-other-game a { color: var(--now); font-weight: 700; text-decoration: none; }
+.cone-other-game a:hover { text-decoration: underline; }

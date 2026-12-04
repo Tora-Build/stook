@@ -292,6 +292,13 @@
 .tm-act { display: flex; gap: 8px; flex: none; }
 .tm-act .btn.on { border-color: var(--taxi); color: var(--taxi); }
 
+/* The link to the same table on the Cone, under the round's facts. */
+.trade-other { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 48px; padding: 12px 20px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); color: var(--ink2); font-size: 15px; font-weight: 600; text-decoration: none; }
+.trade-other b { color: var(--taxi); font-weight: 800; }
+.trade-other:hover { border-color: var(--line2); }
+.trade-other:hover b { text-decoration: underline; }
+.trade-other:focus-visible { outline: 2px solid var(--taxi); outline-offset: 2px; }
+:root[data-theme="day"] .trade-other b { color: #8a6200; }
 .trade-void { display: flex; align-items: center; gap: 16px; margin: 0; padding: 0 8px; font-size: 13px; color: var(--ink3); }
 
 /* ── this round, in numbers ───────────────────────────────────────────── */

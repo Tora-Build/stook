@@ -10,7 +10,7 @@ import { RENT_SOL } from "./useListing";
 import { DailyArt, LotArt, TableArt, TalkArt, Tick, VaultArt } from "./Art";
 
 export function Gets({ sym }: { sym: string }) {
-  const coin = sym ? `$${sym}` : "your coin";
+  const coin = sym ? sym : "your coin";
   const items = [
     { art: <DailyArt size={150} />, tone: "now", k: "EVERY DAY", h: `A daily game in ${coin}`, p: `Holders call where a price closes at 4 PM New York. They play and win in ${coin}.` },
     { art: <VaultArt size={150} />, tone: "up", k: "THE HOUSE", h: "A house that earns", p: "Your seed is the house. It takes the other side of every call and keeps 90% of the fees." },
@@ -95,7 +95,7 @@ export function Recent({ coins, ready }: { coins: ListedCoin[]; ready: boolean }
           {coins.map((c) => (
             <Link key={c.mint} to={coinPath(c)} className={`card list-chip list-chip-${c.listing.state}`} title={c.mint}>
               <img src={c.logo} alt="" />
-              <span className="list-chip-id"><b>${c.symbol}</b><span className="label">on {c.anchor.name}</span></span>
+              <span className="list-chip-id"><b>{c.symbol}</b><span className="label">on {c.anchor.name}</span></span>
               <span className={`tag2 ${c.listing.state === "live" ? "live" : ""}`}>
                 {STATE[c.listing.state]}{c.listing.state === "pending" ? ` ${nyWhen(Number(c.listing.opensAfter), { weekday: "short", hour: "numeric" })}` : ""}
               </span>

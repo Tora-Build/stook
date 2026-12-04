@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
 import { coinPath, COINS } from "../lib/coins";
-import { CONE_TABLES } from "../lib/rush";
+import { CONE_TABLES, coneHoursText } from "../lib/rush";
 import { Slider } from "../components/Slider";
 import { Tower, type HeldMark, type Phase, type RoofSign, type TickerItem } from "../components/Tower";
 import { CallKind } from "../components/TowerDesk";
@@ -141,10 +141,22 @@ export function How() {
           </ol>
         </section>
 
+        <section className="how-sec" id="cone" aria-labelledby="how-cone-h">
+          <div className="how-sec-head"><span className="kicker taxi">THE FAST GAME</span><h2 id="how-cone-h">The Cone in 3 steps</h2><p>Same tables, a new round every 15 minutes.</p></div>
+          <ol className="how-day how-cone">
+            <li><span className="kicker">01 · DRAW</span><span className="how-day-t">ONE SWIPE</span><b>Draw the next hour</b><p>Swipe where you think the price goes. Your line sets 4 points, one for each 15 minutes.</p></li>
+            <li className="now"><span className="kicker">02 · WATCH</span><span className="how-day-t">EVERY 15 MIN</span><b>The price reaches a point</b><p>Each time a point comes due, you see where the price really is. Near your point or far.</p></li>
+            <li className="up"><span className="kicker">03 · SCORE</span><span className="how-day-t">OUT OF 4</span><b>Points that land pay</b><p>Each point the price lands on pays, in the coin. Collect it from Yours or the Cone page.</p></li>
+          </ol>
+          <ul className="how-cone-tables">
+            {CONE_TABLES.map((t) => <li key={t.sym}><b>{t.sym}</b> follows {t.anchor}{coneHoursText(t) ? `, ${coneHoursText(t)}` : ""}.</li>)}
+          </ul>
+        </section>
+
         <section className="how-sec" aria-label="Where to go next">
           <div className="how-door">
-            <div><span className="kicker taxi">READY</span><h2>Make your call</h2><p>Today's rounds are on the floor. Or back a house and earn its fees.</p></div>
-            <div className="how-door-ctas"><Link className="btn" to="/#floor">To the floor <span aria-hidden="true">→</span></Link><Link className="btn btn-ghost" to={`${coinPath(COINS[0])}#house`}>Be the house</Link></div>
+            <div><span className="kicker taxi">READY</span><h2>Make your call</h2><p>Pick a floor for today's close, or draw the next hour. Or back a house and earn its fees.</p></div>
+            <div className="how-door-ctas"><Link className="btn" to="/#floor">Pick a floor <span aria-hidden="true">→</span></Link><Link className="btn" to="/cone">Draw a line <span aria-hidden="true">→</span></Link><Link className="btn btn-ghost" to={`${coinPath(COINS[0])}#house`}>Be the house</Link></div>
           </div>
         </section>
       </div>
@@ -191,8 +203,8 @@ function Tables() {
   const c = COINS[k]!;
   return (
     <div className="scene">
-      <div className="scene-tables">{COINS.map((x, n) => <button key={x.symbol} className={`scene-table ${n === k ? "on" : ""}`} onClick={() => setK(n)}><img src={x.logo} alt="" /><span>${x.symbol}</span></button>)}</div>
-      <div className="scene-caption"><img src={c.anchor.logo} alt="" className="scene-anchor" /> <b>${c.symbol}</b> → <b>{c.anchor.name}{c.anchor.name !== c.anchor.symbol ? ` (${c.anchor.symbol})` : ""}</b></div>
+      <div className="scene-tables">{COINS.map((x, n) => <button key={x.symbol} className={`scene-table ${n === k ? "on" : ""}`} onClick={() => setK(n)}><img src={x.logo} alt="" /><span>{x.symbol}</span></button>)}</div>
+      <div className="scene-caption"><img src={c.anchor.logo} alt="" className="scene-anchor" /> <b>{c.symbol}</b> → <b>{c.anchor.name}{c.anchor.name !== c.anchor.symbol ? ` (${c.anchor.symbol})` : ""}</b></div>
     </div>
   );
 }
@@ -259,8 +271,8 @@ function House() {
 function Statement() {
   const [open, setOpen] = useState<number | null>(0);
   const days = [
-    { name: "Zcash in $ZCAT · Thu", total: 42.1, lines: [["call: Near 140.25, ±3 floors · paid $10", 31.6], ["house deposit · put in $20", 10.5]] as [string, number][] },
-    { name: "Zcash in $ZCAT · Thu", total: 0, lines: [["call: Between 845.00 and 890.00 · paid $5", 0]] as [string, number][] },
+    { name: "Zcash in ZCAT · Thu", total: 42.1, lines: [["call: Near 140.25, ±3 floors · paid $10", 31.6], ["house deposit · put in $20", 10.5]] as [string, number][] },
+    { name: "Zcash in ZCAT · Thu", total: 0, lines: [["call: Between 845.00 and 890.00 · paid $5", 0]] as [string, number][] },
   ];
   return (
     <div className="scene">

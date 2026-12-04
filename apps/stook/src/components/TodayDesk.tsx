@@ -10,6 +10,7 @@ import { useSeriesRounds } from "../hooks/useChain";
 import { fmtPrice } from "../lib/format";
 import { nyDate, nyWhen } from "../lib/time";
 import { approxUsd, coinText, useUsdRates } from "../lib/usd";
+import { closeDay } from "./home/closeDay";
 
 interface Props {
   seriesKey: PublicKey;
@@ -73,7 +74,7 @@ export function TodayDesk(p: Props) {
     cta = { label: "See the round", to: go };
   } else if (l && l.status === "open" && p.now < Number(l.locksAt)) {
     tag = "Live"; tone = "live"; title = "Trading now";
-    cta = { label: "Call today's close", to: go };
+    cta = { label: `Call ${closeDay(closes, p.now)} close`, to: go };
   } else if (l && l.status === "open") {
     tag = "Trading closed"; title = "Waiting for the bell";
     cta = { label: "Watch the bell", to: go };
@@ -113,7 +114,7 @@ export function TodayDesk(p: Props) {
       <div className="house-today-main">
         <div className="house-today-top">
           {tag !== "Today" && <span className={`tag2 ${tone === "live" ? "live" : ""} ${tone === "down" ? "house-tag-down" : ""}`}>{tag}</span>}
-          <span className="label">{nyDate(closes) === nyDate(p.now) ? "Today · " : ""}{nyWhen(closes, { weekday: "short", month: "short", day: "numeric" })}</span>
+          <span className="label">{nyDate(closes) === nyDate(p.now) ? "Today · " : nyDate(closes) === nyDate(p.now + 86_400) ? "Tomorrow · " : ""}{nyWhen(closes, { weekday: "short", month: "short", day: "numeric" })}</span>
         </div>
         <h2 className="house-today-title">{title}</h2>
         {counting && <div className="house-today-count">

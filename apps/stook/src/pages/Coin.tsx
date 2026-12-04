@@ -1,5 +1,6 @@
 // A coin's page is its house: the pixel city with the house's tower lit, the
-// house's numbers, today's round and the anchor's last day, the calendar of
+// table's tab row (Floors | The Cone | Earn), the Floors house and the Cone
+// pot side by side, today's round and the anchor's last day, the calendar of
 // rounds, and on the right the deposit box, your share and the coin's facts.
 // A coin with a house gets one round a day from it. Without one, anyone can
 // fund a day by hand and be that round's house.
@@ -18,6 +19,8 @@ import { HouseBox, HouseStats } from "../components/house/HouseDesk";
 import { CoinFacts } from "../components/house/CoinFacts";
 import { Chart24 } from "../components/house/Chart24";
 import { ConePots } from "../components/house/ConePot";
+import { coneEntry, floorsEntry, TableCard } from "../components/home/TableCard";
+import { useStreetRounds } from "../components/home/useStreet";
 import { anchorOf, coinBySymbol, keyOf, mintOf, seriesOf } from "../lib/coins";
 import { quoteKeyOf, useListed, type ListedCoin } from "../lib/listed";
 import { useSeries } from "../hooks/useChain";
@@ -55,6 +58,7 @@ export function Coin() {
   const chart = useQuery({ queryKey: ["chart", qk], queryFn: async () => (await fetch(`${DATA}/chart?coin=${qk}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>, enabled: chartOn, refetchInterval: 300_000 });
   const quote = useQuery({ queryKey: ["quote", coin?.symbol], queryFn: async () => (await fetch(`${DATA}/prices`, { cache: "no-store" })).json() as Promise<Record<string, unknown>>, enabled: !!coin, refetchInterval: 60_000 });
   const cq = useCoinQuotes().data?.[coin?.symbol ?? ""];
+  const street = useStreetRounds(now).data?.find((r) => r.coin.symbol === coin?.symbol);
 
   const anchor = coin ? anchorOf(coin) : null;
   if (!coin || !anchor) return <div className="wrap house-missing"><p className="dimmer">{listedReady ? "No such coin on the street." : "Opening…"}</p></div>;
@@ -66,7 +70,7 @@ export function Coin() {
 
   return (
     <div className="house">
-      <Title text={`$${coin.symbol} · ${coin.anchor.name}`} />
+      <Title text={`${coin.symbol} · ${coin.anchor.name}`} />
       <HouseHero coin={coin} house={hasHouse} />
 
       <div className="wrap house-body">
@@ -76,16 +80,31 @@ export function Coin() {
             : <>Not by the street. Anyone can list any coin: check the mint before you trade.</>}
         </Notice>}
 
+        <TableCard coin={coin} anchorName={anchor.name} floors={floorsEntry(coin, street, now)} cone={coneEntry(coin.symbol, now)} />
+
         <div className="house-grid">
           <div className="house-main">
-            {house && seriesKey && mint && <HouseStats series={seriesKey} mint={mint} symbol={coin.symbol} />}
+            <section className="house-sec house-pair-sec" aria-labelledby="house-pair-h">
+              <div className="house-sec-head">
+                <h2 id="house-pair-h">Back a game</h2>
+                <span className="dimmer">Each game has its own house. Back either one, keep 90% of its fees.</span>
+              </div>
+              <div className="house-pair">
+                {house && seriesKey && mint ? <HouseStats series={seriesKey} mint={mint} symbol={coin.symbol} />
+                  : byHand ? <section className="card house-two">
+                      <div className="house-pot-top"><span className="label">Floors house</span><span className="house-pot-tag taxi">No house yet</span></div>
+                      <p className="house-pot-line">Nobody backs every day yet. Fund one day and you are the house for that day.</p>
+                      <a className="btn btn-sm house-two-go" href="#calendar">Pick a day</a>
+                    </section>
+                  : <div className="card house-two house-two-wait" aria-busy={!houseErr}><div className="label">Floors house</div><p className="dimmer">{!seriesKey ? "No rounds on this network yet" : houseErr ? "Can't read the house. Trying again." : "Reading the house"}</p></div>}
+                {mint && <ConePots mint={mint} symbol={coin.symbol} anchor={coin.anchor.symbol} />}
+              </div>
+            </section>
 
             {series.data && seriesKey
               ? <TodayDesk seriesKey={seriesKey} series={series.data} now={now} minLeadSecs={MIN_LEAD_SECS} dp={anchor.dp} coinSymbol={coin.symbol} anchorName={coin.anchor.name} canStart={canStart} onStart={setStarting} house={hasHouse} houseError={houseErr}
                   side={<Chart24 title={`${coin.anchor.symbol} · last 24 hours, NY`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} />} />
               : <section className="card house-today house-today-solo"><Chart24 title={`${coin.anchor.symbol} · last 24 hours, NY`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} /></section>}
-
-            {mint && <ConePots mint={mint} symbol={coin.symbol} anchor={coin.anchor.symbol} />}
 
             <section className="house-sec" id="calendar">
               <div className="house-sec-head">
@@ -93,7 +112,7 @@ export function Coin() {
                 <span className="dimmer">{byHand ? "Fund any day up to 31 days out." : "One round a day, closing 4 PM NY."}</span>
               </div>
               {learning && <Notice className="house-notice" tone="info" title="New on the street">Rounds start {nyWhen(stook.closeOf(series.data!, firstOpen!), { weekday: "short", month: "short", day: "numeric" })}, after 20 daily closes ({series.data!.observations} so far).</Notice>}
-              <div className="card house-cal-card">
+              <div className={`card house-cal-card ${series.data ? "" : "house-cal-wait"}`}>
                 {series.data && seriesKey ? <WallCalendar seriesKey={seriesKey} series={series.data} now={now} minLeadSecs={MIN_LEAD_SECS} dp={anchor.dp} coinSymbol={coin.symbol} canStart={canStart} onStart={setStarting} house={hasHouse} />
                   : <p className="house-empty dimmer">{series.isLoading ? "Reading the calendar" : "This coin has no rounds on this network yet."}</p>}
               </div>

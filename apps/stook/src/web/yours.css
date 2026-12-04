@@ -197,8 +197,12 @@
 
 /* ── empty, invite, first steps, loading ──────────────────────────────── */
 .yours-empty { display: flex; align-items: center; gap: 40px; padding: 40px; border: 1px dashed var(--line2); background: linear-gradient(90deg, var(--taxi-soft), transparent 55%), var(--card); }
-.yours-empty h3 { margin: 0 0 8px; font: 800 24px/1.2 var(--sans); letter-spacing: -.4px; color: var(--text); }
+.yours-empty h1, .yours-empty h3 { margin: 0 0 8px; font: 800 24px/1.2 var(--sans); letter-spacing: -.4px; color: var(--text); }
+.yours-empty h1 { font-size: 32px; letter-spacing: -.6px; }
 .yours-empty p { margin: 0 0 24px; max-width: 56ch; }
+.yours-empty-kick { display: inline-block; margin-bottom: 8px; }
+.yours-empty-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.yours-empty-page { max-width: 880px; margin: 0 auto; }
 .yours-empty b.taxi { font-weight: 800; }
 .yours-empty-art { flex: none; width: 200px; image-rendering: pixelated; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .35)); }
 .yours-empty-ico { flex: none; width: 120px; height: 120px; border-radius: 50%; display: grid; place-items: center; border: 2px dashed rgba(255, 198, 41, .5); background: radial-gradient(circle at 35% 28%, #1d2742, #0a1020 72%); box-shadow: 0 0 0 8px rgba(255, 198, 41, .06); }
@@ -405,3 +409,7 @@
 .yours-line-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
 .yours-line-acts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 @media (min-width: 1024px) { .yours-lines-list, .yours-lines-list .fold-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } .yours-lines-list .fold { grid-column: 1 / -1; } }
+
+/* The page that does not exist, and the closed list page: one empty card, centred. */
+.notfound { padding-block: 48px 72px; }
+@media (max-width: 640px) { .notfound { padding-block: 56px 48px; } .yours-empty h1 { font-size: 26px; } .yours-empty-acts { width: 100%; } .yours-empty-acts .btn { flex: 1 1 100%; justify-content: center; } }

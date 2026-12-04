@@ -45,7 +45,7 @@ export function Houses({ rates }: { rates: Record<string, number> }) {
             const rate = rates[c.symbol];
             if (!h) return (
               <Link key={c.symbol} to={`${coinPath(c)}#house`} className="board-house board-house-none">
-                <span className="board-house-coin"><img src={c.logo} alt="" /><b>${c.symbol}</b></span>
+                <span className="board-house-coin"><img src={c.logo} alt="" /><b>{c.symbol}</b></span>
                 <span className="board-house-big dimmer">No house yet</span>
                 <span className="dim">The first deposit opens it.</span>
                 <span className="board-house-go">Open the house <span aria-hidden="true">→</span></span>
@@ -57,9 +57,9 @@ export function Houses({ rates }: { rates: Record<string, number> }) {
             const cls = change > 0.0005 ? "up" : change < -0.0005 ? "down" : "";
             return (
               <Link key={c.symbol} to={`${coinPath(c)}#house`} className="board-house">
-                <span className="board-house-coin"><img src={c.logo} alt="" /><b>${c.symbol}</b><span className="dimmer">plays {anchorOf(c).symbol}</span></span>
+                <span className="board-house-coin"><img src={c.logo} alt="" /><b>{c.symbol}</b><span className="dimmer">plays {anchorOf(c).symbol}</span></span>
                 <span className="label">Holds</span>
-                <span className="board-house-big num">{fmtCompact(capital, decimals)}<small> ${c.symbol}</small></span>
+                <span className="board-house-big num">{fmtCompact(capital, decimals)}<small> {c.symbol}</small></span>
                 <span className="board-house-usd dim">{rate !== undefined ? `≈ ${fmtUsd(toUsd(capital, decimals, rate))}` : " "}</span>
                 <span className="board-house-facts">
                   <span><span className="label">Rounds rolled</span><b className="num">{h.epoch}</b></span>

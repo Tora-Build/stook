@@ -1,95 +1,12 @@
-// The home page below the hero: how a round works in three steps, one card
-// per street coin, the coins communities listed, the last bells, and the
-// street's own coin beside the house.
+// The home page below the tables: the coins communities listed, the last
+// bells, and the house beside them.
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { stook } from "@sooth/sdk-solana";
 import { coinPath, COINS, keyOf } from "../../lib/coins";
-import { fmtUsd, useCoinQuotes } from "../../lib/usd";
 import { nyWhen } from "../../lib/time";
 import type { ListedCoin } from "../../lib/listed";
-import { clock } from "./Hero";
-import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type Bell, type Phase, type StreetRound } from "./useStreet";
-
-const hm = (t: number | bigint) => nyWhen(t, { hour: "numeric", minute: "2-digit" });
-
-export function Steps({ coin, bell }: { coin: string; bell: string }) {
-  return (
-    <ol className="home-steps">
-      <li className="card home-step">
-        <span className="home-ico home-ico-now" aria-hidden="true">
-          <svg width="36" height="36" viewBox="0 0 16 16" shapeRendering="crispEdges"><rect x="2" y="2" width="12" height="2" fill="#62d0ff" /><rect x="2" y="7" width="12" height="2" fill="#ffc629" /><rect x="2" y="12" width="12" height="2" fill="#62d0ff" /><rect x="0" y="6" width="2" height="4" fill="#ffc629" /></svg>
-        </span>
-        <div><span className="kicker">01</span><h3>Pick a price</h3></div>
-      </li>
-      <li className="card home-step">
-        <span className="home-ico home-ico-taxi" aria-hidden="true"><img src="/stook-coin.svg" alt="" width="40" height="40" /></span>
-        <div><span className="kicker">02</span><h3>Put in ${coin}</h3></div>
-      </li>
-      <li className="card home-step">
-        <span className="home-ico home-ico-up" aria-hidden="true">
-          <svg width="36" height="36" viewBox="0 0 16 16" shapeRendering="crispEdges" fill="#3ddc84"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /><rect x="7" y="13" width="2" height="2" /></svg>
-        </span>
-        <div><span className="kicker">03</span><h3>Win at the {bell} bell</h3></div>
-      </li>
-    </ol>
-  );
-}
-
-export function StateTag({ r, phase, now }: { r: StreetRound; phase: Phase; now: number }) {
-  const l = r.round?.ladder;
-  switch (phase) {
-    case "live": return <span className="tag2 live home-tag-time">Live <b className="num">{clock(Number(l!.locksAt) - now)}</b></span>;
-    case "locked": return <span className="tag2 home-tag-time">Bell <b className="num">{hm(l!.settlesAt)}</b></span>;
-    case "opening": return <span className="tag2 home-tag-time">Opens <b className="num">{hm(l!.opensAt)}</b></span>;
-    case "settled": return <span className="tag2">Settled</span>;
-    case "void": return <span className="tag2">Void</span>;
-    case "none": return <span className="tag2">No round yet</span>;
-    default: return <span className="tag2">Not here yet</span>;
-  }
-}
-
-export function Tables({ rounds, now }: { rounds: StreetRound[]; now: number }) {
-  return <div className="home-tables">{rounds.map((r) => <Table key={r.coin.symbol} r={r} now={now} />)}</div>;
-}
-
-/** One street coin. The big number is the price the round settles on, the
- *  same one the hero shows. */
-function Table({ r, now }: { r: StreetRound; now: number }) {
-  const q = useFeedQuote(r);
-  const cq = useCoinQuotes().data?.[r.coin.symbol];
-  const c = r.coin, a = c.anchor, phase = phaseOf(r, now);
-  const roundTo = r.round ? `/m/${r.round.pubkey.toBase58()}` : null;
-  return (
-    <article className="card home-table">
-      <header className="home-table-head">
-        <Link to={coinPath(c)} className="home-logos" title={`${c.name} · rounds on ${a.name}`}>
-          <img src={a.logo} alt="" className="home-logo-a" /><img src={c.logo} alt="" className="home-logo-c" />
-        </Link>
-        <div className="home-table-id">
-          <Link to={coinPath(c)} className="home-table-name">${c.symbol}</Link>
-          <span className="label">plays {a.name}</span>
-        </div>
-      </header>
-      <div className="home-table-px">
-        <div className="home-table-k"><span className="label">{r.anchor.symbol}</span><StateTag r={r} phase={phase} now={now} /></div>
-        <b className="num-l">{q ? fmtAnchor(q.price, r.anchor.dp) : "…"}</b>
-        {typeof q?.change24h === "number" && <span className={`home-chg ${q.change24h >= 0 ? "up" : "down"}`}>{fmtChange(q.change24h)}</span>}
-      </div>
-      <div className="home-table-coin">
-        <span className="label">${c.symbol}</span>
-        <span className="num">{cq?.usd ? fmtUsd(cq.usd) : "…"}</span>
-        {typeof cq?.change24h === "number" && <span className={`home-chg ${cq.change24h >= 0 ? "up" : "down"}`}>{fmtChange(cq.change24h, 1)}</span>}
-      </div>
-      <footer className="home-table-foot">
-        {roundTo && (phase === "live"
-          ? <Link className="btn btn-sm" to={roundTo}>Make a call</Link>
-          : <Link className="btn btn-sm btn-ghost" to={roundTo}>{phase === "locked" ? "Watch the bell" : phase === "opening" ? "See the round" : "See where it landed"}</Link>)}
-        <Link className="home-more" to={coinPath(c)}>Coin page <span aria-hidden="true">→</span></Link>
-      </footer>
-    </article>
-  );
-}
+import { fmtAnchor, type Bell, type StreetRound } from "./useStreet";
 
 export function Listed({ coins, ready }: { coins: ListedCoin[]; ready: boolean }) {
   if (!coins.length) return (
@@ -108,7 +25,7 @@ export function Listed({ coins, ready }: { coins: ListedCoin[]; ready: boolean }
       {coins.map((c) => (
         <Link key={c.mint} to={`/c/${c.symbol}`} className="card home-chip" title={c.mint}>
           <img src={c.logo} alt="" />
-          <span className="home-chip-id"><b>${c.symbol}</b><span className="label">on {c.anchor.symbol}</span></span>
+          <span className="home-chip-id"><b>{c.symbol}</b><span className="label">on {c.anchor.symbol}</span></span>
           {c.listing.state === "pending" && <span className="tag2">Live {nyWhen(Number(c.listing.opensAfter), { weekday: "short", hour: "numeric" })}</span>}
         </Link>
       ))}
@@ -145,8 +62,8 @@ export function LastBells({ r }: { r: StreetRound }) {
   if (!bells.length) return null;
   const dp = r.anchor.dp;
   return (
-    <section>
-      <div className="sec"><h2>Last bells <span className="home-sec-sub">${r.coin.symbol} on {r.anchor.symbol}</span></h2><Link to={coinPath(r.coin)}>All rounds <span aria-hidden="true">→</span></Link></div>
+    <section className="home-bells-sec">
+      <div className="sec"><h2>Last bells <span className="home-sec-sub">{r.anchor.symbol} at 4 PM</span></h2><Link to={`${coinPath(r.coin)}#calendar`}>All days <span aria-hidden="true">→</span></Link></div>
       <div className="home-stubs">
         {bells.map((b, i) => (
           <div key={b.index} className={`home-stub ${i === 0 ? "home-stub-last" : ""}`}>
@@ -163,23 +80,31 @@ export function LastBells({ r }: { r: StreetRound }) {
 }
 
 
+/** The house, beside the last bells: back a table and keep 90% of its
+ *  fees. On a phone it is a slim strip. Home's "Earn" link lands here. */
 export function HouseCard() {
   return (
-    <div className="card home-house">
+    <section className="card home-house" id="house" aria-labelledby="home-house-h">
       <svg className="home-vault" viewBox="0 0 64 44" shapeRendering="crispEdges" aria-hidden="true">
         <rect x="4" y="40" width="56" height="4" fill="#0a1020" />
         <rect x="8" y="14" width="48" height="26" fill="#127a4a" /><rect x="8" y="14" width="48" height="2" fill="#3ddc84" />
         <rect x="6" y="10" width="52" height="4" fill="#f5eedb" /><rect x="24" y="2" width="16" height="8" fill="#f5eedb" /><rect x="26" y="4" width="12" height="4" fill="#127a4a" />
         <g fill="#0d5c38">{[12, 20, 40, 48].map((x) => <rect key={x} x={x} y="18" width="4" height="20" />)}</g>
         <rect x="27" y="22" width="10" height="18" fill="#0a1020" /><rect x="29" y="24" width="6" height="16" fill="#1d2d50" /><rect x="33" y="31" width="1" height="2" fill="#ffc629" />
-        <g className="home-vault-coins">{[[4, 34], [10, 36], [52, 34], [58, 36]].map(([x, y]) => <g key={x}><rect x={x - 3} y={y} width="6" height="2" fill="#ffc629" /><rect x={x - 3} y={y - 2} width="6" height="2" fill="#c88a14" /><rect x={x - 3} y={y - 4} width="6" height="2" fill="#ffc629" /></g>)}</g>
+        <g className="home-vault-coins">{[[4, 34], [10, 36], [52, 34], [58, 36]].map(([x, y]) => <g key={x}><rect x={x! - 3} y={y} width="6" height="2" fill="#ffc629" /><rect x={x! - 3} y={y! - 2} width="6" height="2" fill="#c88a14" /><rect x={x! - 3} y={y! - 4} width="6" height="2" fill="#ffc629" /></g>)}</g>
       </svg>
       <div className="home-house-copy">
-        <span className="kicker taxi">THE HOUSE</span>
-        <h3>Be the house</h3>
-        <p className="dim">It takes the other side of every call and keeps <b>90% of the fees</b>.</p>
-        <Link className="btn btn-sm" to={`${coinPath(COINS[0])}#house`}>Back the house <span aria-hidden="true">→</span></Link>
+        <span className="kicker taxi">EARN</span>
+        <h3 id="home-house-h">Be the house</h3>
+        <p className="dim">Take the other side of every call. Keep <b>90% of the fees</b>.</p>
       </div>
-    </div>
+      <div className="home-house-chips">
+        {COINS.map((c) => (
+          <Link key={c.symbol} className="home-house-chip" to={`${coinPath(c)}#house`}>
+            <img src={c.logo} alt="" />Back {c.symbol} <span aria-hidden="true">›</span>
+          </Link>
+        ))}
+      </div>
+    </section>
   );
 }

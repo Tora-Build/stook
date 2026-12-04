@@ -15,11 +15,21 @@ export const SELL_MARGIN_SECS = 5;
 /** One round the wallet holds calls in, with what is needed to value them. */
 export interface RoundHold { round: RushRound; terms: Terms | null; held: HeldCall[] }
 
-/** A line as saved in localStorage at place time. */
+/** One leg of a saved line. `shares` (a bigint as text) is what this line bought there; older saves have none. */
+export interface SavedLeg { key: string; roundIndex: number; bins: [number, number]; price: number; settlesAt: number; shares?: string }
+
+/**
+ * A line as saved in localStorage at place time. `pending` is written before
+ * the send: it becomes a plain line once its calls are held, and goes (its
+ * draft back on screen) if they are not after a couple of minutes.
+ */
 export interface SavedLine {
   id: string; wallet: string; placedAt: number; start: Pt; sure: number; sigs: string[];
-  legs: { key: string; roundIndex: number; bins: [number, number]; price: number; settlesAt: number }[];
+  legs: SavedLeg[];
+  pending?: boolean;
 }
+
+const sharesOf = (g: SavedLeg): bigint | null => { try { return g.shares ? BigInt(g.shares) : null; } catch { return null; } };
 
 export type PointState = "open" | "locked" | "waiting" | "hit" | "miss" | "void";
 
@@ -90,28 +100,39 @@ const sumLine = (id: string, single: boolean, points: YourPoint[], s: Pick<YourL
 
 /**
  * Saved lines first, each leg matched to a held call in its round by its
- * bins (a call can only be claimed once). Legs with no call left (sold or
- * collected) drop out, and a line with none left is gone. Every other held
- * call (h = 1 or more) shows as a single point. Newest first.
+ * bins. Two lines with the same band in the same round share one held call
+ * on chain: each leg takes the shares it bought (or what is left of them),
+ * lines with shares first, then oldest first, and is valued and sold by those shares alone. A leg
+ * saved without shares takes all that is left. Legs with nothing left (sold
+ * or collected) drop out, and a line with none left is gone. Whatever is
+ * left of a call after the lines (h = 1 or more) shows as a single point.
+ * Newest first.
  */
 export function yourLines(saved: SavedLine[], rounds: RoundHold[], now: number, fee?: stook.TransferFee): YourLine[] {
   const byKey = new Map(rounds.map((r) => [r.round.key, r]));
-  const used = new Set<string>();
+  const left = new Map<string, bigint>();
+  for (const h of rounds) for (const c of h.held) left.set(c.key, c.shares);
+  const part = (c: HeldCall, n: bigint): HeldCall => (n === c.shares ? c : { ...c, shares: n, paid: c.shares > 0n ? (c.paid * n) / c.shares : 0n });
   const out: YourLine[] = [];
-  for (const s of saved) {
+  // Lines that know their shares go first, so an old line saved without
+  // shares cannot take a newer line's part of a shared call.
+  const unsized = (s: SavedLine) => (s.legs.some((g) => sharesOf(g) === null) ? 1 : 0);
+  for (const s of [...saved].sort((a, b) => unsized(a) - unsized(b) || a.placedAt - b.placedAt)) {
     const pts = s.legs.flatMap((g) => {
       const h = byKey.get(g.key);
-      const c = h?.held.find((x) => !used.has(x.key) && x.shape.h === 1 && x.shape.lo === g.bins[0] && x.shape.hi === g.bins[1] && x.shares > 0n);
+      const c = h?.held.find((x) => x.shape.h === 1 && x.shape.lo === g.bins[0] && x.shape.hi === g.bins[1] && (left.get(x.key) ?? 0n) > 0n);
       if (!h || !c) return [];
-      used.add(c.key);
-      return [point(h, c, g.price, now, fee)];
+      const have = left.get(c.key)!, want = sharesOf(g), take = want !== null && want < have ? want : have;
+      left.set(c.key, have - take);
+      return [{ ...point(h, part(c, take), g.price, now, fee), pos: `${c.key}:${s.id}` }];
     });
     if (pts.length) out.push(sumLine(s.id, false, pts, { placedAt: s.placedAt, start: s.start, sure: s.sure, sigs: s.sigs }));
   }
   for (const h of rounds) for (const c of h.held) {
-    if (used.has(c.key) || c.shares <= 0n) continue;
-    used.add(c.key);
-    out.push(sumLine(`call-${c.key}`, true, [point(h, c, null, now, fee)], { placedAt: null, start: null, sure: null, sigs: [] }));
+    const rest = left.get(c.key) ?? 0n;
+    if (rest <= 0n) continue;
+    left.set(c.key, 0n);
+    out.push(sumLine(`call-${c.key}`, true, [point(h, part(c, rest), null, now, fee)], { placedAt: null, start: null, sure: null, sigs: [] }));
   }
   return out.sort((a, b) => (b.placedAt ?? b.first - 3600) - (a.placedAt ?? a.first - 3600) || a.first - b.first);
 }

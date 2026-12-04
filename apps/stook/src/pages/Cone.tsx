@@ -10,9 +10,9 @@ import "../web/cone.css";
 import { useRush, type HeldCall, type RushData } from "../hooks/useRush";
 import { useHoldings, useSeries } from "../hooks/useChain";
 import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
-import { CONE_TABLES, coneTable, type ConeTable } from "../lib/rush";
-import { coinBySymbol, mintOf as mintOfCoin } from "../lib/coins";
-import { binMid, mockPrice, mockRound, type RushRound } from "../lib/rushGrid";
+import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, type ConeTable } from "../lib/rush";
+import { coinBySymbol, keyOf, mintOf as mintOfCoin } from "../lib/coins";
+import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, type RushRound } from "../lib/rushGrid";
 import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
@@ -24,7 +24,7 @@ import { Bot, Dock, GhostRace, HowCone, Readout, ResultCard, type CellView, type
 import { CollectButton } from "../components/cone/Collect";
 import { useGhosts } from "../components/cone/useGhosts";
 import { YourLines } from "../components/cone/Lines";
-import { ConeTables, type TableStatus } from "../components/cone/Tables";
+import { ConeTables, LEARN_CLOSES, useTableStatus, type TableStatus } from "../components/cone/Tables";
 import { placedOf, roundFromLadder, yourLines, type RoundHold, type SavedLine, type YourLine, type YourPoint } from "../components/cone/yours";
 import { stook } from "@sooth/sdk-solana";
 
@@ -35,11 +35,16 @@ const draftKey = (sym: string) => `cone-draft-${sym}`;
 /** Lines placed from this page, kept so a return visit rebuilds only those (not calls placed elsewhere). */
 const LINES_KEY = "cone-lines";
 const savedLines = (): SavedLine[] => { try { const v = JSON.parse(localStorage.getItem(LINES_KEY) ?? "[]") as SavedLine[]; return Array.isArray(v) ? v : []; } catch { return []; } };
-function saveLine(l: SavedLine, now: number) {
+function saveLine(l: SavedLine, now: number, drop?: string) {
   // Keep two hours: a line lasts one.
-  const keep = savedLines().filter((x) => x.id !== l.id && Math.max(...x.legs.map((g) => g.settlesAt)) > now - 7200);
+  const keep = savedLines().filter((x) => x.id !== l.id && x.id !== drop && Math.max(...x.legs.map((g) => g.settlesAt)) > now - 7200);
   try { localStorage.setItem(LINES_KEY, JSON.stringify([...keep, l].slice(-20))); } catch { /* private mode */ }
 }
+function dropLine(id: string) {
+  try { localStorage.setItem(LINES_KEY, JSON.stringify(savedLines().filter((x) => x.id !== id))); } catch { /* private mode */ }
+}
+/** A pending line whose calls are not held after this long did not land: its draft comes back. */
+const PENDING_SECS = 120;
 const store = {
   get(k: string): string | null { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string | null, local = false) { try { const s = local ? localStorage : sessionStorage; if (v === null) s.removeItem(k); else s.setItem(k, v); } catch { /* private mode */ } },
@@ -55,6 +60,11 @@ const addHeld = (by: HeldBy, round: string, c: HeldCall): HeldBy => {
 const isOpen = (r: RushRound, now: number) => r.status === "open" && r.p0 > 0 && r.locksAt - now >= 90;
 /** A gate past its open window: it takes no point. */
 const isShut = (g: EngineGate) => g.state === "locking" || g.state === "locked" || g.state === "closing";
+/** "8:00 PM": a New York clock time with its half of the day. */
+const nyClock = (t: number) => new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+/** Why a table takes no lines now, in the order a player cares: learning, closed, paused, the daily reset. */
+type ReasonKind = "learning" | "closed" | "paused" | "reset" | "soon";
+interface Reason { kind: ReasonKind; title: string; short: string; text: string; detail: string }
 const binOf = (r: RushRound, price: number) => Math.max(0, Math.min(63, Math.floor(Math.log(price / r.p0) / (r.stepBps / 10_000)) + 32));
 
 /** On a phone, after the first stroke, scroll just enough that the chart and the four cells under it sit above the open dock. */
@@ -75,17 +85,18 @@ function useClock(clock: () => number, ms: number): number {
 
 /** Practice with one table: a made-up second one, so the picker shows. */
 const MOCK_TABLES: ConeTable[] = [
-  { sym: "ZCAT", anchor: "ZEC", coin: coinBySymbol("ZCAT"), series: null },
-  { sym: "SI", anchor: "NVDAx", coin: coinBySymbol("SI"), series: null },
+  { sym: "ZCAT", anchor: "ZEC", coin: coinBySymbol("ZCAT"), series: null, hours: null },
+  { sym: "SI", anchor: "NVDAx", coin: coinBySymbol("SI"), series: null, hours: parseHours("09:30-16:00") },
 ];
 
 export function Cone() {
   const loc = useLocation();
   const mock = useMemo(() => coneMock(loc.search), []); // eslint-disable-line react-hooks/exhaustive-deps
   const practice = mock !== 0;
-  const tables = practice && CONE_TABLES.length < 2 ? MOCK_TABLES : CONE_TABLES;
+  // Practice keeps SI to NVDAx's market hours, as the live keeper does (RUSH_HOURS_SI), even when this build's list has none.
+  const tables = practice ? (CONE_TABLES.length < 2 ? MOCK_TABLES : CONE_TABLES.map((t) => (t.sym === "SI" && !t.hours ? { ...t, hours: MOCK_TABLES[1]!.hours } : t))) : CONE_TABLES;
   const want = new URLSearchParams(loc.search).get("t");
-  const table = practice && tables === MOCK_TABLES ? tables.find((t) => !!want && t.sym === want.toUpperCase()) ?? tables[0]! : coneTable(want);
+  const table = practice ? tables.find((t) => !!want && t.sym === want.toUpperCase()) ?? tables[0]! : coneTable(want);
   // A new table is a new page: its own draft, lines and engine.
   return <ConePage key={table.sym} table={table} tables={tables} mock={mock} />;
 }
@@ -104,11 +115,15 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const [pSaved, setPSaved] = useState<SavedLine[]>(() => seed?.saved ?? []);
   const data: RushData = useMemo(() => {
     if (!practice) return live;
-    const d = mockConeData(now, mock);
+    const d = mockConeData(now, mock, table.hours);
     return { ...d, cols: d.cols.map((c) => ({ ...c, held: pHeld[c.round.key] ?? [] })) };
   }, [practice, now, mock, live, pHeld]);
   const series = useSeries(practice ? null : table.series);
   const learned = mock === "soon" ? 12 : series.data?.observations ?? null;
+  const tableState = useTableStatus(table, now, !practice);
+  const hoursNow = coneOpen(table, now);
+  const hoursLine = coneHoursText(table);
+  const drainNow = coneDrain(now);
 
   // ── the real price, as it arrives ──────────────────────────────────────────
   const liveHist = useRef<Pt[]>([]);
@@ -133,12 +148,37 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   // ── the four gates and the cone ────────────────────────────────────────────
   const cols = useMemo(() => data.cols.filter((c) => !c.past).slice(0, 4), [data.cols]);
   const warming = data.state === "soon";
+  /** The chart's word for a quarter hour with no round: "closed" outside the hours, "reset" in the daily reset. */
+  const gateTagOf = (t: number): string | undefined => {
+    if (!roundInHours(table.hours, t - 3600, t)) return "closed";
+    const d = coneDrain(now);
+    if (d && t <= d.until && t > Math.floor(d.until / 86_400) * 86_400) return "reset";
+    return undefined;
+  };
+  const reason: Reason | null = !warming ? null
+    : learned !== null && learned < LEARN_CLOSES ? { kind: "learning", title: "The Cone opens soon", short: "Learning", text: `Learning ${A}. ${learned} of ${LEARN_CLOSES} closes.`, detail: `The 15-minute rounds are learning ${A}'s moves. They need ${LEARN_CLOSES} closes first.` }
+    : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label}`, text: `Closed now. Opens ${hoursNow.label} New York.`, detail: `Opens ${hoursNow.label} New York.` }
+    : !practice && tableState.status === "paused" ? { kind: "paused", title: "Paused for now", short: "Paused", text: "Paused for now.", detail: "No new rounds start for now. Rounds you are in still settle." }
+    : drainNow ? { kind: "reset", title: "Daily reset", short: "Daily reset", text: `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`, detail: `The pot settles up once a day. Full cone back at ${nyClock(drainNow.until)} New York.` }
+    : { kind: "soon", title: "The Cone opens soon", short: "Opens soon", text: "The Cone opens soon.", detail: "The next round opens in a few minutes." };
+  // Another table that is open now, for a player who came to a closed one.
+  const otherOpen = reason && reason.kind !== "reset" ? tables.find((t) => t.sym !== table.sym && coneOpen(t, now).open) ?? null : null;
+  const mockQ = new URLSearchParams(loc.search).get("mock");
+  /** Why a quarter hour on screen has no round: outside the hours, or the daily reset. Null when it is just not made yet. */
+  const gateWhy = (t: number): { mid: string; foot: string } | null => {
+    if (!roundInHours(table.hours, t - 3600, t)) { const at = hoursNow.open ? null : hoursNow.label; return at ? { mid: "Closed", foot: `opens ${at}` } : { mid: "No round", foot: table.hours && newYorkTime(t).secs <= table.hours.to * 60 ? "too early" : "after close" }; }
+    if (drainNow && t <= drainNow.until && t > Math.floor(drainNow.until / 86_400) * 86_400) return { mid: "Daily reset", foot: `back ${hm(drainNow.until)}` };
+    if (reason?.kind === "learning") return { mid: "Learning", foot: `${learned} of ${LEARN_CLOSES}` };
+    if (reason?.kind === "paused") return { mid: "Paused", foot: "for now" };
+    return null;
+  };
   // While the rounds warm up, no gate takes a point: the cone is a dim sample.
   const gates: EngineGate[] = useMemo(() => cols.map((c) => {
     const r = c.round, ok = !warming && r.p0 > 0 && r.probs.length === 64 && r.status !== "seeding";
     return { roundIndex: r.index, t: r.settlesAt, locksAt: r.locksAt, p0: r.p0, stepBps: r.stepBps, probs: ok ? r.probs : null,
-      state: r.status === "settled" ? "settled" : r.status === "void" ? "void" : !ok ? "seeding" : now >= r.settlesAt ? "closing" : now >= r.locksAt ? "locked" : r.locksAt - now < 90 ? "locking" : "open" };
-  }), [cols, now, warming]);
+      state: r.status === "settled" ? "settled" : r.status === "void" ? "void" : !ok ? "seeding" : now >= r.settlesAt ? "closing" : now >= r.locksAt ? "locked" : r.locksAt - now < 90 ? "locking" : "open",
+      tag: ok ? undefined : gateTagOf(r.settlesAt) };
+  }), [cols, now, warming]); // eslint-disable-line react-hooks/exhaustive-deps
   const gatesRef = useRef(gates); gatesRef.current = gates;
   const colsRef = useRef(cols); colsRef.current = cols;
   const [samples, setSamples] = useState(180);
@@ -236,6 +276,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   }, [spend, spendMode, openCount, data]);
   const path = usePath({ data, points, spendPerPoint, sure, dropped, coin: table.sym });
   const q = path.quote;
+  const resetRef = useRef(path.reset); resetRef.current = path.reset;
+  const otherRef = useRef<(id: string) => void>(() => {});
   const usdOf = useCallback((u: bigint) => (data.usd !== null ? toUsd(u, data.decimals, data.usd) : null), [data.usd, data.decimals]);
   // What each "how sure" would pay on average, for the labels under the choices.
   const sureMult = useMemo(() => {
@@ -277,6 +319,20 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     return out;
   }, [data.cols, practice, pHeld, now, seed, wallet, holdings.data, seriesKey]);
   const mine: YourLine[] | null = useMemo(() => (holds ? yourLines(saved, holds, now, practice ? undefined : data.transferFee) : null), [holds, saved, now, practice, data.transferFee]);
+  // A line saved as pending before its send: once its calls are held it is a plain line;
+  // if they are not after two minutes, it did not land, and its points come back as the draft.
+  useEffect(() => {
+    if (practice || !wallet || !mine) return;
+    for (const l of saved) {
+      if (!l.pending) continue;
+      if (mine.some((m) => m.id === l.id)) { saveLine({ ...l, pending: false }, now); setSavedTick((n) => n + 1); continue; }
+      if (now - l.placedAt < PENDING_SECS) continue;
+      dropLine(l.id); setSavedTick((n) => n + 1);
+      const by: Record<number, DraftNode> = {};
+      for (const g of l.legs) if (gates.some((x) => x.roundIndex === g.roundIndex && x.probs && x.state === "open")) by[g.roundIndex] = { price: g.price, hollow: false, dropped: false };
+      if (Object.keys(by).length && !Object.values(draftBy).some((d) => d.price !== null)) { setDrafting(true); setFocusId(null); pushDraft(by, "new"); }
+    }
+  }, [mine, saved, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const [focusId, setFocusId] = useState<string | null>(null);
   const focusLine = useMemo(() => {
     if (!focusId) return null;
@@ -315,6 +371,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     setFocusId(l.id); setDrafting(false); setSelected(null);
     document.querySelector(".cone-card")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
   };
+  // A tap on a grey line on the chart shows it, as a tap in the panel does.
+  otherRef.current = (id) => { const l = mine?.find((x) => x.id === id); if (l) focusMine(l); };
   const collectFor = (l: YourLine) => {
     const done = l.points.filter((x) => x.owed !== null), keys = [...new Set(done.map((x) => x.ladder))];
     const owed = done.reduce((a, x) => a + (x.owed ?? 0n), 0n), payUsd = usdOf(owed) ?? 0;
@@ -360,6 +418,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     onDraft: (nodes, why) => {
       const by = toBy(nodes);
       if (why === "stroke") {
+        resetRef.current();
         setDraftBy((prev) => { if (Object.values(prev).some((d) => d.price !== null)) setUndo(prev); return by; });
         setFirstHint(false); store.set(HINT_KEY, "1", true);
         setSelected(null);
@@ -375,6 +434,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       return next;
     }),
     onHint: () => setHint("Start to the right of now."),
+    onOther: (id) => otherRef.current(id),
     onSure: (c) => setSure((Object.entries(SURE_C).find(([, v]) => Math.abs(v - c) < 0.001)?.[0] as SureName | undefined) ?? c),
     sure: () => cOf(sureRef.current),
     onReplay: (step, done) => setReplay((r) => (r ? { ...r, step, done } : r)),
@@ -394,7 +454,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   }, [ghosts, truthAt]);
   const focus = useMemo(() => (active && results && score ? focusOf(active, results, score.perfect) : null), [active, results, score]);
   const others = useMemo(() => (mine ?? []).filter((l) => !l.single && l.start && l.id !== active?.id && `held-${l.id}` !== active?.id && l.settled === 0 && l.placedAt !== null && l.placedAt > now - 1800).slice(0, 3)
-    .map((l) => ({ start: l.start!, pts: l.points.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [mine, active]);
+    .map((l) => ({ id: l.id, tag: hm(l.placedAt!), start: l.start!, pts: l.points.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [mine, active]);
   const [sending, setSending] = useState(false);
   const state: EngineState = useMemo(() => ({
     now, price: warming ? price ?? 420 : price, cone, history, gates, drafting, placed: focus, others,
@@ -417,6 +477,16 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     gates.forEach((g, i) => { const m = medianOf(i), c = cols[i]; if (m !== null && c && g.probs && g.state === "open") by[g.roundIndex] = { price: snapPrice(c.round, m), hollow: false, dropped: draftBy[g.roundIndex]?.dropped ?? false }; });
     pushDraft(by, hasDraft ? "sure" : "new");
   };
+  /** A tap on an empty cell: a point there, carried on from the nearest point before it (or after it). */
+  const addAt = (i: number) => {
+    const g = gates[i], c = cols[i];
+    if (!g || !c || !g.probs || g.state !== "open") return;
+    const from = [...draftArr.slice(0, i)].reverse().find((d) => d.price !== null) ?? draftArr.slice(i + 1).find((d) => d.price !== null);
+    const base = from?.price ?? medianOf(i);
+    if (base == null) return;
+    pushDraft({ ...draftBy, [g.roundIndex]: { price: snapPrice(c.round, base), hollow: false, dropped: false } }, "new");
+    setSelected(i);
+  };
   const clear = () => { if (hasDraft) setUndo(draftBy); pushDraft({}, "jump"); setSelected(null); };
   const raceThem = (g: GhostLine) => {
     if (!price) return;
@@ -429,29 +499,44 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     if (!q) return;
     if (path.error?.kind === "moved") path.confirmMoved();
     setSending(true);
-    const quoteAt = q, cone0 = cone, startP = price ?? 0;
+    const quoteAt = q, cone0 = cone, startP = price ?? 0, draft0 = draftBy;
+    // Saved as pending before the send, with the draft key cleared: a reload mid-send
+    // cannot bring the draft back and place it twice. It turns into a line once its calls are held.
+    const pendingId = `pending-${now}`;
+    const pend = !practice && wallet ? { id: pendingId, wallet, placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: [], pending: true,
+      legs: quoteAt.legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: draftBy[l.roundIndex]?.price ?? (l.lo + l.hi) / 2, settlesAt: l.settlesAt, shares: l.shares.toString() })) } satisfies SavedLine : null;
+    if (pend) { saveLine(pend, now); store.set(DRAFT_KEY, null); store.set(DRAFT_KEY, null, true); }
     const r = await path.send();
     setSending(false);
-    if (!r) return;
+    if (!r) {
+      // Nothing placed for sure: the pending line goes and the draft is kept again. While unsure, the pending line stays to be matched.
+      if (pend && path.lastError()?.kind !== "unsure") { dropLine(pendingId); store.set(DRAFT_KEY, JSON.stringify(draft0)); }
+      setSavedTick((n) => n + 1);
+      return;
+    }
     const legs = quoteAt.legs.map((l) => ({
       roundIndex: l.roundIndex, key: l.key, settlesAt: l.settlesAt, locksAt: l.locksAt, price: draftBy[l.roundIndex]?.price ?? (l.lo + l.hi) / 2, bins: l.bins, lo: l.lo, hi: l.hi, chance: l.chance,
       included: l.included && r.placed.includes(l.roundIndex), spend: l.spend, pays: l.pays, mult: l.mult,
     }));
     const id = r.sigs[0] ?? `line-${now}`;
-    const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt })) };
-    if (!practice && wallet) { saveLine(keep, now); setSavedTick((n) => n + 1); }
+    const sharesBy = new Map(quoteAt.legs.map((l) => [l.roundIndex, l.shares.toString()]));
+    const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt, shares: sharesBy.get(l.roundIndex) })) };
+    if (!practice && wallet) { saveLine(keep, now, pendingId); setSavedTick((n) => n + 1); }
     if (practice) {
       setPSaved((ss) => [...ss, keep]);
       setPHeld((by) => quoteAt.legs.filter((l) => l.included && r.placed.includes(l.roundIndex)).reduce((b, l) => addHeld(b, l.key, { key: `pos-${l.key}-${l.bins[0]}-${l.bins[1]}`, shape: stook.band(l.bins[0], l.bins[1]), shares: l.shares, paid: l.cost }), by));
     }
     setFocusId(null);
     setLines((ls) => [...ls, { id, placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), legs, cone: cone0, sigs: r.sigs, collected: false }]);
-    setDrafting(false); setDraftBy({}); setSelected(null); setUndo(null);
-    store.set(DRAFT_KEY, null);
+    // Points that did not go in stay as a draft (Draw another line brings them back); placed ones leave it.
+    const rest: Record<number, DraftNode> = {};
+    for (const i of r.missed) if (draft0[i]?.price != null) rest[i] = draft0[i]!;
+    setDrafting(false); setDraftBy(rest); setSelected(null); setUndo(null);
+    store.set(DRAFT_KEY, Object.keys(rest).length ? JSON.stringify(rest) : null);
   };
   placeRef.current = () => { void place(); };
   // A draft left when a line was shown comes back.
-  const drawAnother = () => { setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); setReplay(null); eng.current?.stopReplay(); };
+  const drawAnother = () => { path.reset(); setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); setReplay(null); eng.current?.stopReplay(); };
   const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const watch = (withGhosts: boolean) => {
     if (!active || !results || !score) return;
@@ -501,7 +586,12 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const openGates = gates.filter((g) => g.probs && g.state === "open").length;
   let bot = "Swipe a line through the cone.";
   if (!warming && !active && shutGate) bot = openGates >= 2 ? `${hm(shutGate.t)} ${shutWord(shutGate)}. Draw through the other ${openGates}.` : `${hm(shutGate.t)} ${shutWord(shutGate)}. The next round opens soon.`;
-  if (warming) bot = "The Cone opens soon.";
+  if (!warming && !active && !hasDraft && !shutGate && !hint) {
+    const missing = gates.filter((g) => !g.probs).map((g) => gateWhy(g.t)).find((w) => !!w);
+    if (missing && drainNow && missing.mid === "Daily reset") bot = `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`;
+    else if (missing && missing.mid === "Closed" && openGates >= 2) bot = `The market closes soon. Draw through the ${openGates} open points.`;
+  }
+  if (warming) bot = reason?.text ?? "The Cone opens soon.";
   else if (hint) bot = hint;
   else if (replay && active && results && score) {
     const k = Math.min(replay.step, active.legs.length);
@@ -522,11 +612,15 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   }
   else if (hasDraft && q) {
     const n = points?.length ?? 0, pts = `${n} point${n === 1 ? "" : "s"}`;
-    if (joined !== null && gates.some((g) => g.t === joined && !draftBy[g.roundIndex])) bot = `${hm(joined)} just opened. Your line has ${pts}. Swipe again to add it.`;
+    if (joined !== null && gates.some((g) => g.t === joined && !draftBy[g.roundIndex])) bot = `${hm(joined)} just opened. Tap ${hm(joined)} to add it.`;
     else if (!path.connected) bot = "Connect a wallet to place your line.";
     else if (shutGate) bot = `${hm(shutGate.t)} ${shutWord(shutGate)}. Your line has ${pts}.`;
     else if (firstOut) bot = `${hm(firstOut.settlesAt)} is locked. Your line has ${q.open} points.`;
-    else if (draftArr.some((d) => d.hollow)) bot = "Drag the last points, or swipe again.";
+    else if (draftArr.some((d) => d.hollow)) {
+      const filled = gates.filter((_, i) => draftArr[i]?.hollow).map((g) => hm(g.t));
+      const names = filled.length > 1 ? `${filled.slice(0, -1).join(", ")} and ${filled[filled.length - 1]}` : filled[0];
+      bot = filled.length > 1 ? `The ${names} points were filled in for you. Drag them, or swipe again.` : `The ${names} point was filled in for you. Drag it, or swipe again.`;
+    }
     else if (nearMid) bot = "Right on the crowd's middle. Safer, pays less.";
     else if (maxMult >= 10) bot = `Far from the crowd. Pays ${multText(maxMult)} if it hits.`;
     else bot = `${q.open} points. About ${Math.round(avgChance * 100)}% chance each.`;
@@ -543,11 +637,12 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     : gates.map((g, i) => {
         const d = draftArr[i], c = cols[i]!;
         if (isShut(g)) return { t: g.t, kind: "closing", range: null, chance: null, mult: null, result: null, countdown: null };
-        if (!g.probs) return { t: g.t, kind: "soon", range: null, chance: null, mult: null, result: null, countdown: null };
-        if (!d || d.price === null) return { t: g.t, kind: g.state === "open" ? "empty" : "closing", range: null, chance: null, mult: null, result: null, countdown: null };
+        if (!g.probs) return { t: g.t, kind: "soon", range: null, chance: null, mult: null, result: null, countdown: null, why: gateWhy(g.t) };
+        if (!d || d.price === null) return { t: g.t, kind: g.state === "open" ? "empty" : "closing", range: null, chance: null, mult: null, result: null, countdown: null, add: g.state === "open" && hasDraft };
         const leg = q?.legs.find((l) => l.roundIndex === g.roundIndex);
         const b = leg ?? bandFor(c.round, d.price, sure);
-        const out = g.state !== "open" || (leg && !leg.included && leg.why !== "too-small");
+        if (leg && leg.why === "too-small" && g.state === "open") return { t: g.t, kind: "small", range: rangeShort(b.lo, b.hi), chance: b.chance, mult: null, result: null, countdown: null };
+        const out = g.state !== "open" || (leg && !leg.included);
         return { t: g.t, kind: out ? "out" : "draft", range: rangeShort(b.lo, b.hi), chance: b.chance, mult: leg?.mult ?? null, result: null, countdown: null };
       });
 
@@ -555,7 +650,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const dockMode: DockProps["mode"] = active ? (score?.done ? "result" : "placed") : hasDraft ? "draft" : "empty";
   const sponsoredT = q?.sponsoredLeg != null ? q.legs.find((l) => l.roundIndex === q.sponsoredLeg)?.settlesAt : undefined;
   let button: DockProps["button"];
-  if (dockMode === "empty") button = { text: "Draw on the chart to start", disabled: true };
+  if (dockMode === "empty") button = { text: warming && reason ? (reason.kind === "closed" ? reason.short : reason.title) : "Draw on the chart to start", disabled: true };
   else if (dockMode === "placed" || dockMode === "result") button = { text: "Draw another line", disabled: false, onClick: drawAnother };
   else if (!path.connected) button = { text: "Connect to place", disabled: false, connect: true };
   else if (path.stage === "wallet") button = { text: "Check your wallet…", disabled: true };
@@ -580,6 +675,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     // While drawing, the rail names the first gate that still takes a point (90 s or more to its lock).
     : (() => { const g = gates.find((x) => x.probs && x.state === "open") ?? gates.find((x) => x.probs && x.locksAt - now >= 0); return g ? { t: g.t, lock: g.locksAt } : null; })();
   const railLocked = railGate ? now >= railGate.lock : false;
+  // While drawing, the real cutoff is 90 s before the lock: count to it first, then to the lock.
+  const railText = !railGate ? "" : railLocked ? `closes ${mmss(railGate.t - now)}` : !active && railGate.lock - 90 - now > 0 ? `${mmss(railGate.lock - 90 - now)} left to draw` : `locks ${mmss(railGate.lock - now)}`;
 
   const youRace = active && results && score ? { hits: results.slice(0, replay ? replay.step : 4).filter((r) => r.state === "hit").length, marks: results.map((r) => (r.state === "hit" || r.state === "miss" || r.state === "void" || r.state === "out" ? r.state : null)) } : null;
   const raceStep = replay ? replay.step : results ? results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) === -1 ? 4 : results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) : 0;
@@ -589,13 +686,13 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     <div className={`page cone wrap ${dockMode !== "empty" ? "has-line" : ""}`}>
       <Title text="The Cone" />
       <header className="cone-top">
-        <ConeTables tables={tables} current={table} now={now} practice={practice ? tables.map((_, i): { price: number; status: TableStatus } => ({ price: mockPrice(now) * (i ? 0.45 : 1), status: "open" })) : null} />
+        <ConeTables tables={tables} current={table} now={now} practice={practice ? tables.map((t, i): { price: number; status: TableStatus } => ({ price: mockPrice(now) * (i ? 0.45 : 1), status: !coneOpen(t, now).open ? "closed" : t.sym === table.sym && reason ? (reason.kind === "learning" ? "learning" : reason.kind === "reset" ? "reset" : reason.kind === "paused" ? "paused" : "soon") : "open" })) : null} />
         <p className="kicker">{table.sym} · NEXT HOUR</p>
         <div className="cone-title">
           <h1>The Cone</h1>
           <div className="cone-now" aria-live="off">
             <span className="label">{A} now</span>
-            <b>{price !== null && !warming ? money(price) : "…"}</b>
+            <b>{price !== null ? money(price) : "…"}</b>
           </div>
         </div>
         <p className="cone-lede">The crowd's forecast for {A} over the next hour. Draw your path through it. Each point you hit pays.</p>
@@ -606,13 +703,13 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         <div className="cone-main">
           <section className="cone-card" aria-label={`The Cone: ${A}'s next hour`}>
             <div className="cone-rail">
-              {railGate ? <span className="cone-rail-g"><b>{hm(railGate.t)}</b><span className={railLocked ? "locked" : ""}>{railLocked ? `closes ${mmss(railGate.t - now)}` : `locks ${mmss(railGate.lock - now)}`}</span></span>
+              {railGate ? <span className="cone-rail-g"><b>{hm(railGate.t)}</b><span className={railLocked ? "locked" : ""}>{railText}</span></span>
                 : active && score?.done ? <span className="cone-rail-g"><b>{hm(active.legs[active.legs.length - 1]!.settlesAt)}</b><span className="locked">line closed</span></span>
-                : <span className="cone-rail-g"><b>{warming ? "Opens soon" : "…"}</b></span>}
+                : <span className="cone-rail-g"><b>{warming ? reason?.short ?? "Opens soon" : "…"}</b></span>}
               <span className="cone-rail-acts">
                 {state.late && <span className="cone-tag">Price late</span>}
                 {undo && drafting && <button type="button" className="cone-chip" onClick={() => { pushDraft(undo, "sure"); setUndo(null); }}>Undo</button>}
-                {hasDraft && <button type="button" className="cone-chip" onClick={follow}>Follow the crowd</button>}
+                {drafting && !active && !!cone && !warming && openGates > 0 && <button type="button" className="cone-chip" onClick={follow}>Follow the crowd</button>}
                 {hasDraft && <button type="button" className="cone-x" aria-label="Clear the line" onClick={clear}>×</button>}
               </span>
             </div>
@@ -622,12 +719,16 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
               {firstHint && drafting && !hasDraft && !loading && !warming && cone && (
                 <div className="cone-hint" aria-hidden="true"><b>Drag from the dot</b><span>Draw where {A} goes</span></div>
               )}
-              {warming && (
-                <div className="cone-soon">
-                  <h2>The Cone opens soon</h2>
-                  <p>The 15-minute rounds are learning {A}'s moves. They need 20 closes first.</p>
-                  {learned !== null && learned < 20 && <p className="cone-soon-n">{learned} of 20 closes learned</p>}
-                  <Link className="cone-soon-link" to="/">Go to the street</Link>
+              {warming && reason && (
+                <div className={`cone-soon r-${reason.kind}`}>
+                  <h2>{reason.title}</h2>
+                  <p>{reason.detail}</p>
+                  {hoursLine && <p className="cone-soon-h">Open {hoursLine}.</p>}
+                  {reason.kind === "learning" && <p className="cone-soon-n">{learned} of {LEARN_CLOSES} closes learned</p>}
+                  <div className="cone-soon-acts">
+                    {otherOpen && <Link className="btn btn-sm" to={conePath(otherOpen, mockQ ? { mock: mockQ } : undefined)}>Try {otherOpen.sym} now (open)</Link>}
+                    <Link className="cone-soon-link" to="/">Go to the street</Link>
+                  </div>
                 </div>
               )}
               {loading && <p className="cone-loading">Reading the market…</p>}
@@ -642,10 +743,11 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
             </div>
             <Bot text={bot} />
           </section>
-          <Readout ref={readoutRef} cells={cells} selected={selected} onSelect={setSelected} onStep={stepNode} />
+          <Readout ref={readoutRef} cells={cells} selected={selected} onSelect={setSelected} onStep={stepNode} onAdd={addAt} />
           {/* The key sits right under the cells, not after the side panel. */}
           <footer className="cone-foot">
-            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Cyan: your line. <i className="k-cream" />Cream: the real price.</p>
+            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Cyan: your line. <i className="k-cream" />Cream: the real price.{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
+            {table.coin && <p className="cone-other-game">Prefer one call a day? <Link to={`/call/${keyOf(table.coin)}`}>Pick a floor ›</Link></p>}
             <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
           </footer>
         </div>

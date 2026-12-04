@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import { CONE_TABLES, conePath } from "../lib/rush";
 import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useQuery } from "@tanstack/react-query";
@@ -209,7 +210,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
   const date = nyWhen(l.settlesAt, { weekday: "short", month: "short", day: "numeric" });
   const meta = <>
     <span>{date}, New York</span>
-    <span className="th-coin">{coin && <img src={coin.logo} alt="" />}Paid in {coin ? `$${coin.symbol}` : quoteSymbol}</span>
+    <span className="th-coin">{coin && <img src={coin.logo} alt="" />}Paid in {coin ? coin.symbol : quoteSymbol}</span>
     {coin && ownAnchor && <Address label={coin.anchor.symbol} value={coin.anchor.mint} />}
   </>;
 
@@ -242,6 +243,8 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
     <button className={view === "exact" ? "on" : ""} aria-pressed={view === "exact"} onClick={() => setView("exact")}>Exact prices</button>
   </div> : undefined;
   const showExact = view === "exact" && !!grid && tradeable;
+  // The same table on the other game, when it has one.
+  const coneHere = coin ? CONE_TABLES.find((t) => t.sym === coin.symbol) : undefined;
 
   return (
     <div className="page trade">
@@ -270,6 +273,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
             name={slipName} selected={selected} side={side}
             onPick={(k) => pick(k)} onSide={(k, sd) => { if (k !== selected) pick(k); setSide(sd); setTab("trade"); }} />}
           <RoundFacts items={facts} />
+          {coneHere && <Link className="trade-other" to={conePath(coneHere)}><span>Want it faster?</span><b>Draw the next hour <span aria-hidden="true">›</span></b></Link>}
           {step === "void" && publicKey && <p className="trade-void"><button className="btn btn-sm btn-ghost" onClick={() => voidIt.mutate([stook.voidLadderIx(refs, publicKey)])} disabled={voidIt.isPending}>Void this round</button><span>It cannot finish. Deposits come back first; open calls share the rest.</span></p>}
         </div>
         <aside className="trade-side">

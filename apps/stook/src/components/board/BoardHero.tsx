@@ -36,9 +36,11 @@ export function BoardHero({ sym, callTo, players, when }: { sym: string | null; 
           ? <p className="board-hero-line">Every settled round counts. A <b className="up">win</b> when a call paid, a <b className="down">miss</b> when none did. Best net first.</p>
           : <p className="board-hero-line">Every coin, one race. Each settled round earns <b>10 points</b>, <b className="up">30 more</b> when a call paid, and up to <b className="up">60 more</b> for what it returned. The top three at each Friday bell win the week.</p>}
         <div className="board-hero-act">
-          <Link className="btn" to={callTo}>{sym ? <>Make a call in ${sym}</> : "Make a call"} <span aria-hidden="true">→</span></Link>
+          <Link className="btn" to={callTo}>{sym ? <>Make a call in {sym}</> : "Make a call"} <span aria-hidden="true">→</span></Link>
+          <Link className="btn btn-ghost" to="/cone">Draw a line <span aria-hidden="true">→</span></Link>
           {players !== null && <span className="board-hero-stat"><b className="num">{players}</b> {players === 1 ? "caller" : "callers"} {when}</span>}
         </div>
+        <p className="board-hero-note">This board counts Floors calls. Cone lines are not scored yet.</p>
       </div>
     </header>
   );

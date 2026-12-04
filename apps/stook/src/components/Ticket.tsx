@@ -39,11 +39,12 @@ export function rangeName(l: stook.LadderAccount, lo: number, hi: number, dp: nu
   return `${floor} to ${top}`;
 }
 
-/** How far a band is from the opening price, as a move: "17% below the open". */
-function moveFromOpen(l: stook.LadderAccount, i: number): string {
-  const [lo, hi] = stook.binBounds(Math.min(Math.max(i, 0), 63), l.p0, l.stepBps);
-  const mid = i <= 0 ? hi : i >= 63 ? lo : Math.sqrt(lo * hi), m = (mid / Number(l.p0) - 1) * 100;
-  return Math.abs(m) < 0.05 ? "at the open" : `${Math.abs(m).toFixed(Math.abs(m) < 10 ? 1 : 0)}% ${m < 0 ? "below" : "above"} the open${i <= 0 || i >= 63 ? " or further" : ""}`;
+/**
+ * The middle floor of a call as a price: "near $961", or "below $820" / "above $1,040" at a tail.
+ * A floor reads by its lower price, as the chart labels it ("Best at $961"), so the two agree.
+ */
+function nearPrice(l: stook.LadderAccount, i: number, dp: number): string {
+  return i <= 0 || i >= 63 ? bandName(l, i, dp).replace(/ (?=\d)/, " $") : `near $${bandName(l, i, dp)}`;
 }
 
 /** A coin amount as plain digits an input reads back exactly. */
@@ -185,7 +186,7 @@ function Buy(p: Props & { held?: boolean }) {
           <div>
             <div className="tk-win-l">{p.held ? "Your call pays up to" : "Win up to"}</div>
             <div className="tk-win-v">{toWin !== null ? say.big(toWin) : "–"}</div>
-            {toWin !== null && <div className="tk-win-s">{say.sub(toWin)}{say.sub(toWin) && s && l.p0 > 0n ? " · " : ""}{s && l.p0 > 0n ? `if it closes ${moveFromOpen(l, Math.floor((s.lo + s.hi) / 2))}` : ""}</div>}
+            {toWin !== null && <div className="tk-win-s">{say.sub(toWin)}{say.sub(toWin) && s && l.p0 > 0n ? " · " : ""}{s && l.p0 > 0n ? `if it closes ${nearPrice(l, Math.floor((s.lo + s.hi) / 2), p.dp)}` : ""}</div>}
           </div>
           {toWin !== null && pays ? <div className="tk-win-x">{fx(Number(toWin) / Number(pays))}</div> : null}
         </div>

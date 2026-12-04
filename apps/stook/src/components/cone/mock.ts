@@ -7,21 +7,24 @@
 //   ?mock=result / ?mock=perfect   a finished line, played back
 //   ?mock=soon / ?mock=loading   the warming-up and loading states
 //   ?mock=closing   the first gate shuts 5 s after load (its last 90 s before the lock)
+//   ?mock=closed&t=SI   a Saturday: SI is outside its hours (ZCAT stays open)
+//   ?mock=drain   ten minutes before 00:00 UTC: the daily reset cuts the later closes
 import type { HeldCall, RushCol, RushData } from "../../hooks/useRush";
 import { buildCone } from "../../lib/cone";
-import { MOCK_USD, mockPrice, mockRound, quoteSpend, spreadUsd, type RushRound } from "../../lib/rushGrid";
+import { drainUntil, MOCK_USD, mockPrice, mockRound, quoteSpend, roundInHours, spreadUsd, tradingDay, newYorkTime, type Hours, type RushRound } from "../../lib/rushGrid";
 import { bandFor, snapPrice } from "./pathApi";
 import type { Pt } from "./engine";
 import type { GhostLine, PlacedLine } from "./model";
 import type { SavedLine } from "./yours";
 
-export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading" | "closing";
+export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading" | "closing" | "closed" | "drain";
+const NAMED = ["result", "perfect", "soon", "loading", "closing", "closed", "drain"] as const;
 
 export function coneMock(search: string): ConeMock {
   if (!import.meta.env.DEV) return 0;
   const v = new URLSearchParams(search).get("mock");
   if (!v) return 0;
-  return v === "2" ? 2 : v === "3" ? 3 : v === "result" || v === "perfect" || v === "soon" || v === "loading" || v === "closing" ? v : 1;
+  return v === "2" ? 2 : v === "3" ? 3 : (NAMED as readonly string[]).includes(v) ? (v as ConeMock) : 1;
 }
 
 /** Seconds, as the page's clock reads them. The fast clock runs 60 times as fast from page load. */
@@ -32,20 +35,42 @@ export function makeClock(mode: ConeMock): () => number {
     const close = Math.floor(r0 / 900) * 900 + 900, t1 = close - 150 - 90 - 5;
     return () => t1 + (Date.now() / 1000 - r0);
   }
+  if (import.meta.env.DEV && mode === "closed") {
+    // The same time of day on the next day New York does not trade (a Saturday, or a holiday).
+    let t1 = r0;
+    while (tradingDay(newYorkTime(t1).day)) t1 += 86_400;
+    return () => t1 + (Date.now() / 1000 - r0);
+  }
+  if (import.meta.env.DEV && mode === "drain") {
+    const t1 = Math.floor(r0 / 86_400) * 86_400 + 86_400 - 600;
+    return () => t1 + (Date.now() / 1000 - r0);
+  }
   if (!import.meta.env.DEV || mode !== 3) return () => Date.now() / 1000;
   // Start a minute after a close, so the first gate is still open.
   const t0 = Math.floor(r0 / 900) * 900 + 60;
   return () => t0 + (Date.now() / 1000 - r0) * 60;
 }
 
-/** The last close and the next four, with no calls held (your lines live on the page). */
-export function mockConeData(now: number, mode: ConeMock): RushData {
+/** A quarter hour the keeper makes no round for, as the page reads it: not made yet. */
+const unmade = (i: number): RushRound => ({ key: `none-${i}`, index: i, opensAt: 0, locksAt: i * 900 - 150, settlesAt: i * 900, status: "seeding", p0: 0, stepBps: 0, probs: [], settledBin: null });
+
+/**
+ * The last close and the next four, with no calls held (your lines live on
+ * the page). As the keeper would: no round outside the table's hours, and
+ * none in the daily reset (drain mode only, as only a Cone pot has one).
+ */
+export function mockConeData(now: number, mode: ConeMock, hours: Hours | null = null): RushData {
   const past = Math.floor(now / 900);
+  const drain = mode === "drain" ? drainUntil(now) : null;
   const cols: RushCol[] = [past, past + 1, past + 2, past + 3, past + 4].map((i, n) => {
+    const at = i * 900;
+    const made = n === 0 || (roundInHours(hours, at - 3600, at) && !(drain !== null && at > Math.floor(drain / 86_400) * 86_400 && at <= drain));
+    if (!made) return { round: unmade(i), ladder: null, refs: null, held: [], past: false };
     const r = mockRound(i, now);
     return { round: r, ladder: null, refs: null, mock: r.quote, held: [], past: n === 0 };
   });
-  const state = mode === "soon" ? "soon" : mode === "loading" ? "loading" : "ready";
+  const anyOpen = cols.some((c) => !c.past && c.round.status === "open");
+  const state = mode === "soon" || !anyOpen ? "soon" : mode === "loading" ? "loading" : "ready";
   return { state, cols, price: mockPrice(now), usd: MOCK_USD, decimals: 9, mock: mode === 2 ? 2 : 1, now };
 }
 
@@ -125,7 +150,7 @@ export function mockYours(now: number): { saved: SavedLine[]; held: Record<strin
     const r = mockRound(i, placedAt), b = bandFor(r, price, c), q = quoteSpend(r.quote, b.shape, spend, placedAt);
     const key = `pos-${r.key}-${b.bins[0]}-${b.bins[1]}`;
     (held[r.key] ??= []).push({ key, shape: b.shape, shares: q?.shares ?? 0n, paid: q?.cost ?? spend });
-    return { key: r.key, roundIndex: i, bins: b.bins, price: snapPrice(r, price), settlesAt: r.settlesAt };
+    return { key: r.key, roundIndex: i, bins: b.bins, price: snapPrice(r, price), settlesAt: r.settlesAt, shares: (q?.shares ?? 0n).toString() };
   };
   // Placed before the round two closes ago locked: its rounds are past-2 .. past+1.
   const aAt = (past - 2) * 900 - 900, aRounds = [past - 2, past - 1, past, past + 1];

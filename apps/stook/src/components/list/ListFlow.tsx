@@ -48,7 +48,7 @@ export function CoinStep({ L, onApply, apply }: { L: Listing; onApply?: () => vo
       {mint && look.data && (
         <div className="list-coin">
           {logo && <img src={logo} alt="" />}
-          <div className="list-coin-id"><b>{look.data.meta?.name || "No name"}</b><span className="label">${sym}</span></div>
+          <div className="list-coin-id"><b>{look.data.meta?.name || "No name"}</b><span className="label">{sym}</span></div>
           <dl className="list-coin-facts">
             <div><dt>supply</dt><dd className="num">{fmtCompact(supply, dec)}</dd></div>
             <div><dt>transfer fee</dt><dd className="num">{fee ? `${(fee.bps / 100).toFixed(1)}%` : "none"}</dd></div>
@@ -129,7 +129,7 @@ function Receipt({ L }: { L: Listing }) {
       <div className="list-stub-top">
         <span className="kicker">LOCKED IN THE HOUSE</span>
         <b className="list-stub-amt num">{seed ? amt(seed) : <span className="dimmer">0 {sym || ""}</span>}</b>
-        <span className="dimmer">{anchor ? `${sym ? `$${sym}` : "Your coin"} on ${anchor.name}` : "Pick what it follows"}</span>
+        <span className="dimmer">{anchor ? `${sym ? sym : "Your coin"} on ${anchor.name}` : "Pick what it follows"}</span>
       </div>
       <dl className="list-stub-rows">
         {gross !== null && seed !== null && gross > seed && <div><dt>You send, with the transfer fee</dt><dd className="num">{amt(gross)}</dd></div>}
@@ -158,7 +158,7 @@ export function ListFlow({ L, onApply }: { L: Listing; onApply: () => void }) {
         <Receipt L={L} />
         {!publicKey
           ? <button className="btn btn-block" onClick={() => modal.setVisible(true)}>Connect a wallet to list</button>
-          : <button className="btn btn-block" disabled={!ready || send.isPending} onClick={() => void list()}>{send.isPending ? "Listing" : `List ${sym ? `$${sym}` : "the coin"}${anchor ? ` on ${anchor.name}` : ""}`} {!send.isPending && <span aria-hidden="true">→</span>}</button>}
+          : <button className="btn btn-block" disabled={!ready || send.isPending} onClick={() => void list()}>{send.isPending ? "Listing" : `List ${sym ? sym : "the coin"}${anchor ? ` on ${anchor.name}` : ""}`} {!send.isPending && <span aria-hidden="true">→</span>}</button>}
         <p className="list-hint list-sign-note">{publicKey && !ready && !send.isPending ? "Finish the steps above to sign." : "The house can lose. Lock only what you can lose."}</p>
       </Step>
     </ol>
@@ -173,11 +173,11 @@ function Listed({ L }: { L: Listing }) {
     <div className="card list-done">
       <div className="list-done-stub">
         <span className="kicker taxi">LISTED</span>
-        <b className="list-done-sym">${l.symbol}</b>
+        <b className="list-done-sym">{l.symbol}</b>
         <span className="dim">on {l.anchor}</span>
       </div>
       <div className="list-done-copy">
-        <h3>${l.symbol} is listed</h3>
+        <h3>{l.symbol} is listed</h3>
         <p className="dim">Its first round opens {nyWhen(at, { weekday: "short", hour: "numeric", minute: "2-digit" })} New York. The street can turn it down before then; if it does, the seed comes back at once.</p>
         <div className="list-done-clock"><span className="count">{clock(at - now)}</span><span className="label">until the first round</span></div>
         <div className="list-done-ctas">
