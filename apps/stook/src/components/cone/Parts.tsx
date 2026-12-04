@@ -78,7 +78,7 @@ function cellRows(c: CellView): { tag: ReactNode; mid: ReactNode; foot: ReactNod
     case "void": return { tag: <em>Void</em>, mid: "no result", foot: <small>spend back</small> };
     case "empty": return { tag: null, mid: <span className="dim">draw here</span>, foot: null };
     case "soon": return { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
-    case "closing": return { tag: null, mid: <span className="dim">closing</span>, foot: <small>too late to draw</small> };
+    case "closing": return { tag: null, mid: <span className="dim">closing</span>, foot: <small>too late</small> };
     case "draft": return { tag: <em className="roll" key={String(c.chance)}>{c.chance !== null ? `${Math.round(c.chance * 100)}%` : ""}</em>, mid: c.range, foot: c.mult ? <span className="roll" key={c.mult.toFixed(1)}>pays {multText(c.mult)}</span> : " ", cls: "up" };
     default: return { tag: <em className={c.kind === "late" ? "down" : ""}>{c.kind === "open" ? "Placed" : c.kind === "locked" ? "Locked" : c.kind === "late" ? "Late" : "Settling"}</em>, mid: c.range, foot: c.countdown ?? " " };
   }
