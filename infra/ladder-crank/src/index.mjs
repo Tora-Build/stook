@@ -793,6 +793,16 @@ export function createKeeper({
         const s = await seriesOf(seriesKey);
         if (!s) { console.log(name.slice(0, 8), "rush: series not found"); continue; }
         const cone = coneOf(name, s);
+        // After a restart: read the pot once so the health line shows it before the next round.
+        if (rushHouse && !pots.has(name)) {
+          pots.set(name, null); // read once; a round made later refreshes it
+          const house = stook.deriveHouse(seriesKey);
+          Promise.resolve(connection.getAccountInfo(house)).then(async (a) => {
+            if (!a) return pots.delete(name);
+            const h = stook.decodeHouse(a.data), m = await connection.getAccountInfo(h.quoteMint);
+            if (m) trackPot(seriesKey, h, m.data[44], s.feedId);
+          }).catch(() => pots.delete(name));
+        }
         // RUSH_HOURS_<COIN>: only rounds whose whole hour is inside them.
         const hours = rushHours.get(name) ?? rushHours.get(cone.symbol) ?? null;
         cone.closedUntil = nextHoursStart(stook, hours, now);
@@ -1017,10 +1027,10 @@ export function createKeeper({
   const line = () => {
     const parts = [stats.line()];
     for (const [k, c] of cones) {
-      const p = pots.get(k);
+      const p = pots.get(k) ?? undefined;
       parts.push(seriesLine({ symbol: c.symbol, made: c.made, closedUntil: c.closedUntil, pot: p?.state ?? null, decimals: p?.decimals ?? c.decimals, deposit: rushHouse && p ? null : rushDeposit }));
     }
-    for (const [k, p] of pots) if (!cones.has(k)) parts.push(potLine(p.state, p.decimals, p.symbol));
+    for (const [k, p] of pots) if (p && !cones.has(k)) parts.push(potLine(p.state, p.decimals, p.symbol));
     return parts.join("; ");
   };
   return { pass, learn, clearUp, daily, stats, line, pots, rounds };
