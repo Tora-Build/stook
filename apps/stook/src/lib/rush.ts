@@ -1,30 +1,70 @@
-// The Cone's rounds: ZCAT's 15-minute series. It settles on ZEC's CoinGecko price,
-// posted on chain (`coingecko:zcash`). A round trades for about an hour, and
-// a new one opens every 15 minutes, so four rounds take calls at once. The
-// daily tables (lib/coins) are not touched: this is a second series on the
-// same feed and coin, period 900 s, found by its own address.
-import type { PublicKey } from "@solana/web3.js";
+// The Cone's tables: one 15-minute series per table. Each series settles on
+// its anchor's CoinGecko price, posted on chain. A round trades for about an
+// hour, and a new one opens every 15 minutes, so four rounds take calls at
+// once. The daily tables (lib/coins) are not touched: a Cone series is a
+// second series on the same coin, period 900 s, found by its own address.
+//
+// The build lists the tables in VITE_CONE_SERIES as [{sym, series, anchor}].
+// Unset, there is one table: ZCAT on ZEC, its series derived from the ZCAT
+// mint (so no devnet address lives in the repo).
+import { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
-import { COINS, mintOf, type Coin } from "./coins";
+import { anchorOf, coinBySymbol, mintOf, type Coin } from "./coins";
+import { parseConeSeries, type ConeTableSpec } from "./rushGrid";
 
 export const RUSH = {
-  /** The coin calls are paid in. */
-  coin: "ZCAT",
-  /** The CoinGecko coin the rounds settle on. */
-  coinId: "zcash",
   periodSecs: 900,
   /** Rounds taking calls at once. */
   columns: 4,
 } as const;
 
-export const rushCoin: Coin = COINS.find((c) => c.symbol === RUSH.coin)!;
-export const rushFeedId: Uint8Array = stook.postedFeedId(RUSH.coinId);
-
-/** The series' address on this cluster, or null when the coin has no mint here. */
-export function rushSeries(): PublicKey | null {
-  const m = mintOf(rushCoin);
-  return m ? stook.deriveSeries(rushFeedId, m, RUSH.periodSecs) : null;
+/** One Cone table: a coin, the price it follows, and its 15-minute series. */
+export interface ConeTable {
+  /** The coin calls are paid in, as the page's address names it (?t=ZCAT). */
+  sym: string;
+  /** The price the rounds follow (ZEC, NVDAx). */
+  anchor: string;
+  coin: Coin | undefined;
+  /** The series' address on this cluster, or null when it is not known here. */
+  series: PublicKey | null;
 }
+
+/** The ZCAT table's series, derived: ZEC's posted CoinGecko feed, the ZCAT mint, 900 s. */
+function zcatSeries(c: Coin | undefined): PublicKey | null {
+  const m = c ? mintOf(c) : null;
+  return m ? stook.deriveSeries(stook.postedFeedId("zcash"), m, RUSH.periodSecs) : null;
+}
+
+const key = (s: string | null): PublicKey | null => { try { return s ? new PublicKey(s) : null; } catch { return null; } };
+
+function tableOf(spec: ConeTableSpec): ConeTable {
+  const coin = coinBySymbol(spec.sym);
+  const series = key(spec.series) ?? (spec.sym === "ZCAT" ? zcatSeries(coin) : null);
+  return { sym: coin?.symbol ?? spec.sym, anchor: spec.anchor ?? (coin ? anchorOf(coin).symbol : spec.sym), coin, series };
+}
+
+const DEFAULT: ConeTableSpec[] = [{ sym: "ZCAT", series: null, anchor: "ZEC" }];
+
+/** The Cone's tables in this build, in the picker's order. Never empty. */
+export const CONE_TABLES: ConeTable[] = parseConeSeries(import.meta.env.VITE_CONE_SERIES, DEFAULT).map(tableOf);
+
+/** The table `sym` names, or the first one. */
+export const coneTable = (sym: string | null | undefined): ConeTable =>
+  CONE_TABLES.find((t) => !!sym && t.sym.toUpperCase() === sym.toUpperCase()) ?? CONE_TABLES[0]!;
+
+/** Every Cone series on this cluster: calls in these rounds are Cone calls. */
+export const coneSeriesKeys = (): PublicKey[] => CONE_TABLES.flatMap((t) => (t.series ? [t.series] : []));
+
+/** The table a series belongs to. */
+export const tableOfSeries = (s: PublicKey): ConeTable | undefined => CONE_TABLES.find((t) => t.series?.equals(s));
+
+/** The Cone page for a table. The first table keeps the plain /cone. */
+export const conePath = (t: ConeTable, extra?: Record<string, string>): string => {
+  const q = new URLSearchParams(t === CONE_TABLES[0] ? {} : { t: t.sym });
+  for (const [k, v] of Object.entries(extra ?? {})) q.set(k, v);
+  const s = q.toString();
+  return s ? `/cone?${s}` : "/cone";
+};
 
 /** The indices to read at `now`: the last close (for its result) and the next four. */
 export function rushIndices(s: Pick<stook.SeriesAccount, "periodSecs" | "closeSecs" | "clock">, now: number): { past: number; next: number[] } {
@@ -38,3 +78,6 @@ export function rushMock(search: string): 0 | 1 | 2 {
   const v = new URLSearchParams(search).get("mock");
   return v === "2" ? 2 : v ? 1 : 0;
 }
+
+/** The first table's series. Kept for older callers; new code takes a table. */
+export const rushSeries = (): PublicKey | null => CONE_TABLES[0]!.series;

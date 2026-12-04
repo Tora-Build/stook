@@ -58,6 +58,8 @@ export interface EngineHooks {
   fmtTime(t: number): string;
   fmtPrice(p: number): string;
   fmtRange(lo: number, hi: number): string;
+  /** The x scale, after each frame: x = (t - t0) * k in plot pixels, `w` the plot's width. The page lines its cells up with it. */
+  onXMap?(t0: number, k: number, w: number): void;
 }
 
 interface Colors { taxi: string; text: string; ink2: string; ink3: string; now: string; up: string; down: string; bg2: string; card: string; line: string; goldText: string }
@@ -67,6 +69,10 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, w: number) => a + (b - a) * w;
 /** A gate takes a point only while it is open: priced, and 90 s or more before its lock. */
 const drawable = (g: EngineGate | undefined) => !!g && !!g.probs && g.p0 > 0 && g.state === "open";
+/** A gate past its open window: it takes no point, and the chart says so. */
+const shut = (g: EngineGate) => g.state === "locking" || g.state === "locked" || g.state === "closing";
+/** A new gate fades in over this long. */
+const GATE_IN_MS = 600;
 /** The last gate sits this far left of the price axis, so its violin shows whole. */
 const EDGE = 24;
 
@@ -121,6 +127,8 @@ export class ConeEngine {
   private seen = new Map<string, LegVis>();
   private perfectSeen = new Map<string, boolean>();
   private lastPlacedId: string | null = null;
+  /** When each gate (by round) first showed, so a new one fades in. */
+  private gateSeen = new Map<number, number>();
   // The replay.
   private rp: { line: FocusLine; truth: Pt[]; cone: Cone | null; win: [number, number]; t0: number; step: number; still: boolean; ghosts: GhostDraw[] } | null = null;
   private confetti: { cv: HTMLCanvasElement; parts: { x: number; y: number; vx: number; vy: number; r: number; kind: number }[]; t0: number } | null = null;
@@ -238,6 +246,8 @@ export class ConeEngine {
       this.yTarget = yRange(s.cone, recent, this.yTarget);
       this.applyY(t);
     }
+    // A gate that joins after the first draw fades in; the first gates are just there.
+    for (const g of s.gates) if (!this.gateSeen.has(g.roundIndex)) this.gateSeen.set(g.roundIndex, prev && prev.gates.length && !this.reduced ? t : -Infinity);
     // The x window: sliding with the clock, or frozen on a placed line.
     if (s.window) this.frozenWin = s.window;
     const lastT = s.gates.length ? Math.max(...s.gates.map((g) => g.t)) : 0;
@@ -371,6 +381,7 @@ export class ConeEngine {
     this.yLo.get(t); this.yHi.get(t);
     this.drawCanvas(t);
     this.drawSvg(t);
+    if (this.hooks.onXMap) { const m = this.xMap(); this.hooks.onXMap(m.t0, m.k, this.pw); }
     this.stepConfetti(t);
     if (this.busy(t)) this.kick();
   };
@@ -380,9 +391,13 @@ export class ConeEngine {
     if (this.g || this.rp && !this.rp.still || this.confetti || this.morph) return true;
     if (this.coneTw.active(t) || this.lastGate.active(t) || this.headP.active(t) || this.yLo.active(t) || this.yHi.active(t) || this.xFrozen.active(t) || this.solid.active(t)) return true;
     if (this.revealAt >= 0 && t - this.revealAt < 1100) return true;
+    if (this.st?.gates.some((g) => this.gateIn(g, t) < 1)) return true;
     if (this.yTarget !== this.yr && !this.g) return true;
     return this.dpos.some((d) => d.y.active(t) || d.lo.active(t) || d.hi.active(t) || d.pop.active(t) || (d.stamp.dur > 0 && t - d.stamp.t0 < d.stamp.dur));
   }
+
+  /** How far a gate has faded in, 0 to 1. */
+  private gateIn(g: EngineGate, t: number) { const a = this.gateSeen.get(g.roundIndex) ?? -Infinity; return a === -Infinity ? 1 : clamp((t - a) / GATE_IN_MS, 0, 1); }
 
   /** The page's clock moved: a 1 s tick (or faster in the fast clock). */
   tick() { this.kick(); }
@@ -456,8 +471,11 @@ export class ConeEngine {
     if (!this.rp && !s.loading) {
       const vw = this.W >= 600 ? 12 : 10;
       for (const g of s.gates) {
-        const x = this.X(g.t, m);
+        const x = this.X(g.t, m), fade = this.gateIn(g, t);
         if (x < -20 || x > pw + 20) continue;
+        // A shut gate: a grey lane over it, so it reads as fixed.
+        if (shut(g)) { c.fillStyle = col.bg2; c.globalAlpha = 0.7 * fade; c.fillRect(x - 16, 0, 32, ph); c.globalAlpha = 1; }
+        c.globalAlpha = fade;
         if (g.probs && g.p0 > 0) {
           const pdf = g.probs, top = Math.max(...pdf) || 1;
           c.beginPath();
@@ -467,11 +485,11 @@ export class ConeEngine {
           for (const [y, w] of pts) c.lineTo(x + w, y);
           for (let i = pts.length - 1; i >= 0; i--) c.lineTo(x - pts[i]![1], pts[i]![0]);
           c.closePath();
-          c.fillStyle = col.taxi; c.globalAlpha = (s.dim ? 0.3 : 1) * (g.state === "open" ? 0.24 : 0.12) * reveal; c.fill(); c.globalAlpha = 1;
+          c.fillStyle = col.taxi; c.globalAlpha = (s.dim ? 0.3 : 1) * (g.state === "open" ? 0.24 : 0.12) * reveal * fade; c.fill(); c.globalAlpha = 1;
         }
         const settling = g.state === "closing";
         c.strokeStyle = settling ? col.taxi : col.ink3;
-        c.globalAlpha = settling ? 0.4 + 0.4 * (0.5 + 0.5 * Math.sin((t / 1600) * Math.PI * 2)) : 0.45;
+        c.globalAlpha = (settling ? 0.4 + 0.4 * (this.reduced ? 0.5 : 0.5 + 0.5 * Math.sin((t / 1600) * Math.PI * 2)) : 0.45) * fade;
         c.setLineDash([2, 3]); c.beginPath(); c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, ph); c.stroke(); c.setLineDash([]);
         c.globalAlpha = 1;
       }
@@ -509,6 +527,8 @@ export class ConeEngine {
       if (this.rp && pts.length) { const last = this.truthAt(this.rp.truth, now); if (last !== null) pts.push({ t: now, p: last }); }
       this.drawPolyline(pts, m, col.text, 1, 2, false);
     }
+    // 9. Gate tags: a shut gate says it is shut, with a lock; a gate not priced yet says "soon".
+    if (!this.rp && !s.loading && !s.dim) for (const g of s.gates) this.gateTag(g, m, t);
     c.restore();
 
     // Axes.
@@ -528,6 +548,34 @@ export class ConeEngine {
       if (x < 12 || x > pw + 4 || x - lastX < 34) continue;
       c.fillStyle = col.ink2; c.fillText(this.hooks.fmtTime(g.t), clamp(x, 16, pw - 4), ph + 15); lastX = x;
     }
+  }
+
+  private gateTag(g: EngineGate, m: { t0: number; k: number }, t: number) {
+    const c = this.ctx, col = this.col, isShut = shut(g), soon = !g.probs || g.state === "seeding";
+    if (!isShut && !soon) return;
+    const x0 = this.X(g.t, m);
+    if (x0 < -20 || x0 > this.pw + 20) return;
+    const text = isShut ? (g.state === "locking" ? "closing" : "closed") : "soon";
+    c.font = "700 10px Inter, system-ui, sans-serif";
+    const tw = c.measureText(text).width, lockW = isShut ? 11 : 0, w = tw + lockW + 12, h = 16;
+    // Below the "now" tag, so the two never overlap.
+    const x = clamp(x0, w / 2 + 2, this.pw - w / 2 - 2), y = 26;
+    c.globalAlpha = this.gateIn(g, t);
+    c.fillStyle = col.bg2; c.strokeStyle = col.line; c.lineWidth = 1;
+    c.beginPath(); c.roundRect(x - w / 2, y, w, h, 8); c.fill(); c.stroke();
+    c.fillStyle = isShut ? col.ink2 : col.ink3; c.strokeStyle = col.ink2;
+    let tx = x - w / 2 + 6;
+    if (isShut) {
+      // A small padlock: a body and a shackle.
+      const lx = tx + 4, ly = y + 9;
+      c.lineWidth = 1.3;
+      c.strokeRect(lx - 3.5, ly - 1, 7, 5);
+      c.beginPath(); c.arc(lx, ly - 1.5, 2.2, Math.PI, 0); c.stroke();
+      tx += lockW;
+    }
+    c.textAlign = "left"; c.textBaseline = "middle";
+    c.fillText(text, tx, y + h / 2 + 0.5);
+    c.globalAlpha = 1;
   }
 
   private drawOutline(m: { t0: number; k: number }, now: number) {
@@ -598,13 +646,16 @@ export class ConeEngine {
   // ── svg ────────────────────────────────────────────────────────────────────
 
   /** The line on top: the draft while drawing, else the placed line, else the replayed one. */
-  private focus(t: number): { start: Pt; legs: FocusLeg[]; placed: boolean; perfect: boolean } | null {
+  /** `slots[k]`: the gate (0 to 3) leg k sits on. A draft can skip a gate, so leg k is not always gate k. */
+  private focus(t: number): { start: Pt; legs: FocusLeg[]; slots: number[]; placed: boolean; perfect: boolean } | null {
     const s = this.st!;
-    if (this.rp) return { start: this.rp.line.start, legs: this.replayLegs(t), placed: true, perfect: this.rp.line.perfect && this.replayDone(t) };
+    const same = (legs: FocusLeg[]) => legs.map((_, k) => k);
+    if (this.rp) { const legs = this.replayLegs(t); return { start: this.rp.line.start, legs, slots: same(legs), placed: true, perfect: this.rp.line.perfect && this.replayDone(t) }; }
     if (s.drafting && this.draft.some((d) => d.price !== null)) {
       const now = this.nowT();
+      const slots = this.draft.flatMap((d, i) => (s.gates[i] && d.price !== null ? [i] : []));
       return {
-        start: { t: now, p: this.headP.get(t) || (s.price ?? 0) }, placed: false, perfect: false,
+        start: { t: now, p: this.headP.get(t) || (s.price ?? 0) }, placed: false, perfect: false, slots,
         legs: this.draft.map((d, i) => {
           const g = s.gates[i];
           if (!g || d.price === null) return null;
@@ -616,7 +667,7 @@ export class ConeEngine {
         }).filter((x): x is FocusLeg => !!x),
       };
     }
-    if (s.placed && !s.drafting) return { start: s.placed.start, legs: s.placed.legs, placed: true, perfect: s.placed.perfect };
+    if (s.placed && !s.drafting) return { start: s.placed.start, legs: s.placed.legs, slots: same(s.placed.legs), placed: true, perfect: s.placed.perfect };
     return null;
   }
 
@@ -649,10 +700,10 @@ export class ConeEngine {
       el.gaps.forEach((g) => (g.style.display = "none"));
       return;
     }
-    const legs = f.legs;
+    const legs = f.legs, slots = f.slots;
     const drafting = !f.placed;
-    // Node heights: the draft's own tweened y; placed legs straight from the price.
-    const ys = legs.map((l, i) => (drafting ? this.dpos[i]!.y.get(t) : this.Y(l.price)));
+    // Node heights: the draft's own tweened y (kept per gate); placed legs straight from the price.
+    const ys = legs.map((l, k) => (drafting ? this.dpos[slots[k]!]!.y.get(t) : this.Y(l.price)));
     const xs = legs.map((l) => this.X(l.t, m));
     const x0 = this.X(f.start.t, m), y0 = this.Y(f.start.p);
     // The line: a monotone spline through the start and the nodes.
@@ -686,8 +737,8 @@ export class ConeEngine {
     // The ribbon: your ranges joined smoothly, from nothing at the start.
     // An out or dropped point cuts the ribbon: it pinches to the line there.
     const cut = (l: FocusLeg) => l.state === "out" || l.dropped;
-    const bl = legs.map((l, i) => (cut(l) ? ys[i]! : drafting ? this.dpos[i]!.lo.get(t) : this.Ycl(l.lo)));
-    const bh = legs.map((l, i) => (cut(l) ? ys[i]! : drafting ? this.dpos[i]!.hi.get(t) : this.Ycl(l.hi)));
+    const bl = legs.map((l, k) => (cut(l) ? ys[k]! : drafting ? this.dpos[slots[k]!]!.lo.get(t) : this.Ycl(l.lo)));
+    const bh = legs.map((l, k) => (cut(l) ? ys[k]! : drafting ? this.dpos[slots[k]!]!.hi.get(t) : this.Ycl(l.hi)));
     const sh = monotone(sx, order.map((i) => (i === 0 ? y0 : bh[i - 1]!)));
     const slo = monotone(sx, order.map((i) => (i === 0 ? y0 : bl[i - 1]!)));
     const up: [number, number][] = [], dn: [number, number][] = [];
@@ -696,11 +747,12 @@ export class ConeEngine {
     el.ribbon.setAttribute("d", `${this.pathOf(up)} L${dn.reverse().map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" L")} Z`);
     el.ribbon.style.display = clipTo < 0 ? "none" : "";
 
-    // Brackets and nodes.
+    // Brackets and nodes: node i belongs to gate i (its handle, its keys, its cell), whichever leg sits there.
+    const legAt = new Map(slots.map((g, k) => [g, k]));
     for (let i = 0; i < 4; i++) {
-      const b = el.brackets[i]!, n = el.nodes[i]!, gp = el.gaps[i]!, l = legs[i];
-      if (!l) { b.style.display = n.style.display = gp.style.display = "none"; continue; }
-      const x = xs[i]!, y = ys[i]!, yl = bl[i]!, yh = bh[i]!;
+      const b = el.brackets[i]!, n = el.nodes[i]!, gp = el.gaps[i]!, k = legAt.get(i), l = k === undefined ? undefined : legs[k];
+      if (!l || k === undefined) { b.style.display = n.style.display = gp.style.display = "none"; continue; }
+      const x = xs[k]!, y = ys[k]!, yl = bl[k]!, yh = bh[k]!;
       const grow = drafting ? this.dpos[i]!.pop.get(t) : 1;
       const hide = clipTo < x - 1;
       b.style.display = hide || l.dropped || l.state === "out" ? "none" : "";
@@ -713,7 +765,7 @@ export class ConeEngine {
       if (d.stamp.dur > 0) { const w = (t - d.stamp.t0) / d.stamp.dur; if (w >= 1) d.stamp.dur = 0; else if (w > 0) sc *= 1 + 0.25 * Math.sin(Math.PI * w); }
       if (this.st!.selected === i && drafting) sc *= 1.2;
       n.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${sc.toFixed(3)})`);
-      const st = this.rp ? this.rp.line.legs[i] && this.replayVis(i, t) : l.state;
+      const st = this.rp ? this.rp.line.legs[k] && this.replayVis(k, t) : l.state;
       n.setAttribute("class", `cone-node s-${st} ${l.hollow ? "hollow" : ""} ${l.dropped ? "dropped" : ""} ${this.st!.selected === i && drafting ? "sel" : ""}`);
       // The countdown arc to the lock, or the spinner while settling.
       const arc = n.querySelector("[data-arc]") as SVGPathElement, glyph = n.querySelector("[data-glyph]") as SVGPathElement;
@@ -869,14 +921,15 @@ export class ConeEngine {
     let best = -1, bd = 22;
     this.draft.forEach((d, i) => {
       const g = s.gates[i];
-      if (!g || d.price === null) return;
+      // Only a gate that still takes a point has a handle.
+      if (!g || d.price === null || !drawable(g)) return;
       const dd = Math.hypot(this.X(g.t, m) - x, this.dpos[i]!.y.v - y);
       if (dd <= bd) { bd = dd; best = i; }
     });
     // A picked node takes the drag anywhere in its 64 px column.
     if (best < 0 && s.selected !== null && this.draft[s.selected]?.price != null) {
       const g = s.gates[s.selected];
-      if (g && Math.abs(this.X(g.t, m) - x) <= 32) best = s.selected;
+      if (g && drawable(g) && Math.abs(this.X(g.t, m) - x) <= 32) best = s.selected;
     }
     return best;
   }
@@ -918,7 +971,7 @@ export class ConeEngine {
 
   private move = (e: PointerEvent) => {
     const p = this.local(e);
-    if (!this.g) { if (e.pointerType === "mouse" && !e.buttons) this.cross(p); return; }
+    if (!this.g) { if (e.pointerType === "mouse" && !e.buttons) { this.cross(p); this.cursorAt(p); } return; }
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, p);
     const g = this.g, s = this.st!;
     if (g.kind === "pinch" && g.pinch && this.pointers.size >= 2) {
@@ -1026,7 +1079,15 @@ export class ConeEngine {
     this.kick();
   };
 
-  private leave = () => { if (!this.g) this.cross(null); };
+  private leave = () => { if (!this.g) { this.cross(null); this.svg.style.cursor = ""; } };
+
+  /** Over a shut gate the pointer says no: that close takes no point. */
+  private cursorAt(p: { x: number; y: number }) {
+    const s = this.st;
+    let no = false;
+    if (s && s.drafting && !this.rp && p.y <= this.ph) { const m = this.xMap(); no = s.gates.some((g) => shut(g) && Math.abs(this.X(g.t, m) - p.x) <= 16); }
+    this.svg.style.cursor = no ? "not-allowed" : "";
+  }
 
   private wheel = (e: WheelEvent) => {
     if (!e.shiftKey || !this.st?.drafting) return;

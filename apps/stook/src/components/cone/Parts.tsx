@@ -1,6 +1,6 @@
 // The Cone's smaller pieces: the bot strip, the gate readout, the dock, the
 // result, Ghost Race and how it works.
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ConnectWallet } from "../ConnectWallet";
 import { hm, mmss, money, multText, rangeText, ghostSoFar, type GhostLine, type LegResult } from "./model";
 import type { SureName } from "./pathApi";
@@ -31,13 +31,14 @@ export interface CellView {
   countdown: string | null;
 }
 
-export function Readout(p: { cells: CellView[]; selected: number | null; onSelect(i: number | null): void; onStep(i: number, d: number): void }) {
+/** One cell per gate, in the chart's order. On a wide screen the page moves each cell under its gate (`--cx`). */
+export const Readout = forwardRef<HTMLDivElement, { cells: CellView[]; selected: number | null; onSelect(i: number | null): void; onStep(i: number, d: number): void }>(function Readout(p, ref) {
   return (
-    <div className="cone-readout" role="group" aria-label="Your four points">
+    <div className="cone-readout" role="group" aria-label={`Your ${p.cells.length} points`} ref={ref}>
       {p.cells.map((c, i) => {
         const sel = p.selected === i && c.kind === "draft";
         return (
-          <div key={i} className={`cone-cell k-${c.kind} ${sel ? "sel" : ""}`}>
+          <div key={c.t} className={`cone-cell k-${c.kind} ${sel ? "sel" : ""}`} data-t={c.t}>
             <button type="button" className="cone-cell-b" onClick={() => p.onSelect(sel ? null : i)} disabled={c.kind !== "draft"} aria-pressed={sel}
               aria-label={`${hm(c.t)} close. ${cellLabel(c)}`}>
               <span className="cone-cell-t"><span>{hm(c.t)}{glyph(c.kind)}</span>{!sel && <CellTag c={c} />}</span>
@@ -54,7 +55,7 @@ export function Readout(p: { cells: CellView[]; selected: number | null; onSelec
       })}
     </div>
   );
-}
+});
 
 const glyph = (k: CellView["kind"]) => k === "hit" ? <i className="g up" aria-hidden="true">✓</i> : k === "miss" ? <i className="g down" aria-hidden="true">✕</i> : k === "locked" || k === "out" || k === "closing" ? <svg className="g" viewBox="-5 -6 10 11" width="10" height="11" aria-hidden="true"><path d="M-3.5-0.5h7v5h-7zM-2-0.5v-2a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg> : null;
 
@@ -62,7 +63,7 @@ function cellLabel(c: CellView): string {
   if (c.kind === "hit" && c.result?.closed) return `Hit. Closed ${money(c.result.closed)}.`;
   if (c.kind === "miss" && c.result?.closed) return `Miss. Closed ${money(c.result.closed)}.`;
   if (c.kind === "out") return "Locked. Not placed.";
-  if (c.kind === "closing") return "Closing. Too late to draw here.";
+  if (c.kind === "closing") return "Closed. No call here.";
   if (c.kind === "void") return "Void. Spend back.";
   return c.range ? `${c.range}. ${c.chance !== null ? `${Math.round(c.chance * 100)}% chance.` : ""}` : "No point yet.";
 }
@@ -78,7 +79,7 @@ function cellRows(c: CellView): { tag: ReactNode; mid: ReactNode; foot: ReactNod
     case "void": return { tag: <em>Void</em>, mid: "no result", foot: <small>spend back</small> };
     case "empty": return { tag: null, mid: <span className="dim">draw here</span>, foot: null };
     case "soon": return { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
-    case "closing": return { tag: null, mid: <span className="dim">closing</span>, foot: <small>too late</small> };
+    case "closing": return { tag: null, mid: <span className="dim">Closed</span>, foot: <small>no call</small> };
     case "draft": return { tag: <em className="roll" key={String(c.chance)}>{c.chance !== null ? `${Math.round(c.chance * 100)}%` : ""}</em>, mid: c.range, foot: c.mult ? <span className="roll" key={c.mult.toFixed(1)}>pays {multText(c.mult)}</span> : " ", cls: "up" };
     default: return { tag: <em className={c.kind === "late" ? "down" : ""}>{c.kind === "open" ? "Placed" : c.kind === "locked" ? "Locked" : c.kind === "late" ? "Late" : "Settling"}</em>, mid: c.range, foot: c.countdown ?? " " };
   }
@@ -250,17 +251,17 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
 
 // ── how it works ─────────────────────────────────────────────────────────────
 
-export function HowCone() {
+export function HowCone({ anchor, coin }: { anchor: string; coin: string }) {
   return (
     <details className="cone-how card">
       <summary><h2>How it works</h2></summary>
       <ol>
-        <li>Read the cone. It is the crowd's forecast for ZEC. The darker gold is where most money says the price will be.</li>
+        <li>Read the cone. It is the crowd's forecast for {anchor}. The darker gold is where most money says the price will be.</li>
         <li>Draw one line. It crosses four points: the next four quarter-hour closes.</li>
         <li>Pick how sure you are. Narrow points pay more. Wide points hit more. One signature places all four.</li>
         <li>Each point pays on its own. Hit 2 of 4 and you collect for 2. Hit all 4 for a perfect line.</li>
       </ol>
-      <p className="cone-fine">You pay in ZCAT. Each point is its own call in its own round. A gate stops taking new points 90 s before its lock, and calls lock 2.5 min before each close. You can sell an open point any time before its lock. Rounds settle on the CoinGecko price of ZEC posted on chain. Between the closes the cone is drawn smooth. Only the four points pay.</p>
+      <p className="cone-fine">You pay in {coin}. Each point is its own call in its own round. A gate stops taking new points 90 s before its lock, and calls lock 2.5 min before each close. You can sell an open point any time before its lock. Rounds settle on the CoinGecko price of {anchor} posted on chain. Between the closes the cone is drawn smooth. Only the four points pay.</p>
     </details>
   );
 }

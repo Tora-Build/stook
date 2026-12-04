@@ -6,6 +6,7 @@
 //   ?mock=3   fast clock: 1 minute = 1 second
 //   ?mock=result / ?mock=perfect   a finished line, played back
 //   ?mock=soon / ?mock=loading   the warming-up and loading states
+//   ?mock=closing   the first gate shuts 5 s after load (its last 90 s before the lock)
 import type { HeldCall, RushCol, RushData } from "../../hooks/useRush";
 import { buildCone } from "../../lib/cone";
 import { MOCK_USD, mockPrice, mockRound, quoteSpend, spreadUsd, type RushRound } from "../../lib/rushGrid";
@@ -14,19 +15,24 @@ import type { Pt } from "./engine";
 import type { GhostLine, PlacedLine } from "./model";
 import type { SavedLine } from "./yours";
 
-export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading";
+export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading" | "closing";
 
 export function coneMock(search: string): ConeMock {
   if (!import.meta.env.DEV) return 0;
   const v = new URLSearchParams(search).get("mock");
   if (!v) return 0;
-  return v === "2" ? 2 : v === "3" ? 3 : v === "result" || v === "perfect" || v === "soon" || v === "loading" ? v : 1;
+  return v === "2" ? 2 : v === "3" ? 3 : v === "result" || v === "perfect" || v === "soon" || v === "loading" || v === "closing" ? v : 1;
 }
 
 /** Seconds, as the page's clock reads them. The fast clock runs 60 times as fast from page load. */
 export function makeClock(mode: ConeMock): () => number {
-  if (!import.meta.env.DEV || mode !== 3) return () => Date.now() / 1000;
   const r0 = Date.now() / 1000;
+  if (import.meta.env.DEV && mode === "closing") {
+    // The next close locks 150 s before it; a gate stops taking points 90 s before the lock. Start 5 s before that.
+    const close = Math.floor(r0 / 900) * 900 + 900, t1 = close - 150 - 90 - 5;
+    return () => t1 + (Date.now() / 1000 - r0);
+  }
+  if (!import.meta.env.DEV || mode !== 3) return () => Date.now() / 1000;
   // Start a minute after a close, so the first gate is still open.
   const t0 = Math.floor(r0 / 900) * 900 + 60;
   return () => t0 + (Date.now() / 1000 - r0) * 60;

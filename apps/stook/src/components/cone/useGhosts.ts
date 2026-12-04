@@ -2,15 +2,16 @@
 // in practice mode). It loads after the game, and a missing route reads as
 // "no lines yet".
 import { useMemo } from "react";
+import type { PublicKey } from "@solana/web3.js";
 import { useQuery } from "@tanstack/react-query";
-import { rushSeries } from "../../lib/rush";
 import { mockGhosts } from "./mock";
 import type { GhostLine } from "./model";
 
-export function useGhosts(now: number, practice: boolean, enabled: boolean): GhostLine[] | null {
+/** The best lines of one table's series (`seriesKey`). */
+export function useGhosts(seriesKey: PublicKey | null, now: number, practice: boolean, enabled: boolean): GhostLine[] | null {
   // The window ends on the last quarter-hour close, so every fetch in a quarter asks the same URL and the caches hit.
   const hour = Math.floor(now / 900);
-  const series = useMemo(() => (practice ? null : rushSeries()?.toBase58() ?? null), [practice]);
+  const series = useMemo(() => (practice ? null : seriesKey?.toBase58() ?? null), [practice, seriesKey]);
   const q = useQuery({
     queryKey: ["cone-lines", series, hour],
     enabled: enabled && !practice && !!series,

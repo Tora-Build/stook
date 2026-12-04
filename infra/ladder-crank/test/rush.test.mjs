@@ -11,6 +11,7 @@ import { geckoPrices, geckoRouted } from "../src/gecko.mjs";
 import {
   rushToCreate, parseRushSeries, roundSpan, txFee, decodeLadderBrief, decodePostedSlice, LADDER_BRIEF_SLICE, POSTED_SLICE,
   postedMaxAge, createStats, RUSH_DEPOSIT_DEFAULT, potState, potLine, potPausedNote, parseRushHouse,
+  parseRushHours, rushHoursFrom, roundInHours, nextHoursStart, newYorkLabel,
 } from "../src/rush.mjs";
 
 const key = () => Keypair.generate().publicKey;
@@ -73,8 +74,10 @@ test("RUSH_SERIES, fees, slices", () => {
 });
 
 /** A chain of mocks around one rush series. `log` records every write, in order. */
-function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, now = T0 + 30n, rush = true, hermes, rushHouse = false, notify, houses = [] } = {}) {
+function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, now = T0 + 30n, rush = true, hermes, rushHouse = false, notify, houses = [], more = [], keeperOver = {} } = {}) {
   const payer = Keypair.generate(), S = key();
+  // More 15-minute series in RUSH_SERIES (another coin's table): [key, series].
+  const others = more.map((x) => [key(), x]);
   const log = [], posted = new Set(), scans = { positions: 0, ladderReads: 0 };
   const mint = { owner: TOKEN_2022_PROGRAM_ID, data: Object.assign(new Uint8Array(82), { 44: 9 }) };
   const accounts = new Map([
@@ -83,6 +86,12 @@ function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, no
     [stook.deriveProtocolConfig().toBase58(), { data: { treasury: key() } }],
     [stook.deriveMintApproval(s.quoteMint).toBase58(), { data: new Uint8Array(1) }],
     [getAssociatedTokenAddressSync(s.quoteMint, payer.publicKey, false, TOKEN_2022_PROGRAM_ID).toBase58(), { data: new Uint8Array(165) }],
+    ...others.flatMap(([k, x]) => [
+      [k.toBase58(), { data: x }],
+      [x.quoteMint.toBase58(), mint],
+      [stook.deriveMintApproval(x.quoteMint).toBase58(), { data: new Uint8Array(1) }],
+      [getAssociatedTokenAddressSync(x.quoteMint, payer.publicKey, false, TOKEN_2022_PROGRAM_ID).toBase58(), { data: new Uint8Array(165) }],
+    ]),
     ...extra,
   ]);
   const all = Object.values(ladders).flat();
@@ -92,7 +101,7 @@ function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, no
     classifyMint: () => ({ transferFee: undefined }), maxGrossFor: (seed) => seed, ...sdkOver,
   };
   const keeper = createKeeper({
-    payer, sdk, rush: rush ? new Set([S.toBase58()]) : new Set(), rushHouse, notify, priority: 1_000, nowSecs: () => now,
+    payer, sdk, rush: rush ? new Set([S.toBase58(), ...others.map(([k]) => k.toBase58())]) : new Set(), rushHouse, notify, priority: 1_000, nowSecs: () => now, ...keeperOver,
     connection: { async getAccountInfo(k) { if (all.some((l) => l.pubkey.equals(k))) scans.ladderReads++; return accounts.get(k.toBase58()) ?? null; } },
     scanner: {
       async getProgramAccounts(_p, { filters }) {
@@ -112,7 +121,7 @@ function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, no
     sendTx: async (tx) => { log.push(...kinds(tx).map((k) => `send ${k}`)); return "sig"; },
     postAndConsume: async (vaas, _f, makeIxs) => { log.push(`post ${kindOf(makeIxs(key())[0])}${vaas.posted.exists ? "" : " +account"}`); posted.add(vaas.posted.at); return "sig"; },
   });
-  return { keeper, log, payer, S, accounts, scans, posted };
+  return { keeper, log, payer, S, accounts, scans, posted, others };
 }
 
 const round = (over) => ({ pubkey: key(), creator: key(), feedId, stepBps: 100, p0Expo: -8, openPositions: 0, openTranches: 0, feesCreator: 0n, feesProtocol: 0n, ...over });
@@ -303,8 +312,8 @@ test("RUSH_HOUSE=1: a 15-minute round is started from the pot, 1% of it, with no
   assert.ok(started[0].r.house.equals(stook.deriveHouse(w.S)) && started[0].r.series.equals(w.S) && started[0].c.equals(w.payer.publicKey));
   assert.deepEqual(w.log, ["send houseStart"]);
   assert.equal(w.keeper.stats.today().created, 1);
-  // The health line shows the pot.
-  assert.match(w.keeper.line(), /; pot: 100,000 ZCAT, 4 live \(4,000 in rounds\), peak 0\.0%, ok$/);
+  // The health line shows the series and its pot.
+  assert.match(w.keeper.line(), /; ZCAT 15m: 1 made today, pot: 100,000 ZCAT, 4 live \(4,000 in rounds\), peak 0\.0%, ok$/);
 });
 
 test("a round the pot may not start is skipped, logged once, and not a failure; a pause is told once", async () => {
@@ -408,4 +417,65 @@ test("the pot's health segment and its pause note", () => {
   assert.equal(paused.paused, true);
   assert.match(potLine(paused, 9, "ZCAT"), /PAUSED, rearm needed, queue waits for the drain$/);
   assert.match(potPausedNote(paused, 9, "ZCAT"), /50\.0% under its peak/);
+});
+
+// ── two tables, and trading hours ────────────────────────────────────────────
+
+const nvdaFeed = stook.postedFeedId("nvidia-xstock");
+
+test("two series: each its own pot or deposit, and one health segment each", async () => {
+  const started = [], created = [];
+  const si = series({ feedId: nvdaFeed });
+  const w = potWorld({ more: [si], sdkOver: {
+    houseStartIx: (r, c, i) => { started.push(r.series.toBase58()); return stook.houseStartIx(r, c, i); },
+    createLadderIx: (a) => { created.push(a.series.toBase58()); return stook.createLadderIx(a); },
+  } });
+  assert.equal(await silenced(() => w.keeper.pass()), 0);
+  // ZCAT has a pot, SI has none yet: SI keeps our deposit.
+  assert.deepEqual(started, [w.S.toBase58()]);
+  assert.deepEqual(created, [w.others[0][0].toBase58()]);
+  const line = w.keeper.line();
+  assert.match(line, /; ZCAT 15m: 1 made today, pot: 100,000 ZCAT/);
+  assert.match(line, /; SI 15m: 1 made today, deposit 1000 a round/);
+});
+
+test("RUSH_HOURS: parsed in New York time; a round must fit inside them on a trading day", () => {
+  assert.equal(parseRushHours(""), null);
+  assert.equal(parseRushHours("always"), null);
+  assert.deepEqual(parseRushHours("09:30-16:00"), { from: 570, to: 960, text: "09:30-16:00" });
+  assert.throws(() => parseRushHours("16:00-09:30"));
+  assert.throws(() => parseRushHours("9-4"));
+  assert.deepEqual([...rushHoursFrom({ RUSH_HOURS_SI: "09:30-16:00", RUSH_HOURS_ZCAT: "", OTHER: "x" }).keys()], ["SI"]);
+  const h = parseRushHours("09:30-16:00");
+  const at = (y, m, d, hh, mm) => BigInt(Date.UTC(y, m - 1, d, hh, mm) / 1000);
+  // Friday 4 Dec 2026, New York on EST (UTC-5): 9:30 is 14:30 UTC.
+  assert.equal(roundInHours(stook, h, at(2026, 12, 4, 14, 30), at(2026, 12, 4, 15, 30)), true, "the first round");
+  assert.equal(roundInHours(stook, h, at(2026, 12, 4, 20, 0), at(2026, 12, 4, 21, 0)), true, "the last one settles at 16:00");
+  assert.equal(roundInHours(stook, h, at(2026, 12, 4, 14, 15), at(2026, 12, 4, 15, 15)), false, "opens before 9:30");
+  assert.equal(roundInHours(stook, h, at(2026, 12, 4, 20, 15), at(2026, 12, 4, 21, 15)), false, "settles after 16:00");
+  assert.equal(roundInHours(stook, h, at(2026, 12, 5, 14, 30), at(2026, 12, 5, 15, 30)), false, "Saturday");
+  assert.equal(roundInHours(stook, h, at(2026, 12, 25, 14, 30), at(2026, 12, 25, 15, 30)), false, "Christmas");
+  // Summer time (UTC-4): 9:30 is 13:30 UTC.
+  assert.equal(roundInHours(stook, h, at(2026, 7, 6, 13, 30), at(2026, 7, 6, 14, 30)), true);
+  assert.equal(roundInHours(stook, null, at(2026, 12, 5, 3, 0), at(2026, 12, 5, 4, 0)), true, "no hours: always");
+  // Friday after the close: Monday 9:30.
+  const next = nextHoursStart(stook, h, at(2026, 12, 4, 21, 5));
+  assert.equal(next, Number(at(2026, 12, 7, 14, 30)));
+  assert.equal(newYorkLabel(next), "Mon 9:30 AM New York");
+  assert.equal(nextHoursStart(stook, h, at(2026, 12, 4, 15, 0)), null, "on now");
+});
+
+test("RUSH_HOURS_SI: no SI round outside its hours, one inside; ZCAT is not held to them", async () => {
+  // T0 is 07:45 UTC on a Friday, 2:45 AM in New York.
+  const si = series({ feedId: nvdaFeed });
+  const closed = world({ s: si, now: T0 - 300n, keeperOver: { rushHours: rushHoursFrom({ RUSH_HOURS_SI: "09:30-16:00" }) } });
+  assert.equal(await silenced(() => closed.keeper.pass()), 0);
+  assert.deepEqual(closed.log, [], "closed: nothing made");
+  assert.match(closed.keeper.line(), /SI 15m: 0 made today, closed until Fri 9:30 AM New York/);
+  const open = world({ s: si, now: T0 - 300n, keeperOver: { rushHours: rushHoursFrom({ RUSH_HOURS_SI: "00:00-24:00" }) } });
+  assert.equal(await silenced(() => open.keeper.pass()), 0);
+  assert.deepEqual(open.log, ["send create"]);
+  const zcat = world({ now: T0 - 300n, keeperOver: { rushHours: rushHoursFrom({ RUSH_HOURS_SI: "09:30-16:00" }) } });
+  assert.equal(await silenced(() => zcat.keeper.pass()), 0);
+  assert.deepEqual(zcat.log, ["send create"]);
 });

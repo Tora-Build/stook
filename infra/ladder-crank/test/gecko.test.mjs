@@ -135,3 +135,31 @@ test("spot: the live quote in the posted exponent, cached, null without a quote"
   assert.match(calls[0].url, /simple\/price\?ids=zcash&vs_currencies=usd&include_last_updated_at=true/);
   assert.equal(await make({}).spot("zcash"), null);
 });
+
+test("one quote request answers two coins (two Cone tables share it)", async () => {
+  calls = [];
+  const body = { zcash: { usd: 512, last_updated_at: NOW - 30 }, "nvidia-xstock": { usd: 180, last_updated_at: NOW - 40 } };
+  // CoinGecko answers only the ids asked for.
+  const get = async (url, init) => {
+    calls.push({ url, init });
+    const ids = new URL(url).searchParams.get("ids").split(",");
+    return { ok: true, status: 200, json: async () => Object.fromEntries(ids.map((i) => [i, body[i]])) };
+  };
+  const g = geckoPrices(empty, { now: () => NOW, get });
+  await g.spot("zcash");
+  await g.spot("nvidia-xstock");
+  assert.equal(calls.length, 2, "a new coin joins the next request");
+  assert.match(calls[1].url, /ids=nvidia-xstock,zcash&/);
+  // From now on, both coins come in one request per 20 s.
+  assert.equal((await g.spot("zcash")).price, 51_200_000_000n);
+  assert.equal((await g.spot("nvidia-xstock")).price, 18_000_000_000n);
+  assert.equal(calls.length, 2);
+});
+
+test("a prefetch window that already covers the closes is not asked again", async () => {
+  const at = NOW - 3600 - (NOW % 900);
+  const g = make({ prices: [] }, { now: NOW });
+  assert.equal(await g.prefetch(ZEC, [at - 900, at]), 1);
+  assert.equal(await g.prefetch(ZEC, [at]), 0, "the 15-minute series of the same coin reuses the window");
+  assert.equal(calls.length, 1);
+});

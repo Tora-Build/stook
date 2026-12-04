@@ -46,6 +46,28 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   }
   const history = async (id, from, to, ttl) => (await ask(`/coins/${id}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`, ttl)).prices ?? [];
 
+  // Live quotes: one /simple/price request answers every coin asked about in
+  // the last ten minutes, so two Cone tables (ZEC and NVDAx) cost one request
+  // per 20 s, not two. Requests in flight are shared.
+  const QUOTE_KEEP_MS = 600_000;
+  const quoteIds = new Map(); // coin id → last asked (ms)
+  let quotes = { until: 0, v: {} }, inflight = null;
+  async function quote(id) {
+    const t = Date.now();
+    quoteIds.set(id, t);
+    if (quotes.until > t && id in quotes.v) return quotes.v[id];
+    if (inflight?.ids.includes(id)) return (await inflight.p)[id];
+    for (const [k, at] of quoteIds) if (t - at > QUOTE_KEEP_MS) quoteIds.delete(k);
+    const ids = [...quoteIds.keys()].sort();
+    const p = ask(`/simple/price?ids=${ids.join(",")}&vs_currencies=usd&include_last_updated_at=true`, CACHE_MS);
+    inflight = { ids, p };
+    try {
+      const v = (await p) ?? {};
+      quotes = { until: Date.now() + CACHE_MS, v };
+      return v[id];
+    } finally { if (inflight?.p === p) inflight = null; }
+  }
+
   // Five-minute points fetched for many closes at once (`prefetch`), by coin.
   const windows = new Map();
   const recentTtl = (age) => (age < FRESH_SECS ? FRESH_CACHE_MS : age < 2 * 3600 ? CACHE_MS : PAST_CACHE_MS);
@@ -82,7 +104,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   async function livePrice(id) {
     const minute = (s) => Math.floor(s / 60) * 60;
     const fresh = (s) => now() - s >= 0 && now() - s < MAX_GAP_SECS && minute(s) <= now() - 20;
-    const q = (await ask(`/simple/price?ids=${id}&vs_currencies=usd&include_last_updated_at=true`, CACHE_MS))[id];
+    const q = await quote(id);
     const at = q?.last_updated_at;
     if (q?.usd > 0 && fresh(at) && minute(at) % 300) return [minute(at), q.usd];
     if (!(q?.usd > 0)) log(`coingecko: ${id} has no quote`);
@@ -111,6 +133,10 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     const newest = Math.max(...recent);
     recent = recent.filter((a) => a >= newest - WINDOW_SPAN_SECS);
     const from = Math.min(...recent) - 600, to = newest + 900;
+    // Two series of one coin (ZCAT's daily and 15-minute) share a window that
+    // already covers these closes.
+    const w = windows.get(id);
+    if (w && w.until > Date.now() && w.from <= from && to <= w.to) return 0;
     const ttl = recentTtl(t - newest);
     const points = await history(id, from, to, ttl);
     windows.set(id, { from, to, points, askedAt: t, until: Date.now() + ttl });
@@ -119,11 +145,11 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
 
   /**
    * The live quote for a coin id (the odds bot): `{ price, expo, publishTime }`
-   * in the posted exponent, or null when CoinGecko has none. Cached 20 s, so
-   * many rounds of one coin cost one request.
+   * in the posted exponent, or null when CoinGecko has none. Cached 20 s, and
+   * one request answers every coin (`quote`).
    */
   async function spot(id) {
-    const q = (await ask(`/simple/price?ids=${id}&vs_currencies=usd&include_last_updated_at=true`, CACHE_MS))[id];
+    const q = await quote(id);
     if (!(q?.usd > 0) || !(q?.last_updated_at > 0)) return null;
     return { price: raw(q.usd), expo: stook.POSTED_EXPONENT, publishTime: Number(q.last_updated_at) };
   }

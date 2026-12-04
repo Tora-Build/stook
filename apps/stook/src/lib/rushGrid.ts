@@ -108,3 +108,28 @@ export function mockRound(i: number, now: number): MockRound {
     quote: { curve, b, feeBps: stook.LADDER_FEE_BPS, decimals: MOCK_DECIMALS, opensAt: BigInt(opensAt), locksAt: BigInt(locksAt), settlesAt: BigInt(settlesAt), sharedVault: true },
   };
 }
+
+// ── the Cone's tables (VITE_CONE_SERIES) ─────────────────────────────────────
+
+/** One Cone table as the build names it: the coin calls are paid in, its 15-minute series, the price it follows. */
+export interface ConeTableSpec { sym: string; series: string | null; anchor: string | null }
+
+/**
+ * VITE_CONE_SERIES: a JSON list of {sym, series, anchor}. Bad JSON, a non-list,
+ * or entries without a symbol are skipped. A symbol listed twice keeps its first
+ * entry. Nothing usable gives `fallback` (the ZCAT table).
+ */
+export function parseConeSeries(raw: string | undefined | null, fallback: ConeTableSpec[]): ConeTableSpec[] {
+  let v: unknown;
+  try { v = JSON.parse(raw || "null"); } catch { return fallback; }
+  if (!Array.isArray(v)) return fallback;
+  const out: ConeTableSpec[] = [];
+  for (const e of v) {
+    if (!e || typeof e !== "object") continue;
+    const o = e as Record<string, unknown>;
+    const sym = typeof o.sym === "string" ? o.sym.trim().toUpperCase() : "";
+    if (!sym || out.some((x) => x.sym === sym)) continue;
+    out.push({ sym, series: typeof o.series === "string" && o.series.trim() ? o.series.trim() : null, anchor: typeof o.anchor === "string" && o.anchor.trim() ? o.anchor.trim() : null });
+  }
+  return out.length ? out : fallback;
+}

@@ -37,13 +37,18 @@
 //   HISTORY_RPC_URL      RPC for that history (getSignaturesForAddress,
 //                        getTransaction); default LEDGER_RPC_URL, then RPC_URL
 //   SCAN_RPC_URL, WS_URL default to devnet's public endpoints: set both on mainnet
-//   RUSH_SERIES          15-minute rounds: series keys (comma separated) whose rounds the keeper
-//                        makes and funds itself, with no house (src/rush.mjs). Others
-//                        keep their house flow.
+//   RUSH_SERIES          15-minute rounds: series keys (comma separated, any number of coins)
+//                        whose rounds the keeper makes and funds itself (src/rush.mjs).
+//                        Others keep their house flow.
 //   RUSH_DEPOSIT         the keeper's deposit per 15-minute round, in whole tokens (default 1000)
-//   RUSH_HOUSE=1         fund each 15-minute round from the series' shared pot (its house,
+//   RUSH_HOUSE=1         fund each 15-minute round from its series' shared pot (its house,
 //                        `house_start`: 1% of the pot a round, no transfer) instead of a
-//                        deposit of our own. A series with no pot yet keeps the deposit.
+//                        deposit of our own. Each series apart: one with no pot yet keeps
+//                        the deposit.
+//   RUSH_HOURS_<COIN>    e.g. RUSH_HOURS_SI=09:30-16:00: make that coin's 15-minute rounds
+//                        only inside these New York hours, on NYSE trading days (each
+//                        round's whole hour inside them). Unset: all day, every day. A
+//                        series key in place of the coin works too.
 
 import { appendFileSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -65,6 +70,7 @@ import {
   parseRushSeries, rushToCreate, RUSH_DEPOSIT_DEFAULT, POSTED_DISCRIMINATOR, POSTED_SLICE, postedMaxAge, decodePostedSlice, closePostedIx,
   LADDER_BRIEF_SLICE, decodeLadderBrief, roundRent, trancheRent, postedRent, txFee, createStats,
   parseRushHouse, potRoundRent, ladderRent, potState, potLine, potPausedNote,
+  rushHoursFrom, roundInHours, nextHoursStart, newYorkLabel, seriesLine,
 } from "./rush.mjs";
 const { PythSolanaReceiver } = pyth;
 
@@ -241,6 +247,8 @@ const FEED_COINS = {
 // CoinGecko feeds, by coin id.
 const GECKO_COINS = { zcash: ["ZCAT", "Zcash"], "nvidia-xstock": ["SI", "Nvidia"] };
 const SITE = process.env.SITE_URL ?? "https://stookstreet.xyz";
+/** The coin a series' rounds are in, by its feed ("ZCAT", "SI"), or null. */
+const coinOfFeed = (feedId) => (GECKO_COINS[stook.postedCoinId(feedId)] ?? FEED_COINS[hex(feedId).slice(0, 8)])?.[0] ?? null;
 
 /** A line for Telegram about a round the keeper just moved; null for rounds of
  *  a series shorter than six hours (the hourly test series would say it 48
@@ -263,6 +271,8 @@ export function createKeeper({
   rush = new Set(), rushDeposit = RUSH_DEPOSIT_DEFAULT,
   // RUSH_HOUSE=1: those rounds are funded from the series' shared pot instead.
   rushHouse = false,
+  // RUSH_HOURS_<COIN>: coin symbol (or series key) → New York hours its rounds keep to.
+  rushHours = new Map(),
   // One CoinGecko request for many closes (gecko.mjs `prefetch`); a no-op elsewhere.
   prefetch = async () => 0,
   priority = 0, stats = createStats(), nowSecs = () => BigInt(Math.floor(Date.now() / 1000)),
@@ -731,6 +741,16 @@ export function createKeeper({
   // The shared pots (RUSH_HOUSE=1): the last state seen of each, for the
   // health line, and one Telegram note when one pauses.
   const pots = new Map(); // series → { state, decimals, symbol }
+  // Each 15-minute series, for its own health segment: its coin, rounds made
+  // today (UTC), and when its hours next start while they are off.
+  const cones = new Map(); // series → { symbol, day, made, closedUntil, decimals }
+  const coneOf = (name, s) => {
+    let c = cones.get(name);
+    if (!c) { c = { symbol: (s && coinOfFeed(s.feedId)) ?? name.slice(0, 8), day: "", made: 0, closedUntil: null, decimals: 0 }; cones.set(name, c); }
+    const d = new Date(Number(nowSecs()) * 1000).toISOString().slice(0, 10);
+    if (c.day !== d) { c.day = d; c.made = 0; }
+    return c;
+  };
   function trackPot(seriesKey, h, decimals, feedId) {
     const k = seriesKey.toBase58(), was = pots.get(k);
     const coin = feedId && stook.postedCoinId ? stook.postedCoinId(feedId) : null;
@@ -772,7 +792,13 @@ export function createKeeper({
       try {
         const s = await seriesOf(seriesKey);
         if (!s) { console.log(name.slice(0, 8), "rush: series not found"); continue; }
-        const due = rushToCreate(stook, s, now);
+        const cone = coneOf(name, s);
+        // RUSH_HOURS_<COIN>: only rounds whose whole hour is inside them.
+        const hours = rushHours.get(name) ?? rushHours.get(cone.symbol) ?? null;
+        cone.closedUntil = nextHoursStart(stook, hours, now);
+        const ahead = rushToCreate(stook, s, now);
+        const due = ahead.filter((d) => roundInHours(stook, hours, d.opensAt, d.settlesAt));
+        if (ahead.length && !due.length && cone.closedUntil) skipOnce(`${cone.symbol} rush: outside its hours (${hours.text} New York); the next round opens ${newYorkLabel(cone.closedUntil)}`);
         if (!due.length || !s.active) continue;
         if (!stook.warmedUp(s)) { console.log(name.slice(0, 8), `rush: waiting, series warming up (${s.observations}/${stook.WARMUP_OBSERVATIONS})`); continue; }
         for (const { index, opensAt, settlesAt } of due) {
@@ -785,6 +811,7 @@ export function createKeeper({
             // anyone's) is left to finish as it is.
             if (await connection.getAccountInfo(round)) { made.add(round.toBase58()); continue; }
             const c = await coinFor(s.quoteMint);
+            cone.decimals = c.decimals;
             const pot = rushHouse ? await potFor(seriesKey) : null;
             let ix, funded;
             if (pot) {
@@ -806,6 +833,7 @@ export function createKeeper({
             }
             const sig = await send(new Transaction().add(...stook.withHeap([ix], 250_000, priority)));
             made.add(round.toBase58());
+            cone.made++;
             stats.count("created");
             stats.lock(pot ? potRoundRent(stook) : roundRent(stook));
             succeeded(key);
@@ -981,8 +1009,20 @@ export function createKeeper({
     return failures;
   }
 
-  /** The health line: the day's counts, then each pot's state. */
-  const line = () => [stats.line(), ...[...pots.values()].map((p) => potLine(p.state, p.decimals, p.symbol))].join("; ");
+  /**
+   * The health line: the day's counts, then one segment per 15-minute series
+   * (rounds made today, its hours, its pot or our deposit), then any pot of a
+   * series not in RUSH_SERIES.
+   */
+  const line = () => {
+    const parts = [stats.line()];
+    for (const [k, c] of cones) {
+      const p = pots.get(k);
+      parts.push(seriesLine({ symbol: c.symbol, made: c.made, closedUntil: c.closedUntil, pot: p?.state ?? null, decimals: p?.decimals ?? c.decimals, deposit: rushHouse && p ? null : rushDeposit }));
+    }
+    for (const [k, p] of pots) if (!cones.has(k)) parts.push(potLine(p.state, p.decimals, p.symbol));
+    return parts.join("; ");
+  };
   return { pass, learn, clearUp, daily, stats, line, pots, rounds };
 }
 
@@ -1059,12 +1099,14 @@ export async function main(argv = process.argv.slice(2)) {
   const gecko = geckoPrices(connection);
   const prices = ORACLE_SOURCE === "push" ? pushPrices(connection) : hermes;
   const rush = parseRushSeries(process.env.RUSH_SERIES ?? "");
+  const rushHours = rushHoursFrom(process.env);
   const keeper = createKeeper({
     connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
-    rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), rushHouse: parseRushHouse(process.env.RUSH_HOUSE), priority: PRIORITY,
+    rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), rushHouse: parseRushHouse(process.env.RUSH_HOUSE), rushHours, priority: PRIORITY,
     prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
   });
   if (rush.size) console.log("15-minute rounds:", [...rush].map((k) => k.slice(0, 8)).join(", "), parseRushHouse(process.env.RUSH_HOUSE) ? "· funded from each series' pot (1% a round)" : `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
+  for (const [k, h] of rushHours) console.log(`15-minute rounds of ${k}: only ${h.text} New York, on NYSE trading days`);
   console.log(new Date().toISOString(), "oracle:", ORACLE_SOURCE === "push" ? "Pyth push feeds on chain" : `Hermes at ${HERMES}`, "· past closes:", fromHistory ? "chain history" : "the same");
 
   if (mode.watch) {

@@ -17,6 +17,7 @@ import { HouseHero } from "../components/house/HouseHero";
 import { HouseBox, HouseStats } from "../components/house/HouseDesk";
 import { CoinFacts } from "../components/house/CoinFacts";
 import { Chart24 } from "../components/house/Chart24";
+import { ConePots } from "../components/house/ConePot";
 import { anchorOf, coinBySymbol, keyOf, mintOf, seriesOf } from "../lib/coins";
 import { quoteKeyOf, useListed, type ListedCoin } from "../lib/listed";
 import { useSeries } from "../hooks/useChain";
@@ -83,6 +84,8 @@ export function Coin() {
               ? <TodayDesk seriesKey={seriesKey} series={series.data} now={now} minLeadSecs={MIN_LEAD_SECS} dp={anchor.dp} coinSymbol={coin.symbol} anchorName={coin.anchor.name} canStart={canStart} onStart={setStarting} house={hasHouse} houseError={houseErr}
                   side={<Chart24 title={`${coin.anchor.symbol} · last 24 hours, NY`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} />} />
               : <section className="card house-today house-today-solo"><Chart24 title={`${coin.anchor.symbol} · last 24 hours, NY`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} /></section>}
+
+            {mint && <ConePots mint={mint} symbol={coin.symbol} anchor={coin.anchor.symbol} />}
 
             <section className="house-sec" id="calendar">
               <div className="house-sec-head">

@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
 import { coinPath } from "../../lib/coins";
+import { CONE_TABLES } from "../../lib/rush";
 import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
@@ -97,7 +98,7 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
         <div className="home-ctas">
           <Link className="btn" to={roundTo}>{cta} <span aria-hidden="true">→</span></Link>
         </div>
-        <p className="home-or">Or draw ZEC's next hour: <Link to="/cone">The Cone <span aria-hidden="true">→</span></Link></p>
+        <p className="home-or">Or draw {CONE_TABLES.length > 1 ? "the" : `${CONE_TABLES[0]!.anchor}'s`} next hour: <Link to="/cone">The Cone <span aria-hidden="true">→</span></Link></p>
       </div>
     </section>
   );

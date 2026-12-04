@@ -262,3 +262,37 @@ button.house-amt-alt:disabled { cursor: default; }
 }
 @media (max-width: 640px) { .hc-cell { min-height: 64px; } }
 :root[data-theme="day"] .house-hero-line b { color: #8a6200; }
+
+/* ── the Cone pot (components/house/ConePot.tsx) ─────────────────────── */
+.house-pot { display: grid; grid-template-columns: minmax(0, 1fr) 360px; padding: 0; overflow: hidden; }
+.house-pot-main { padding: 24px; display: flex; flex-direction: column; gap: 16px; border-right: 1px solid var(--line); min-width: 0; }
+.house-pot-side { padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.house-pot-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.house-pot-top .label { text-transform: uppercase; font-size: 12px; letter-spacing: .6px; }
+.house-pot-tag { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 10px; background: var(--bg2); color: var(--ink2); white-space: nowrap; }
+.house-pot-tag.up { color: var(--up); background: var(--up-soft); }
+.house-pot-tag.down { color: var(--down); background: var(--down-soft); }
+.house-pot-tag.taxi { color: var(--taxi); background: var(--taxi-soft); }
+.house-pot-line { margin: 0; font-size: 16px; line-height: 1.45; font-weight: 600; color: var(--text); }
+.house-pot-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.house-pot-stats > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.house-pot-stats .label { text-transform: uppercase; font-size: 12px; letter-spacing: .6px; }
+.house-pot-stats b { font-size: 22px; font-weight: 800; letter-spacing: -.4px; overflow-wrap: anywhere; }
+.house-pot-stats b.up { color: var(--up); } .house-pot-stats b.down { color: var(--down); }
+.house-pot-stats small { font-size: 12px; font-weight: 500; min-height: 1em; }
+.house-pot-risk { margin: 0; font-size: 13px; line-height: 1.45; font-weight: 600; color: var(--ink3); }
+.house-pot-play { align-self: flex-start; font-size: 14px; font-weight: 700; color: var(--taxi); }
+.house-pot-side .btn-block { height: 56px; font-size: 17px; }
+.house-pot-yours { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.house-pot-yours .label { text-transform: uppercase; font-size: 12px; letter-spacing: .6px; }
+:root[data-theme="day"] .house-pot-tag.taxi, :root[data-theme="day"] .house-pot-play { color: #8a6200; }
+@media (max-width: 1180px) {
+  .house-pot { grid-template-columns: minmax(0, 1fr); }
+  .house-pot-main { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 1023px) { .house-pot-sec { order: 5; } }
+@media (max-width: 640px) {
+  .house-pot-main, .house-pot-side { padding: 16px; }
+  .house-pot-stats { gap: 12px; }
+  .house-pot-stats b { font-size: 18px; }
+}

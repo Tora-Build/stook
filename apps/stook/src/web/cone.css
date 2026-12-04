@@ -383,7 +383,8 @@
 .cone-how ol { margin: 0 16px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink2); }
 .cone-fine { margin: 12px 0 0; font-size: 12px; color: var(--ink3); line-height: 1.5; }
 
-.cone-foot { margin-top: 20px; font-size: 12px; color: var(--ink3); }
+/* The key sits in the chart column, right under the cells. */
+.cone-foot { margin-top: -4px; font-size: 12px; color: var(--ink3); }
 .cone-foot p { margin: 0 0 6px; }
 .cone-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 8px; vertical-align: -1px; }
 .cone-legend i:first-child { margin-left: 0; }
@@ -395,6 +396,32 @@
 .cone-fx .fx-ripple { fill: none; stroke: var(--you); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; animation: fx-ripple 400ms var(--ease-out) both; pointer-events: none; }
 .cone-fx .fx-ripple.gold { stroke: var(--taxi); stroke-width: 2; }
 @keyframes fx-ripple { from { transform: scale(.4); opacity: .9; } to { transform: scale(1.15); opacity: 0; } }
+
+/* ── table picker ──────────────────────────────────────────────────────── */
+.cone-tables { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; scrollbar-width: none; }
+.cone-tables::-webkit-scrollbar { display: none; }
+.cone-tbl { flex: 0 0 auto; min-height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); color: var(--ink2); text-decoration: none; font-size: 13px; white-space: nowrap; }
+.cone-tbl img { border-radius: 50%; }
+.cone-tbl b { color: var(--text); font-weight: 800; }
+.cone-tbl-n span { color: var(--ink2); }
+.cone-tbl-p { font-weight: 700; color: var(--text); }
+.cone-tbl-s { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 8px; background: var(--bg2); color: var(--ink3); }
+.cone-tbl-s.s-open { color: var(--up); background: var(--up-soft); }
+.cone-tbl-s.s-paused { color: var(--down); background: var(--down-soft); }
+.cone-tbl:hover { border-color: var(--line2); }
+.cone-tbl.on { border-color: var(--now); box-shadow: inset 0 0 0 1px var(--now); }
+.cone-tbl:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+/* A phone: the page already shows the price under the title, so the chips drop it and both fit. */
+@media (max-width: 420px) { .cone-tbl-p { display: none; } .cone-tbl { gap: 6px; padding: 0 10px 0 6px; font-size: 12px; } }
+
+/* ── cells under their gates (wide screens; the page sets each cell's left and width) ── */
+.cone-readout.aligned { display: block; position: relative; height: 72px; }
+.cone-readout.aligned .cone-cell { position: absolute; top: 0; }
+/* A cell joins when its gate joins: it slides in from the right. */
+.cone-cell { animation: cone-cell-in 260ms var(--ease-out) both; }
+@keyframes cone-cell-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+.cone-cell.k-closing { background: var(--bg2); border-style: dashed; }
+.cone-cell.k-closing .cone-cell-t { color: var(--ink3); }
 
 @media (prefers-reduced-motion: reduce) {
   .cone *, .cone *::before, .cone *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }

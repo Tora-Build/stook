@@ -97,6 +97,27 @@ What a pass does:
   comes back at once. Only a winner who has not collected blocks the close
   (anyone may pay them out after the 30-day grace); that round waits in a
   cache and is not read again until its count moves.
+- **More than one table.** `RUSH_SERIES` takes any number of 15-minute
+  series (ZCAT on ZEC, SI on NVDAx). Each one is handled on its own: its own
+  pot when it has one (else our deposit), its own closes, and its own part
+  of the health line, e.g. `SI 15m: 12 made today, closed until Mon 9:30 AM
+  New York, pot: ...`. Make a new table with
+  `scripts/devnet/cone-series-setup.mjs --coin SI` (dry run by default).
+- **Trading hours** (`RUSH_HOURS_<COIN>`, e.g. `RUSH_HOURS_SI=09:30-16:00`).
+  The keeper makes that coin's rounds only when the whole round (one hour)
+  is inside these New York hours, on NYSE trading days. So the first SI
+  round opens at 9:30 and the last one settles at 16:00. The series still
+  learns every close, all week. Why SI: over 30 days of CoinGecko data, an
+  hour of NVDAx moved a median 0.73% in market hours, 0.43% before and after
+  them, 0.36% at night and 0.17% at weekends. Off-hours rounds would be
+  near-flat bets on a thin token price. Early-close days (13:00) are not
+  known to the keeper: on those, the last rounds settle on the after-hours
+  price.
+- **CoinGecko calls.** One `/simple/price` request answers every coin (the
+  odds bot and late opens), at most once per 20 s. A prefetch window that
+  already covers the closes (ZCAT's daily and 15-minute series) is not asked
+  again. With two tables this is at most about 5,000 calls a day (150,000 a
+  month), well inside a plan of 500 a minute and 500,000 a month.
 - **The Cone's shared pot** (`RUSH_HOUSE=1`). The 15-minute series has one
   house, a pot, that funds all its rounds (`house_start`): each round takes
   1% of the pot, and the money stays in the pot's vault, so ZCAT's transfer
@@ -158,8 +179,9 @@ ENV: `RPC_URL` (sends and reads), `WS_URL` (confirmations), `SCAN_RPC_URL`
 (`ORACLE_SOURCE=hermes` only), `HERMES_URL`, `PRIORITY_MICROLAMPORTS`, and
 `FULL_VERIFICATION=1` on mainnet, where the program accepts only fully
 verified updates, `RUSH_SERIES` (15-minute series keys, comma separated),
-`RUSH_DEPOSIT` (whole tokens per 15-minute round) and `RUSH_HOUSE=1` (fund
-those rounds from the series' pot).
+`RUSH_DEPOSIT` (whole tokens per 15-minute round), `RUSH_HOUSE=1` (fund
+those rounds from each series' pot) and `RUSH_HOURS_<COIN>` (New York hours
+for that coin's rounds, e.g. `RUSH_HOURS_SI=09:30-16:00`).
 
 ## The odds bot (`src/odds.mjs`)
 

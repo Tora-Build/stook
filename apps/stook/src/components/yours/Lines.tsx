@@ -1,15 +1,15 @@
-// Your lines: the 15-minute ZEC calls from The Cone, kept apart from the
+// Your lines: the 15-minute calls from The Cone, kept apart from the
 // daily rounds so 96 rounds a day never bury them. A line placed on this
 // device (the Cone's "cone-lines" note in local storage) shows as one row
 // with its four calls. Any other 15-minute call shows as a single point.
-// Each row links back to /cone; a line opens there with ?line=<id>.
+// Each row links back to its table's Cone; a line opens there with ?line=<id>.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { PublicKey } from "@solana/web3.js";
 import type { Holding } from "../../lib/chain";
 import { collectPlan } from "../../lib/collect";
 import { anchorOf, coinByMint } from "../../lib/coins";
-import { rushSeries } from "../../lib/rush";
+import { CONE_TABLES, conePath, coneSeriesKeys, tableOfSeries } from "../../lib/rush";
 import { coinText, fmtUsd, toUsd } from "../../lib/usd";
 import { nyWhen } from "../../lib/time";
 import { Fold } from "../Fold";
@@ -25,9 +25,9 @@ const readSaved = (wallet: string): SavedLine[] => {
   } catch { return []; }
 };
 
-/** Whether a round is one of the 15-minute rounds. */
-export const quickOf = (series: PublicKey | null) => (h: Holding) => !!series && h.ladder.series.equals(series);
-export const quickSeries = () => rushSeries();
+/** Whether a round is one of the 15-minute rounds (any Cone table). */
+export const quickOf = (series: PublicKey[]) => (h: Holding) => series.some((s) => h.ladder.series.equals(s));
+export const quickSeries = () => coneSeriesKeys();
 
 export type LegState = "live" | "waiting" | "hit" | "miss" | "void" | "gone";
 export interface Leg { key: string; settlesAt: number; h: Holding | null; state: LegState; paid: bigint; ready: bigint }
@@ -68,19 +68,19 @@ export const groupReady = (g: LineGroup, finished: Holding[]) => g.legs.some((l)
 const DOT: Record<LegState, string> = { live: "live", waiting: "waiting for the close", hit: "hit", miss: "missed", void: "called off, money back", gone: "collected" };
 const SHOWN = 3;
 
-export function YourLines({ groups, finished, own, rate, busy, onCollect }: {
-  groups: LineGroup[]; finished: Holding[]; own: boolean; rate: number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
+export function YourLines({ groups, finished, own, rateOf, busy, onCollect }: {
+  groups: LineGroup[]; finished: Holding[]; own: boolean; rateOf: (h: Holding) => number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
 }) {
   const [more, setMore] = useState(false);
   if (!groups.length) return null;
-  const row = (g: LineGroup) => <LineRow key={g.id ?? g.legs[0]!.key} g={g} finished={finished} own={own} rate={rate} busy={busy} onCollect={onCollect} />;
+  const row = (g: LineGroup) => <LineRow key={g.id ?? g.legs[0]!.key} g={g} finished={finished} own={own} rateOf={rateOf} busy={busy} onCollect={onCollect} />;
   return (
     <section className="yours-lines" aria-labelledby="yours-lines-t">
       <div className="yours-lines-head">
         <h2 id="yours-lines-t">Your lines</h2>
-        <Link to="/cone" className="yours-link">Draw a line ›</Link>
+        <Link to={conePath(CONE_TABLES[0]!)} className="yours-link">Draw a line ›</Link>
       </div>
-      <p className="dim yours-lines-intro">Your 15-minute ZEC calls from The Cone. A line is four calls, one for each close in the next hour.</p>
+      <p className="dim yours-lines-intro">Your 15-minute calls from The Cone. A line is four calls, one for each close in the next hour.</p>
       <div className="yours-lines-list">
         {groups.slice(0, SHOWN).map(row)}
         {groups.length > SHOWN && <Fold open={more}>{groups.slice(SHOWN).map(row)}</Fold>}
@@ -90,12 +90,15 @@ export function YourLines({ groups, finished, own, rate, busy, onCollect }: {
   );
 }
 
-function LineRow({ g, finished, own, rate, busy, onCollect }: {
-  g: LineGroup; finished: Holding[]; own: boolean; rate: number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
+function LineRow({ g, finished, own, rateOf, busy, onCollect }: {
+  g: LineGroup; finished: Holding[]; own: boolean; rateOf: (h: Holding) => number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
 }) {
   const h0 = g.legs.find((l) => l.h)?.h ?? null;
   const dec = h0?.ladder.decimals ?? 9;
-  const money = (u: bigint) => (rate !== null ? fmtUsd(toUsd(u, dec, rate)) : coinText(u, dec, "ZCAT"));
+  const rate = h0 ? rateOf(h0) : null;
+  const table = h0 ? tableOfSeries(h0.ladder.series) : undefined;
+  const sym = (h0 && coinByMint(h0.ladder.quoteMint)?.symbol) ?? table?.sym ?? "coin";
+  const money = (u: bigint) => (rate !== null ? fmtUsd(toUsd(u, dec, rate)) : coinText(u, dec, sym));
   const paid = g.legs.reduce((a, l) => a + l.paid, 0n), ready = g.legs.reduce((a, l) => a + l.ready, 0n);
   const done = g.legs.every((l) => l.state === "hit" || l.state === "miss" || l.state === "void" || l.state === "gone");
   const hits = g.legs.filter((l) => l.state === "hit").length;
@@ -105,11 +108,12 @@ function LineRow({ g, finished, own, rate, busy, onCollect }: {
   const status = done
     ? (g.id ? `${hits} of ${g.legs.length} hit` : hits ? "Hit" : g.legs[0]!.state === "void" ? "Called off" : "Missed")
     : g.legs.some((l) => l.state === "live") ? "Live" : "Waiting for the close";
-  const to = g.id ? `/cone?line=${encodeURIComponent(g.id)}` : "/cone";
+  const t = table ?? CONE_TABLES[0]!;
+  const to = conePath(t, g.id ? { line: g.id } : undefined);
   return (
     <div className="yours-line card">
       <div className="yours-line-top">
-        <b>{title}</b>
+        <b>{title}{CONE_TABLES.length > 1 && <span className="dim"> · {t.anchor}</span>}</b>
         <span className={`yours-line-status ${done ? (hits ? "up" : "dimmer") : ""}`}>{status}</span>
       </div>
       <ol className="yours-line-legs" aria-label="Calls in this line">

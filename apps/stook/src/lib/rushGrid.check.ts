@@ -36,5 +36,13 @@ const qb = m.quoteSpend(r0.quote, { lo: top + 4, hi: top + 4, h: 1 }, usd1, now)
 ok(!!qa && qa.cost <= usd1 && qa.pays > qa.cost, "a $1 call fits the spend and pays more than it costs");
 ok(!!qa && !!qb && qb.pays > qa.pays, "a less likely bin pays more");
 
+// The Cone's tables from VITE_CONE_SERIES.
+const fb = [{ sym: "ZCAT", series: null, anchor: "ZEC" }];
+ok(m.parseConeSeries(undefined, fb) === fb && m.parseConeSeries("", fb) === fb, "no list: the ZCAT table");
+ok(m.parseConeSeries("{bad", fb) === fb && m.parseConeSeries('{"sym":"SI"}', fb) === fb, "bad JSON or a non-list: the ZCAT table");
+const two = m.parseConeSeries('[{"sym":"zcat","anchor":"ZEC"},{"sym":"SI","series":" Abc ","anchor":"NVDAx"},{"sym":"SI"},{"series":"x"}]', fb);
+ok(two.length === 2 && two[0]!.sym === "ZCAT" && two[0]!.series === null && two[1]!.series === "Abc" && two[1]!.anchor === "NVDAx", "two tables, symbols upper case, duplicates and nameless entries skipped");
+ok(m.parseConeSeries("[]", fb) === fb, "an empty list: the ZCAT table");
+
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

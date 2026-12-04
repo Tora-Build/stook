@@ -153,9 +153,9 @@ export function Yours() {
 
   const dailyFinished = finished.filter(daily);
   const slip = slipOf(dailyFinished.filter((h) => pass(symOf(h))), now, rates);
-  const quickSym = lineGroups.find((g) => g.legs.some((l) => l.h))?.legs.find((l) => l.h)?.h;
-  const linesShown = !quickSym || pass(symOf(quickSym));
-  const lines = (list: typeof lineGroups) => linesShown && <YourLines groups={list} finished={quickFinished} own={own} rate={quickSym ? rates[symOf(quickSym)] ?? null : null} busy={!!progress} onCollect={(plan) => void collectAll(plan)} />;
+  // Each line keeps to its own coin's filter (the Cone has one table per coin).
+  const linePass = (g: (typeof lineGroups)[number]) => { const h = g.legs.find((l) => l.h)?.h; return !h || pass(symOf(h)); };
+  const lines = (list: typeof lineGroups) => <YourLines groups={list.filter(linePass)} finished={quickFinished} own={own} rateOf={(h) => rates[symOf(h)] ?? null} busy={!!progress} onCollect={(plan) => void collectAll(plan)} />;
   const shownCalls = calls.filter((x) => pass(x.sym));
   const houseRounds = running.filter((h) => pass(symOf(h)));
   const houseStakes = stakes.filter((s) => pass(s.coin.symbol));
@@ -194,11 +194,11 @@ export function Yours() {
               : empty ? <FirstSteps />
               : tab === "calls" ? <>{lines(liveLines)}{shownCalls.length
                 ? <div className="yours-grid">{shownCalls.map((x) => <CallCard key={x.line.key} h={x.h} line={x.line} now={now} rate={rates[x.sym] ?? null} />)}</div>
-                : linesShown && liveLines.length ? null
+                : liveLines.some(linePass) ? null
                 : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls running" : `No $${coinF} calls running`} line="Pick a table and call where today's price closes. The closer you are, the more it pays." to="/#floor" cta="Pick a table" />}</>
               : tab === "collect" ? <>{lines(readyLines)}{slip.length
                 ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(dailyFinished)} />
-                : linesShown && readyLines.length ? null
+                : readyLines.some(linePass) ? null
                 : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in rings its bell, what it pays waits here until you collect it." to="/#floor" cta={calls.length ? "See your open calls" : "Pick a table"} onGo={calls.length ? () => setTab("calls") : undefined} />}</>
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}
 

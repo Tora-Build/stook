@@ -5,15 +5,13 @@ import { PublicKey } from "@solana/web3.js";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useHoldings, useMint, useSend } from "../../hooks/useChain";
 import { collectPlan, collectTxs } from "../../lib/collect";
-import { mintOf } from "../../lib/coins";
-import { rushCoin } from "../../lib/rush";
 import { money } from "./model";
 
-export function CollectButton(p: { keys: string[]; payUsd: number; practice: boolean; done: boolean; onDone(): void; empty?: string }) {
+export function CollectButton(p: { mint: PublicKey | null; keys: string[]; payUsd: number; practice: boolean; done: boolean; onDone(): void; empty?: string }) {
   const [busy, setBusy] = useState(false);
   const { publicKey } = useWallet();
   const holdings = useHoldings(p.practice ? null : publicKey ?? null);
-  const mint = useMint(p.practice ? null : mintOf(rushCoin));
+  const mint = useMint(p.practice ? null : p.mint);
   const send = useSend("Collected");
   const text = p.done ? "Collected" : busy ? "Collecting…" : p.payUsd > 0 ? `Collect ${money(p.payUsd)}` : p.empty ?? "Close the line";
   const go = async () => {

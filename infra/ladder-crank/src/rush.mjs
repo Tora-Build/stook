@@ -196,3 +196,81 @@ export function potLine(state, decimals, symbol = "") {
 export function potPausedNote(state, decimals, symbol = "") {
   return `⏸ The Cone pot is paused: its value per share is ${(-state.drawdownBps / 100).toFixed(1)}% under its peak. No new rounds start. Value ${whole(state.value, decimals)}${symbol ? ` ${symbol}` : ""}. After a look, the owner lifts it with house_rearm.`;
 }
+
+// ── trading hours (RUSH_HOURS_<COIN>) ────────────────────────────────────────
+//
+// A coin whose price moves mostly while its market is open (SI on NVDAx: the
+// token trades all week, the stock mostly 9:30 to 16:00 New York) can keep
+// its 15-minute rounds to those hours. The program knows nothing of this: the
+// series still learns every close, and the keeper just makes no round whose
+// trading window falls outside the hours. A round trades for one span (an
+// hour), so the first one opens at the start and the last settles at the end.
+
+/** "09:30-16:00": New York time, on NYSE trading days. Empty: no limit (null). */
+export function parseRushHours(text = "") {
+  const t = String(text).trim();
+  if (!t || /^(always|any|24\/7)$/i.test(t)) return null;
+  const m = t.match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/);
+  const from = m ? Number(m[1]) * 60 + Number(m[2]) : NaN, to = m ? Number(m[3]) * 60 + Number(m[4]) : NaN;
+  if (!m || Number(m[2]) > 59 || Number(m[4]) > 59 || !(from < to) || to > 24 * 60) throw new Error(`RUSH_HOURS: "${t}" is not HH:MM-HH:MM in New York time`);
+  return { from, to, text: t };
+}
+
+/** Every RUSH_HOURS_<COIN> (or RUSH_HOURS_<series key>) in the environment: Map name → hours. */
+export function rushHoursFrom(env = process.env) {
+  const out = new Map();
+  for (const [k, v] of Object.entries(env)) {
+    const m = k.match(/^RUSH_HOURS_([A-Za-z0-9]+)$/);
+    if (!m) continue;
+    const h = parseRushHours(v);
+    if (h) out.set(m[1], h);
+  }
+  return out;
+}
+
+/** New York's local day (days since 1970-01-01) and seconds into it, at unix time `t`. */
+export function newYorkTime(sdk, t) {
+  const n = Number(t);
+  let day = Math.floor(n / 86_400);
+  for (let i = 0; i < 2; i++) {
+    const d = Math.floor((n + sdk.newYorkOffset(day)) / 86_400);
+    if (d === day) break;
+    day = d;
+  }
+  return { day, secs: n + sdk.newYorkOffset(day) - day * 86_400 };
+}
+
+/** A weekday that is not an NYSE holiday. Day 0 (1970-01-01) was a Thursday. */
+export const tradingDay = (sdk, day) => { const wd = (((day + 4) % 7) + 7) % 7; return wd !== 0 && wd !== 6 && !sdk.nyseHoliday(day); };
+
+/** May a round trading from `opensAt` to `settlesAt` run inside `hours`? Always, with no hours. */
+export function roundInHours(sdk, hours, opensAt, settlesAt) {
+  if (!hours) return true;
+  const o = newYorkTime(sdk, opensAt), c = newYorkTime(sdk, settlesAt);
+  return o.day === c.day && tradingDay(sdk, o.day) && o.secs >= hours.from * 60 && c.secs <= hours.to * 60;
+}
+
+/** Unix time of the next start of `hours`, or null while they are on now (or with no hours). */
+export function nextHoursStart(sdk, hours, now) {
+  if (!hours) return null;
+  const { day, secs } = newYorkTime(sdk, now);
+  if (tradingDay(sdk, day) && secs >= hours.from * 60 && secs < hours.to * 60) return null;
+  for (let d = day; d < day + 15; d++) {
+    if (!tradingDay(sdk, d)) continue;
+    const at = d * 86_400 + hours.from * 60 - sdk.newYorkOffset(d);
+    if (at > Number(now)) return at;
+  }
+  return null;
+}
+
+/** "Mon 9:30 AM New York": how a person reads a start. */
+export const newYorkLabel = (at) => `${new Date(Number(at) * 1000).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" })} New York`;
+
+/** One health segment per 15-minute series: `SI 15m: 12 made today, closed until Mon 9:30 AM New York, pot: ...`. */
+export function seriesLine({ symbol, made = 0, closedUntil = null, pot = null, deposit = null, decimals = 0 }) {
+  const parts = [`${symbol} 15m: ${made} made today`];
+  if (closedUntil) parts.push(`closed until ${newYorkLabel(closedUntil)}`);
+  if (pot) parts.push(potLine(pot, decimals, symbol));
+  else if (deposit !== null) parts.push(`deposit ${deposit} a round`);
+  return parts.join(", ");
+}

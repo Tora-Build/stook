@@ -1,5 +1,5 @@
 // The home page's two products, side by side as equals: the Floors (the
-// daily game on the tower) and The Cone (ZEC's next hour, a result every
+// daily game on the tower) and The Cone (the next hour of a price, a result every
 // 15 minutes). Each card has a small live picture, one line, its timing and
 // one button.
 import { useMemo } from "react";
@@ -7,15 +7,16 @@ import { Link } from "react-router-dom";
 import { useRush } from "../../hooks/useRush";
 import { buildCone } from "../../lib/cone";
 import { mockPrice, mockRound } from "../../lib/rushGrid";
-import { RUSH } from "../../lib/rush";
+import { CONE_TABLES, RUSH, conePath } from "../../lib/rush";
 import { fmtAnchor, phaseOf, useFeedQuote, type Quote, type StreetRound } from "./useStreet";
 
 export function Products({ round, now }: { round: StreetRound | undefined; now: number }) {
   const phase = phaseOf(round, now);
   const roundTo = phase === "live" && round?.round ? `/m/${round.round.pubkey.toBase58()}` : "#floor";
-  // One price for both cards: the same quote the hero shows. The Cone card uses it when the round's anchor is ZEC.
+  // One price for both cards: the same quote the hero shows. The Cone card uses it when the round follows the same price as the Cone's first table.
   const q = useFeedQuote(round);
-  const zec = round?.anchor.symbol === "ZEC" && q ? q.price : null;
+  const cone = CONE_TABLES[0]!;
+  const zec = round?.anchor.symbol === cone.anchor && q ? q.price : null;
   return (
     <section className="hp" aria-labelledby="hp-h">
       <div className="sec"><h2 id="hp-h">Two ways to play</h2></div>
@@ -37,9 +38,9 @@ export function Products({ round, now }: { round: StreetRound | undefined; now: 
           <div className="hp-copy">
             <span className="kicker now">EVERY 15 MINUTES</span>
             <h3>The Cone</h3>
-            <p>Draw where ZEC goes in the next hour. One swipe makes four calls.</p>
+            <p>Draw where {CONE_TABLES.length > 1 ? "the price" : cone.anchor} goes in the next hour. One swipe makes four calls.</p>
             <span className="hp-when hp-when-fast"><i aria-hidden="true" />A result every 15 minutes.</span>
-            <Link className="btn btn-sm" to="/cone">Draw your line <span aria-hidden="true">→</span></Link>
+            <Link className="btn btn-sm" to={conePath(cone)}>Draw your line <span aria-hidden="true">→</span></Link>
           </div>
         </article>
       </div>
@@ -80,9 +81,10 @@ function FloorsArt({ round, q }: { round: StreetRound | undefined; q: Quote | nu
 
 const W = 300, H = 112, PAD = 8;
 
-/** The crowd's cone for ZEC's next hour, from the four open 15-minute rounds. A sample while they warm up. */
+/** The crowd's cone for the first table's next hour, from the four open 15-minute rounds. A sample while they warm up. */
 function ConeArt({ now, zec }: { now: number; zec: number | null }) {
-  const data = useRush();
+  const table = CONE_TABLES[0]!;
+  const data = useRush(table);
   const live = data.state === "ready" && !!data.price;
   const t15 = Math.floor(now / 15);
   const cone = useMemo(() => {
@@ -134,7 +136,7 @@ function ConeArt({ now, zec }: { now: number; zec: number | null }) {
       </svg>
       <div className="hp-art-k">
         <span className="hp-now">{shown !== null ? `$${shown.toFixed(2)}` : "…"}</span>
-        <span className="hp-art-sub">ZEC now{live ? "" : " · sample cone"}</span>
+        <span className="hp-art-sub">{table.anchor} now{live ? "" : " · sample cone"}</span>
       </div>
     </div>
   );

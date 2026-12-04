@@ -41,7 +41,7 @@ export const PATH_TEXT = {
   network: "The network did not take it in time. Nothing was placed. Try again.",
   unsure: "Your line may still go through. Check again in a moment.",
   moved: "Odds moved. Check and place again.",
-  short: "Not enough ZCAT",
+  short: "Not enough coin",
   few: "Only 1 point is still open. Wait for the next round to open.",
 } as const;
 
@@ -56,6 +56,8 @@ export function usePath(p: {
   dropped: number[];
   /** "total" mode: base units split over the open points; spendPerPoint is then ignored. */
   total?: bigint | null;
+  /** The coin calls are paid in, for "Not enough ZCAT". */
+  coin?: string;
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
@@ -209,7 +211,9 @@ export function usePath(p: {
   /** The next send() takes the new odds. */
   const confirmMoved = useCallback(() => { accept.current = true; setError(null); setStage("idle"); }, []);
 
-  return { quote, stage, error, short, sponsored, connected: mock || !!owner, send, confirmMoved };
+  // "Not enough coin" names the table's coin.
+  const errShown = error?.kind === "short" && p.coin ? { ...error, text: `Not enough ${p.coin}` } : error;
+  return { quote, stage, error: errShown, short, sponsored, connected: mock || !!owner, send, confirmMoved };
 }
 
 export type PathOrder = ReturnType<typeof usePath>;
