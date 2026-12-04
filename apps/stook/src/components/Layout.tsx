@@ -25,7 +25,7 @@ export function Layout() {
           <span className="pix">STOOK ST.</span>
         </Link>
         <nav className="ss-links" aria-label="Main">
-          <NavLink to="/" {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Play</NavLink>
+          <NavLink to="/" {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Floors</NavLink>
           <NavLink to="/cone" {...on(path === "/cone")}>The Cone</NavLink>
           <NavLink to="/yours" {...on(path === "/yours")}>Yours</NavLink>
           <NavLink to={coinPath(COINS[0])} {...on(path.startsWith("/c/"))}>Earn</NavLink>
@@ -48,6 +48,8 @@ export function Layout() {
       <footer className="ss-foot">
         <span className="ss-net"><i className="ss-dot" aria-hidden="true" />Stook Street · {isDevnet ? "devnet" : "mainnet"}</span>
         <span className="ss-foot-links">
+          <Link to="/">Floors</Link>
+          <Link to="/cone">The Cone</Link>
           <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
           <a href="https://x.com/stookstreetxyz" target="_blank" rel="noreferrer" aria-label="Stook Street on X (Twitter)">X</a>
           <a href="https://t.me/StookStreet" target="_blank" rel="noreferrer">Telegram</a>

@@ -92,7 +92,7 @@ export function featured(rounds: StreetRound[] | undefined, now: number): Street
   return live[0] ?? rounds.find((r) => r.round) ?? rounds.find((r) => r.series);
 }
 
-type Quote = { price: number; change24h: number | null };
+export type Quote = { price: number; change24h: number | null };
 
 /** Anchor prices from /prices, keyed by coin symbol (shared with the rest of the app). */
 export const useAnchorQuotes = () =>

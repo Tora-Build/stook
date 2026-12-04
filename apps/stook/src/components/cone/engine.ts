@@ -60,7 +60,7 @@ export interface EngineHooks {
   fmtRange(lo: number, hi: number): string;
 }
 
-interface Colors { taxi: string; text: string; ink2: string; ink3: string; now: string; up: string; down: string; bg2: string; card: string; line: string }
+interface Colors { taxi: string; text: string; ink2: string; ink3: string; now: string; up: string; down: string; bg2: string; card: string; line: string; goldText: string }
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -164,7 +164,7 @@ export class ConeEngine {
   readColors() {
     const cs = getComputedStyle(this.host);
     const v = (n: string, d: string) => cs.getPropertyValue(n).trim() || d;
-    this.col = { taxi: v("--taxi", "#ffc629"), text: v("--text", "#f5eedb"), ink2: v("--ink2", "#a9b4cc"), ink3: v("--ink3", "#6f7c99"), now: v("--now", "#62d0ff"), up: v("--up", "#3ddc84"), down: v("--down", "#ff6b5e"), bg2: v("--bg2", "#0c1426"), card: v("--card", "#111b31"), line: v("--line", "#22314f") };
+    this.col = { taxi: v("--taxi", "#ffc629"), text: v("--text", "#f5eedb"), ink2: v("--ink2", "#a9b4cc"), ink3: v("--ink3", "#6f7c99"), now: v("--now", "#62d0ff"), up: v("--up", "#3ddc84"), down: v("--down", "#ff6b5e"), bg2: v("--bg2", "#0c1426"), card: v("--card", "#111b31"), line: v("--line", "#22314f"), goldText: v("--gold-text", "#ffc629") };
     this.hatch = null;
     this.paint();
   }
@@ -446,7 +446,9 @@ export class ConeEngine {
     } else if (this.coneTo && this.coneMeta) {
       c.save();
       if (reveal < 1) { c.beginPath(); c.rect(xn, 0, (pw - xn) * reveal + 1, ph); c.clip(); }
-      this.drawConeArrays(this.coneMeta, { arr: this.curCone(t)!, ts: this.curConeT(t)! }, m, s.dim ? 0.5 : 1, this.revealAt < 0 || this.reduced ? 1 : 0, t);
+      // The first reveal: the middle draws left to right, and the bands open out of it.
+      const open = this.revealAt < 0 || this.reduced ? 1 : easeOut(clamp((t - this.revealAt - 120) / 680, 0, 1));
+      this.drawConeArrays(this.coneMeta, { arr: this.curCone(t)!, ts: this.curConeT(t)! }, m, s.dim ? 0.5 : 1, this.revealAt < 0 || this.reduced ? 1 : 0, t, open, !s.dim);
       c.restore();
     }
 
@@ -540,14 +542,15 @@ export class ConeEngine {
   }
 
   /** The three bands and the dashed middle. `cur` overrides the cone's own samples (the tween). */
-  private drawConeArrays(cone: Cone, cur: { arr: Float64Array; ts: Float64Array } | null, m: { t0: number; k: number }, alpha: number, stagger: number, t: number) {
+  private drawConeArrays(cone: Cone, cur: { arr: Float64Array; ts: Float64Array } | null, m: { t0: number; k: number }, alpha: number, stagger: number, t: number, open = 1, marks = false) {
     const c = this.ctx, n = cur ? cur.ts.length : cone.samples.length;
     const tAt = (i: number) => (cur ? cur.ts[i]! : cone.samples[i]!.t);
-    const qAt = (i: number, k: number) => (cur ? cur.arr[i * 7 + k]! : cone.samples[i]!.q[k]!);
+    const raw = (i: number, k: number) => (cur ? cur.arr[i * 7 + k]! : cone.samples[i]!.q[k]!);
+    const qAt = open >= 1 ? raw : (i: number, k: number) => { const mid = raw(i, 3); return mid + (raw(i, k) - mid) * open; };
     const bands: [number, number, number][] = [[2, 4, 0.2], [1, 5, 0.12], [0, 6, 0.07]];
     const day = document.documentElement.dataset.theme === "day";
     bands.forEach(([a, b, op], j) => {
-      const appear = stagger && !this.reduced && this.revealAt >= 0 ? clamp((t - this.revealAt - j * 80) / 300, 0, 1) : 1;
+      const appear = stagger && !this.reduced && this.revealAt >= 0 ? clamp((t - this.revealAt - 120 - j * 90) / 360, 0, 1) : 1;
       c.beginPath();
       for (let i = 0; i < n; i++) { const x = this.X(tAt(i), m), y = this.Y(qAt(i, b)); if (i) c.lineTo(x, y); else c.moveTo(x, y); }
       for (let i = n - 1; i >= 0; i--) c.lineTo(this.X(tAt(i), m), this.Y(qAt(i, a)));
@@ -556,10 +559,23 @@ export class ConeEngine {
       c.globalAlpha = alpha * appear * (day ? [0.22, 0.13, 0.08][j]! : op);
       c.fill();
     });
-    c.globalAlpha = alpha * 0.55; c.strokeStyle = this.col.taxi; c.setLineDash([2, 4]); c.lineWidth = 1;
+    // In day the pale gold vanishes into the bands, so the middle uses the darker gold text color at full strength.
+    const midCol = day ? this.col.goldText : this.col.taxi;
+    c.globalAlpha = alpha * (day ? 1 : 0.55); c.strokeStyle = midCol; c.setLineDash([2, 4]); c.lineWidth = day ? 1.25 : 1;
     c.beginPath();
     for (let i = 0; i < n; i++) { const x = this.X(tAt(i), m), y = this.Y(qAt(i, 3)); if (i) c.lineTo(x, y); else c.moveTo(x, y); }
-    c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+    c.stroke(); c.setLineDash([]);
+    // The crowd's middle at each close: a small gold dot. These four are the real numbers; the dashes between are a picture.
+    if (marks) {
+      c.fillStyle = midCol; c.globalAlpha = alpha * (day ? 1 : 0.9) * open;
+      let i = 0;
+      for (const k of cone.knots) {
+        while (i < n - 1 && tAt(i) < k.t - 0.5) i++;
+        if (Math.abs(tAt(i) - k.t) > 0.5) continue;
+        c.beginPath(); c.arc(this.X(k.t, m), this.Y(qAt(i, 3)), 2.5, 0, Math.PI * 2); c.fill();
+      }
+    }
+    c.globalAlpha = 1;
   }
 
   private drawPolyline(pts: Pt[], m: { t0: number; k: number }, color: string, alpha: number, width: number, dashed: boolean) {
@@ -622,7 +638,7 @@ export class ConeEngine {
 
     // The ink while a stroke is down.
     if (this.g?.kind === "stroke" && this.g.ink.length) {
-      el.ink.setAttribute("d", this.pathOf([[this.X(this.nowT(), m), this.Y(this.headP.v)], ...this.g.ink]));
+      el.ink.setAttribute("d", smoothPath([[this.X(this.nowT(), m), this.Y(this.headP.v)], ...this.g.ink]));
       el.ink.style.display = "";
     } else el.ink.style.display = "none";
 
@@ -650,9 +666,9 @@ export class ConeEngine {
     pts.push([xEnd, spline(xEnd)]);
     let linePts = pts;
     if (this.morph) {
-      const w = clamp((t - this.morph.at) / 260, 0, 1);
+      const w = clamp((t - this.morph.at) / 320, 0, 1);
       if (w >= 1) this.morph = null;
-      else { const a = this.morph.from, b = resample(pts, a.length), e = easeOut(w); linePts = a.map((p, i) => [lerp(p[0], b[i]![0], e), lerp(p[1], b[i]![1], e)]); }
+      else { const a = this.morph.from, b = resample(pts, a.length), e = easeIO(w); linePts = a.map((p, i) => [lerp(p[0], b[i]![0], e), lerp(p[1], b[i]![1], e)]); }
     }
     // The replay draws your line in over 500 ms.
     let clipTo = Infinity;
@@ -948,7 +964,7 @@ export class ConeEngine {
         dp.y = new Tw(this.Y(price));
         const b = this.hooks.band(i, price);
         if (b) { dp.lo = new Tw(this.Y(price)); dp.hi = new Tw(this.Y(price)); }
-        if (!had && !this.reduced) { dp.pop = new Tw(0); dp.pop.set(1, 180, easePop, performance.now()); navigator.vibrate?.(6); }
+        if (!had && !this.reduced) { dp.pop = new Tw(0); dp.pop.set(1, 180, easePop, performance.now()); this.ripple(x, this.Y(price), false); navigator.vibrate?.(6); }
       });
     }
     g.lastX = p.x;
@@ -1031,12 +1047,20 @@ export class ConeEngine {
     let price = this.hooks.snap(i, this.P(y));
     if (!noPull) {
       const q = this.coneMeta ? coneAt(this.coneMeta, g.t) : null;
-      if (q && Math.abs(this.Y(q[3]!) - y) <= 8) { price = this.hooks.snap(i, q[3]!); this.flashMedian(); }
+      if (q && Math.abs(this.Y(q[3]!) - y) <= 8) { price = this.hooks.snap(i, q[3]!); if (price !== this.draft[i]?.price) this.ripple(this.X(g.t), this.Y(price), true); }
       else if (s.price !== null && Math.abs(this.Y(s.price) - y) <= 8) price = this.hooks.snap(i, s.price);
     }
     return price;
   }
-  private flashMedian() { this.host.classList.remove("cone-mid-flash"); void this.host.offsetWidth; this.host.classList.add("cone-mid-flash"); }
+  /** A ring that grows and fades at one point (CSS, so it costs the loop nothing). Gold when it lands on the crowd's middle. */
+  private ripple(x: number, y: number, gold: boolean) {
+    if (this.reduced) return;
+    const e = document.createElementNS(SVGNS, "circle");
+    e.setAttribute("cx", x.toFixed(1)); e.setAttribute("cy", y.toFixed(1)); e.setAttribute("r", "14");
+    e.setAttribute("class", `fx-ripple ${gold ? "gold" : ""}`);
+    this.el.fx.appendChild(e);
+    setTimeout(() => e.remove(), 420);
+  }
 
   /** The desktop crosshair: the time, the band under the pointer, and where it sits in the cone. */
   private cross(p: { x: number; y: number } | null) {
@@ -1058,6 +1082,18 @@ export class ConeEngine {
     tx.setAttribute("x", String(right ? p.x - 8 : p.x + 8)); tx.setAttribute("y", String(Math.max(14, p.y - 8)));
     tx.setAttribute("text-anchor", right ? "end" : "start");
   }
+}
+
+/** A smooth path through points: quadratic curves through the midpoints, so the ink has no corners. */
+function smoothPath(p: [number, number][]): string {
+  if (p.length < 3) return p.length ? `M${p.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(" L")}` : "";
+  let d = `M${p[0]![0].toFixed(1)} ${p[0]![1].toFixed(1)}`;
+  for (let i = 1; i < p.length - 1; i++) {
+    const a = p[i]!, b = p[i + 1]!;
+    d += ` Q${a[0].toFixed(1)} ${a[1].toFixed(1)} ${((a[0] + b[0]) / 2).toFixed(1)} ${((a[1] + b[1]) / 2).toFixed(1)}`;
+  }
+  const z = p[p.length - 1]!;
+  return `${d} L${z[0].toFixed(1)} ${z[1].toFixed(1)}`;
 }
 
 /** An arc of radius r from 12 o'clock, clockwise, `f` of a full turn. */

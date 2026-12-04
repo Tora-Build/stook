@@ -115,7 +115,7 @@
   font-size: 13px; font-weight: 500; color: var(--ink3);
 }
 .ss-net { display: inline-flex; align-items: center; gap: 8px; }
-.ss-foot-links { display: flex; gap: 24px; }
+.ss-foot-links { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .ss-foot-links a { color: var(--ink2); font-weight: 600; }
 .ss-foot-links a:hover { color: var(--text); text-decoration: none; }
 

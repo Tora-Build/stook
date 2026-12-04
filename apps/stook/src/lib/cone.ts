@@ -71,7 +71,8 @@ export function buildCone(price: number, now: number, rounds: RushRound[], sampl
   const knots: ConeKnot[] = [];
   let fadeFrom: number | null = null;
   for (const r of rounds.filter((x) => x.settlesAt > now).sort((x, y) => x.settlesAt - y.settlesAt)) {
-    if (!usable(r) || r.status === "seeding") { fadeFrom = knots.length ? knots[knots.length - 1]!.t : now; break; }
+    // A round not priced yet, or void (it pays nothing, so it forecasts nothing), ends the cone there.
+    if (!usable(r) || r.status === "seeding" || r.status === "void") { fadeFrom = knots.length ? knots[knots.length - 1]!.t : now; break; }
     knots.push({ t: r.settlesAt, roundIndex: r.index, key: r.key, state: stateOf(r, now), q: quantiles(r), pdf: r.probs });
   }
   const lnP = Math.log(price);
@@ -79,9 +80,16 @@ export function buildCone(price: number, now: number, rounds: RushRound[], sampl
   const endT = lnK[lnK.length - 1]!.t;
   const n = Math.max(2, samples), out: ConeSample[] = [];
   const tmp = new Array<number>(QS.length).fill(0);
+  // Even in time, but the sample nearest each close moves onto it, so the drawn fan
+  // passes through every round's own numbers and does not cut the corner there.
+  const ts = Array.from({ length: n }, (_, s) => now + ((endT - now) * s) / (n - 1));
+  for (const k of lnK.slice(1, -1)) {
+    const s = Math.round(((k.t - now) / Math.max(1e-9, endT - now)) * (n - 1));
+    if (s > 0 && s < n - 1) ts[s] = k.t;
+  }
   let j = 0;
   for (let s = 0; s < n; s++) {
-    const t = now + ((endT - now) * s) / (n - 1);
+    const t = ts[s]!;
     while (j < lnK.length - 2 && t > lnK[j + 1]!.t) j++;
     const a = lnK[j]!, b = lnK[Math.min(j + 1, lnK.length - 1)]!;
     const w = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 0;

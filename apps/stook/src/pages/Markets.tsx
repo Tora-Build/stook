@@ -1,5 +1,5 @@
-// The home page: the featured round's question over the night city, then
-// every street coin's table, the listed coins, the last bells and the house.
+// The home page: the featured round's question over the night city, the two
+// products (Floors and The Cone), then every street coin's table, the listed coins, the last bells and the house.
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { coinBySymbol, coinPath, COINS, SHOW_LISTED } from "../lib/coins";
@@ -9,6 +9,7 @@ import { Title } from "../components/Title";
 import { Hero } from "../components/home/Hero";
 import { HouseCard, LastBells, Listed } from "../components/home/Sections";
 import { FloorStage } from "../components/home/FloorStage";
+import { Products } from "../components/home/Products";
 import { featured, useStreetRounds, type StreetRound } from "../components/home/useStreet";
 import { anchorOf, seriesOf } from "../lib/coins";
 
@@ -33,6 +34,8 @@ export function Markets() {
       <Title text="" />
       <Hero round={top} now={now} />
       <div className="wrap home-body">
+        <Products round={top} now={now} />
+
         <FloorStage rounds={all} now={now} />
 
         {SHOW_LISTED && <section>
@@ -42,7 +45,7 @@ export function Markets() {
 
         {top && <LastBells r={top} />}
 
-        <section>
+        <section className="home-house-sec">
           <HouseCard />
         </section>
       </div>

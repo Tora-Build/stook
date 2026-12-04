@@ -35,7 +35,8 @@ ok(cone.samples.every((s) => s.q.every((v, k) => k === 0 || v >= s.q[k - 1]! - 1
 ok(Math.abs(cone.endT - rounds[3]!.settlesAt) < 1e-6, "the cone ends at the last close");
 // At a knot the sample matches the round.
 const at2 = c.coneAt(cone, rounds[1]!.settlesAt)!, q2 = c.quantiles(rounds[1]!);
-ok(at2.every((v, k) => Math.abs(v - q2[k]!) / v < 2e-3), "the cone passes through each round's quantiles");
+ok(at2.every((v, k) => Math.abs(v - q2[k]!) / v < 1e-9), "the cone passes exactly through each round's quantiles");
+ok(cone.samples.every((x, k) => k === 0 || x.t > cone.samples[k - 1]!.t), "sample times keep rising");
 // √t growth before the first close: a quarter of the time gives about half the spread.
 const t1 = rounds[0]!.settlesAt, q1 = c.quantiles(rounds[0]!);
 const quarter = c.coneAt(cone, now + (t1 - now) / 4)!;
@@ -46,6 +47,35 @@ ok(Math.abs(ratio - 0.5) < 0.05, `spread grows with √t (got ${ratio.toFixed(3)
 const seeding = { ...rounds[2]!, status: "seeding" as const };
 const short = c.buildCone(price, now, [rounds[0]!, rounds[1]!, seeding, rounds[3]!], 50);
 ok(short.knots.length === 2 && short.fadeFrom === rounds[1]!.settlesAt, "a seeding round ends the cone at the last good close");
+
+// A void round ends the cone too: it pays nothing, so it forecasts nothing.
+const voided = { ...rounds[1]!, status: "void" as const };
+const cut = c.buildCone(price, now, [rounds[0]!, voided, rounds[2]!, rounds[3]!], 50);
+ok(cut.knots.length === 1 && cut.fadeFrom === rounds[0]!.settlesAt, "a void round ends the cone at the last good close");
+
+// The live case seen on Dec 4 (round 1996009, 18:15 close): one big call put 75% of
+// the round's odds on bins 39 to 41, about 3.5 to 5% above the price. The crowd's
+// middle really is up there. The cone must show it exactly (no clamp to the plot
+// top, no stale p0), start at the live price, and keep it inside the axis.
+{
+  const p0 = 909.05, step = 48, live = 901.18;
+  const bell = Array.from({ length: 64 }, (_, i) => Math.exp(-(((i + 0.5 - 32) / 3) ** 2) / 2));
+  const bs = bell.reduce((a, b) => a + b, 0);
+  const probs = bell.map((v) => (v / bs) * 0.246);
+  probs[39] += 0.384; probs[40] += 0.235; probs[41] += 0.135;
+  const sum = probs.reduce((a, b) => a + b, 0);
+  const lop: G.RushRound = { ...rounds[0]!, p0, stepBps: step, probs: probs.map((v) => v / sum) };
+  const q = c.quantiles(lop);
+  const [lo39] = g.binsRange(lop, 39, 39), [, hi41] = g.binsRange(lop, 41, 41);
+  ok(q[3]! >= lo39 && q[3]! <= hi41, `a lopsided round: the middle sits in the big call's bins (${q[3]!.toFixed(2)})`);
+  ok(q[6]! < p0 * Math.exp((32 * step) / 10_000), "a lopsided round: the 95% stays inside the ladder, not in the open tail");
+  const near = (r: G.RushRound) => ({ ...r, p0: (r.p0 * live) / price });
+  const lc = c.buildCone(live, now, [lop, near(rounds[1]!), near(rounds[2]!), near(rounds[3]!)], 120);
+  ok(lc.samples[0]!.q.every((v) => Math.abs(v - live) < 1e-6), "a lopsided round: the cone still starts at the live price");
+  ok(Math.abs(c.coneAt(lc, lop.settlesAt)![3]! - q[3]!) / q[3]! < 1e-9, "a lopsided round: the dotted middle passes through the round's own middle");
+  const ly = c.yRange(lc, [live], null);
+  ok(ly.hi > q[6]! && ly.lo < live, "a lopsided round: the axis holds it, so nothing is drawn off the top");
+}
 
 // The axis keeps its range while the data fits.
 const y = c.yRange(cone, [price], null);

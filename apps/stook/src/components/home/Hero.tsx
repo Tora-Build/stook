@@ -97,6 +97,7 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
         <div className="home-ctas">
           <Link className="btn" to={roundTo}>{cta} <span aria-hidden="true">→</span></Link>
         </div>
+        <p className="home-or">Or draw ZEC's next hour: <Link to="/cone">The Cone <span aria-hidden="true">→</span></Link></p>
       </div>
     </section>
   );

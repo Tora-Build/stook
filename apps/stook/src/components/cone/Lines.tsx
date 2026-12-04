@@ -27,12 +27,12 @@ export function YourLines(p: LinesProps) {
   const usd = (u: bigint | null) => { if (u === null) return "…"; const v = p.usd(u); return v === null ? "…" : money(v); };
   return (
     <section className="cone-lines card" aria-labelledby="cone-lines-t">
-      <div className="cone-lines-top">
+      <div className="cone-card-head">
         <h2 id="cone-lines-t">Your lines</h2>
         {list.length > 0 && <span className="cone-lines-n">{list.length}</span>}
       </div>
-      {p.lines === null ? <p className="cone-dim">Reading your calls…</p>
-        : !list.length ? <p className="cone-dim">{p.practice ? "Lines you place in practice show here." : "No lines yet. Draw one on the chart and it shows here."}</p>
+      {p.lines === null ? <p className="cone-empty">Reading your calls…</p>
+        : !list.length ? <p className="cone-empty">{p.practice ? "Lines you place in practice show here." : "No lines yet. Place one and it shows here, with what it is worth now."}</p>
         : <ul className="cone-yl-list">
             {list.map((l) => (
               <Line key={l.id} l={l} expanded={shown === l.id} focused={p.focused === l.id} usd={usd} busy={p.busy}

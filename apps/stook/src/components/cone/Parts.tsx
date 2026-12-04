@@ -98,6 +98,8 @@ const CellTag = ({ c }: { c: CellView }) => <span className="cone-cell-tag">{cel
 
 export const SURE_LABEL: Record<SureName, string> = { sure: "Sure", pretty: "Pretty sure", unsure: "Not sure" };
 
+const DOCK_TITLE: Record<DockProps["mode"], string> = { empty: "New line", draft: "Your ticket", placed: "Line placed", result: "Result" };
+
 export interface DockProps {
   mode: "empty" | "draft" | "placed" | "result";
   sure: SureName | "custom";
@@ -130,6 +132,10 @@ export function Dock(p: DockProps) {
   }, [open]);
   return (
     <div className={`cone-dock ${open ? "open" : ""} m-${p.mode}`} ref={box}>
+      <div className="cone-card-head cone-dock-head">
+        <h2>{DOCK_TITLE[p.mode]}</h2>
+        {p.practice && <span className="cone-pill">Practice</span>}
+      </div>
       <div className="cone-dock-rows" aria-hidden={!open}>
         {p.mode === "result" ? p.result : <>
           <div className="cone-dock-row">
@@ -161,10 +167,10 @@ export function Dock(p: DockProps) {
         </>}
       </div>
       <div className="cone-dock-bar">
-        {p.mode === "empty" && <p className="cone-dock-empty"><b>New line</b><span>Swipe from the white dot, through the gold cone.</span></p>}
+        {p.mode === "empty" && <p className="cone-dock-empty">Swipe from the white dot, through the gold cone. Your four points and their odds show here.</p>}
         {p.note && <p className="cone-note">{p.note}</p>}
         {p.button.connect ? <div className="cone-connect"><ConnectWallet>{p.button.text}</ConnectWallet></div>
-          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" ? "btn-ghost" : ""} ${p.mode === "empty" ? "idle" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
+          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" || p.mode === "result" ? "btn-ghost" : ""} ${p.mode === "empty" ? "idle" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
       </div>
     </div>
   );
@@ -215,15 +221,15 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
   });
   const leader = rows.find((r) => !r.you)?.id;
   if (p.ghosts !== null && !list.length) return (
-    <section className="cone-ghosts card compact" aria-labelledby="cone-ghosts-t">
-      <h2 id="cone-ghosts-t">Ghost Race</h2>
-      <p className="cone-dim">No other lines this hour yet. Yours sets the pace.</p>
+    <section className="cone-ghosts card" aria-labelledby="cone-ghosts-t">
+      <div className="cone-card-head"><h2 id="cone-ghosts-t">Ghost Race</h2></div>
+      <p className="cone-empty">No other lines this hour yet. Yours sets the pace.</p>
     </section>
   );
   return (
     <section className="cone-ghosts card" aria-labelledby="cone-ghosts-t">
-      <h2 id="cone-ghosts-t">Ghost Race</h2>
-      <p className="cone-sub">{p.practice ? "Practice ghosts. Made-up lines." : "The best lines of the past hour, racing yours."}</p>
+      <div className="cone-card-head"><h2 id="cone-ghosts-t">Ghost Race</h2>{p.practice && <span className="cone-pill">Practice</span>}</div>
+      <p className="cone-sub">{p.practice ? "Made-up lines from the past hour. Race one to copy its shape." : "The best lines of the past hour. Race one to copy its shape."}</p>
       {p.ghosts === null ? <p className="cone-dim">Reading the lines…</p>
         : <ol className="cone-ghost-list" ref={box}>
             {rows.map((r) => (
@@ -234,7 +240,7 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
                   {[0, 1, 2, 3].map((k) => { const m = r.marks[k]; return <i key={k} className={m ?? "wait"} aria-hidden="true">{m === "hit" ? "✓" : m === "miss" ? "✕" : m === "void" || m === "out" ? "–" : r.you ? "" : "?"}</i>; })}
                 </span>
                 <b className="cone-gscore">{p.step > 0 ? r.hits : "?"}</b>
-                {r.g && p.canDraw && <button type="button" className="cone-race" onClick={() => p.onRaceThem(r.g!)}>Race them</button>}
+                {r.g && p.canDraw ? <button type="button" className="cone-race" onClick={() => p.onRaceThem(r.g!)} aria-label={`Race ${r.tag}: copy its shape onto the cone`}>Race</button> : <span className="cone-race-gap" aria-hidden="true" />}
               </li>
             ))}
           </ol>}

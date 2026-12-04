@@ -46,6 +46,7 @@ export function How() {
           <span className="kicker taxi how-kick">HOW IT WORKS</span>
           <h1 className="how-h1">Where will it <em>close?</em></h1>
           <p className="how-hero-line">One question a day, at every table. Call a floor on the tower, the bell rings at <b>4 PM New York</b>, and the floor the close lands on gets paid, in the coin.</p>
+          <p className="how-hero-line">Want it faster? <Link to="/cone">The Cone</Link>: draw where ZEC goes in the next hour, and get a result every 15 minutes.</p>
           <div className="how-hero-ctas">
             <a className="btn" href="#how-walk" onClick={jump("how-walk")}>Walk the street</a>
           </div>
