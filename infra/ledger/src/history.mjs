@@ -22,7 +22,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const level = (s, i) => (i < s.lo || i > s.hi ? 0 : Math.min(s.h, i - s.lo + 1, s.hi - i + 1));
 
 /** The price at the bottom of floor `k` (the SDK's binBounds), in display units. */
-function edge(grid, k) {
+export function edge(grid, k) {
   const i = clamp(k, 1, LAST);
   return Number(grid.p0) * Math.exp(((i - BINS / 2) * grid.stepBps) / 10_000) * 10 ** grid.expo;
 }
@@ -144,6 +144,9 @@ export function summarize(ladder, rows, round, series, coins, now) {
     quoteMint, decimals,
     feed: feed ? { id: feedId, symbol: feed.symbol, name: feed.name, dp } : feedId ? { id: feedId, symbol: null, name: null, dp } : null,
     index: r.index ?? null,
+    // the series and its period, so a reader can tell a 15-minute round from a daily one
+    series: r.series ?? null,
+    period: series?.periodSecs ?? null,
     settlesAt: r.settlesAt ?? null,
     status,
     settled: r.settled ? { price: r.settled.price != null ? fmt(Number(r.settled.price) * 10 ** r.settled.expo, dp) : null, bin: r.settled.bin, band: bandName(r.settled.bin, grid, dp) } : null,

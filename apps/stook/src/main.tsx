@@ -31,6 +31,7 @@ const CallLink = lazy(() => import("./pages/CallLink").then((m) => ({ default: m
 const Yours = lazy(() => import("./pages/Yours").then((m) => ({ default: m.Yours })));
 const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.BoardPage })));
 const List = lazy(() => import("./pages/List").then((m) => ({ default: m.List })));
+const Cone = lazy(() => import("./pages/Cone").then((m) => ({ default: m.Cone })));
 const Rush = lazy(() => import("./pages/Rush").then((m) => ({ default: m.Rush })));
 const Page = ({ children }: { children: ReactNode }) => <Suspense fallback={<p className="wrap ss-loading">Loading</p>}>{children}</Suspense>;
 
@@ -68,6 +69,7 @@ function App() {
                     <Route path="/board" element={<Page><BoardPage /></Page>} />
                     <Route path="/list" element={<Page><List /></Page>} />
                     <Route path="/rush" element={<Page><Rush /></Page>} />
+                    <Route path="/cone" element={<Page><Cone /></Page>} />
                   </Route>
                 </Routes>
               </BrowserRouter>

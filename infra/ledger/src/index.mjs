@@ -15,6 +15,8 @@
 //      LEDGER_BACKFILL_MAX (0: all the way; else stop after that many signatures)
 //      LEDGER_MINTS / DEVNET_MINTS ({symbol: mint}, see coins.mjs)
 //      LEDGER_OPERATORS (our own wallets, see stats.mjs; /stats needs it)
+//      LEDGER_USD_URL (https://stookstreet.xyz/usd: dollars per coin, for a
+//      line's size class on /lines; "off" to never ask)
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -28,6 +30,7 @@ import { buildStats, loadOperators } from "./stats.mjs";
 import { coinBook, loadMints } from "./coins.mjs";
 import { isPubkey } from "./b58.mjs";
 import { hydrate } from "./hydrate.mjs";
+import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
 
 const env = process.env;
 const cfg = {
@@ -40,6 +43,7 @@ const cfg = {
   programId: env.LEDGER_PROGRAM_ID || PROGRAM_ID,
   backfillMax: Number(env.LEDGER_BACKFILL_MAX) || 0,
   store: env.LEDGER_STORE || "auto",
+  usdUrl: env.LEDGER_USD_URL || "https://stookstreet.xyz/usd",
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -164,6 +168,8 @@ export function handle(req, res) {
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to - from > 62) return json(res, 400, { error: "from and to must be day indices at most 62 apart" });
     return json(res, 200, { coin, days: daysOf(coin, from, to) });
   }
+  // /lines under the board's path too, for the same reason as /stats.
+  if (u.pathname === "/lines" || (u.pathname === "/leaderboard" && u.searchParams.has("lines"))) return lines(u.searchParams, res);
   // /stats under the board's path too: the tape passes /leaderboard on, so
   // the site can ask without a tape restart (its tunnel would change address).
   if (u.pathname === "/stats" || (u.pathname === "/leaderboard" && u.searchParams.has("stats"))) {
@@ -183,6 +189,48 @@ export function handle(req, res) {
     return json(res, 200, board(coin, days, limit, w === null ? null : Number(w)));
   }
   json(res, 404, { error: "not found" });
+}
+
+// ── /lines: Ghost Race data ─────────────────────────────────────────────────
+// GET /lines?series=<b58>&from=<unix>&to=<unix>[&limit=1..20]   lines whose last leg settles in [from, to]
+// GET /lines?series=<b58>&index=<round index>[&n=1..8][&limit]   lines with a leg in rounds index .. index+n-1
+// -> { lines, closes, indexed }. Answers are kept 15 s: a page of players asks once.
+const linesCache = new Map();
+let usdNow = {};
+function lines(p, res) {
+  const s = p.get("series") ?? "";
+  if (!isPubkey(s)) return json(res, 400, { error: "series must be a base58 address" });
+  const int = (k) => { const v = p.get(k); return v === null ? null : /^\d{1,12}$/.test(v) ? Number(v) : NaN; };
+  const from = int("from"), to = int("to"), index = int("index"), n = int("n") ?? 4;
+  if ([from, to, index, n].some(Number.isNaN)) return json(res, 400, { error: "from, to, index and n must be whole numbers" });
+  if (index === null && (from === null || to === null || to < from || to - from > 7 * 86_400)) return json(res, 400, { error: "give from and to (at most 7 days apart), or index" });
+  if (n < 1 || n > 8) return json(res, 400, { error: "n must be 1 to 8" });
+  const limit = Math.max(1, Math.min(LINES_MAX, Number(p.get("limit")) || 5));
+  const key = JSON.stringify([s, from, to, index, n, limit]), hit = linesCache.get(key);
+  if (hit && Date.now() - hit.at < 15_000) return json(res, 200, hit.body);
+  const w = { from, to, index, n };
+  const all = store.rounds(), mine = roundsFor(all, s, w);
+  const rows = mine.flatMap(([ladder]) => store.rowsForLadder(ladder));
+  const facts = new Map(mine), sf = store.series(s);
+  const coin = sf ? coins.coin(sf.quoteMint, sf.feedId) : null;
+  const usd = coin && Number(usdNow[coin]) > 0 ? Number(usdNow[coin]) : null;
+  const head = store.getKv("head"), bf = store.getKv("backfill");
+  const body = {
+    series: s, coin,
+    lines: buildLines({ rows, round: (l) => facts.get(l) ?? store.round(l), series: s, ...w, limit, bots: loadBots(), usd }),
+    closes: closesOf(mine, s, w),
+    indexed: { through: head?.time ?? null, complete: !!bf?.done },
+  };
+  if (linesCache.size > 200) linesCache.clear();
+  linesCache.set(key, { at: Date.now(), body });
+  return json(res, 200, body);
+}
+async function readUsd() {
+  if (cfg.usdUrl === "off") return;
+  const r = await fetch(cfg.usdUrl, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`usd ${r.status}`);
+  const j = await r.json();
+  if (j && typeof j === "object") usdNow = j;
 }
 
 /** A coin's finished days from `from` to `to`, closed rounds included: the
@@ -243,3 +291,4 @@ void loop("backfill", backfill, 0);
 void loop("fill", fill, 10 * 60_000);
 void loop("poll", poll, cfg.pollMs);
 void loop("board", async () => rescore(), 5 * 60_000);
+void loop("usd", readUsd, 5 * 60_000);

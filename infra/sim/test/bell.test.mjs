@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { summarize } from "../../ledger/src/history.mjs";
 import { coinBook } from "../../ledger/src/coins.mjs";
-import { bellDay, createBell, createChannel, deliver, noteFor, openedIn, sharing } from "../src/bell.mjs";
+import { bellDay, createBell, createChannel, deliver, groupNote, groupsOf, noteFor, openedIn, sharing } from "../src/bell.mjs";
 import { openBook } from "../src/userbot.mjs";
 import { key } from "./helpers.mjs";
 
@@ -210,4 +210,135 @@ test("the channel: one post per round as it opens, none again, none late", async
   assert.ok(openedIn(`${iso} 🟢 SI round open: Nvidia at 151.53 (opened late, on a live price). Bell Thu 4:00 PM New York.`));
   const late = []; await createChannel({ book: openBook(file()), read: () => log, tg: async (_m, b) => (late.push(b), { ok: true }), channel: "@c", site: SITE, now: () => at + 4 * 3600_000 }).tick();
   assert.equal(late.length, 0);
+});
+
+// ── 15-minute rounds: one note per line, or per hour ─────────────────────────
+
+const Q = { feedId: ZEC, periodSecs: 900 };
+const LS = [1, 2, 3, 4].map(() => key().toBase58());
+const quickRound = (i, { bin = 32, rows, voided = false, now = BELL + 4 * 900 + 60 } = {}) => {
+  const close = BELL + i * 900;
+  const facts = { ...FACTS, index: 100 + i, settlesAt: close, ...(voided ? { voided: { time: close + 30, sig: `v${i}` } } : bin === null ? {} : { settled: { price: "88654321000", expo: -8, bin, time: close + 30, sig: `s${i}` } }) };
+  return summarize(LS[i - 1], rows ?? [buy({ sig: "path", ladder: LS[i - 1], lo: 31, hi: 33, h: 1, position: `P${i}`, time: BELL - 600 })], facts, Q, coinBook({}), now);
+};
+const many = (rs, o = {}) => ({ rounds: [...rs].reverse(), indexed: { through: BELL + 5 * 900, complete: true }, next: null, ...o });
+
+function quickBell(rounds, { now = BELL + 4 * 900 + 60, fee = { bps: 300, maxFee: 10n ** 18n } } = {}) {
+  const s = { out: [], book: openBook(file()), now, res: many(rounds) };
+  s.book.follow("7", W, BELL - 9_000);
+  s.bell = createBell({ book: s.book, history: async () => s.res, feeOf: async () => fee, tg: async (_m, b) => { s.out.push(b); return { ok: true }; }, site: SITE, now: () => s.now, sleep: async () => {}, log: () => {} });
+  return s;
+}
+
+test("a line: one note after its last point, not one per round", async () => {
+  // bins 32, 50, 32, 50: points 1 and 3 hit
+  const running = [1, 2, 3].map((i) => quickRound(i, { bin: i % 2 ? 32 : 50 })).concat(quickRound(4, { bin: null, now: BELL + 3 * 900 + 60 }));
+  const s = quickBell(running, { now: BELL + 3 * 900 + 60 });
+  await s.bell.tick();
+  assert.equal(s.out.length, 0, "the last point is still running");
+  s.res = many([1, 2, 3, 4].map((i) => quickRound(i, { bin: i % 2 ? 32 : 50 })));
+  s.now = BELL + 4 * 900 + 60;
+  await s.bell.tick(); await s.bell.tick();
+  assert.equal(s.out.length, 1);
+  // 2 points x 4 shares x level 1 = 8, less 3% each = 7.76
+  assert.equal(s.out[0].text, "Your ZEC line: 2 of 4 hit. ZEC closed at $886.54. It pays <b>7.76 ZCAT</b>. Collect it in the app.");
+  assert.deepEqual(s.out[0].reply_markup.inline_keyboard, [[{ text: "Collect", url: `${SITE}/cone` }]]);
+});
+
+test("a perfect line, a line with no hits, a void point left out of the score", () => {
+  const o = { wallet: W, site: SITE, fee: null, now: BELL + 4 * 900 + 60 };
+  const line = (rs) => groupsOf(rs)[0];
+  assert.equal(groupNote(line([1, 2, 3, 4].map((i) => quickRound(i))), o).text, "Perfect line. 4 of 4 hit. ZEC closed at $886.54. It pays <b>16 ZCAT</b>. Collect it in the app.");
+  const zero = groupNote(line([1, 2, 3, 4].map((i) => quickRound(i, { bin: 50 }))), o);
+  assert.equal(zero.text, "Your ZEC line: 0 of 4 hit. ZEC closed at $886.54. A new line opens every 15 minutes.");
+  assert.deepEqual(zero.buttons, { inline_keyboard: [[{ text: "Draw a line", url: `${SITE}/cone` }]] });
+  const v = groupNote(line([quickRound(1), quickRound(2, { voided: true }), quickRound(3), quickRound(4, { bin: 50 })]), o);
+  assert.match(v.text, /^Your ZEC line: 2 of 3 hit\. .* One round was void\. You can take that money back in the app\.$/);
+  assert.equal(groupNote(line([1, 2].map((i) => quickRound(i, { voided: true }))), o).text, "Your ZEC line was void. Your money can be taken back.");
+});
+
+test("calls in one hour, each its own transaction: one note; a daily round keeps its own", async () => {
+  const one = (i) => quickRound(i, { rows: [buy({ sig: `own${i}`, ladder: LS[i - 1], lo: 31, hi: 33, h: 1, position: `P${i}`, time: BELL - 3600 + 60 * i })] });
+  const daily = round(settled());   // no period: a daily round
+  const s = quickBell([1, 2, 3].map(one));
+  s.res.rounds.push(daily);
+  await s.bell.tick();
+  assert.equal(s.out.length, 2);
+  assert.match(s.out[0].text, /^ZEC closed at \$886\.54\. Your call pays/);
+  assert.equal(s.out[1].text, "Your ZEC calls: 3 of 3 hit. ZEC closed at $886.54. It pays <b>11.64 ZCAT</b>. Collect it in the app.");
+  assert.equal(s.out[1].reply_markup.inline_keyboard[0][0].url, `${SITE}/yours?tab=collect`);
+  await s.bell.tick();
+  assert.equal(s.out.length, 2, "never twice");
+});
+
+test("no flood: a call every 15 minutes for a day is at most 24 notes", () => {
+  const rounds = [];
+  for (let i = 0; i < 96; i++) {
+    const ladder = `Q${i}`, close = BELL + i * 900;
+    rounds.push(summarize(ladder, [buy({ sig: `d${i}`, ladder, lo: 31, hi: 33, h: 1, position: `P${i}`, time: close - 3000 })], { ...FACTS, index: i, settlesAt: close, ...settled() }, Q, coinBook({}), BELL + 97 * 900));
+  }
+  const groups = groupsOf(rounds);
+  assert.ok(groups.length <= 25 && groups.length >= 24, `${groups.length} groups`);
+  assert.ok(groups.every((g) => !g.line));
+});
+
+test("a group the history page may have cut waits", async () => {
+  const s = quickBell([1, 2, 3, 4].map((i) => quickRound(i)));
+  s.res.next = "more";
+  await s.bell.tick();
+  assert.equal(s.out.length, 0);
+  s.res.next = null;
+  await s.bell.tick();
+  assert.equal(s.out.length, 1);
+});
+
+test("an hour's calls wait until the hour is over and the ledger has read past it", async () => {
+  const early = quickRound(1, { rows: [buy({ sig: "e", ladder: LS[0], lo: 31, hi: 33, h: 1, position: "P1", time: BELL + 300 })], now: BELL + 1200 });
+  const s = quickBell([early], { now: BELL + 1200 });
+  s.res.indexed.through = BELL + 1200;
+  await s.bell.tick();
+  assert.equal(s.out.length, 0, "the hour is not over");
+  const late = quickRound(4, { rows: [buy({ sig: "l", ladder: LS[3], lo: 31, hi: 33, h: 1, position: "P4", time: BELL + 3000 })] });
+  s.res = many([quickRound(1, { rows: [buy({ sig: "e", ladder: LS[0], lo: 31, hi: 33, h: 1, position: "P1", time: BELL + 300 })] }), late]);
+  s.res.indexed.through = BELL + 3500;
+  s.now = BELL + 4 * 900 + 60;
+  await s.bell.tick();
+  assert.equal(s.out.length, 0, "the ledger has not read past the hour");
+  s.res.indexed.through = BELL + 3700;
+  await s.bell.tick();
+  assert.equal(s.out.length, 1);
+  assert.match(s.out[0].text, /^Your ZEC calls: 2 of 2 hit\./, "the late call is in the same note");
+});
+
+test("lines that share rounds: each is scored and paid by its own calls", () => {
+  const o = { wallet: W, site: SITE, fee: null, now: BELL + 4 * 900 + 60 };
+  // line p1: rounds 1 to 4, bins 31 to 33. line p2: rounds 2 to 4, bins 49 to 51. Every round closes in bin 32.
+  const rs = [1, 2, 3, 4].map((i) => quickRound(i, { rows: [
+    buy({ sig: "p1", ladder: LS[i - 1], lo: 31, hi: 33, h: 1, position: `A${i}`, time: BELL - 600 }),
+    ...(i > 1 ? [buy({ sig: "p2", ladder: LS[i - 1], sub: 1, lo: 49, hi: 51, h: 1, position: `B${i}`, time: BELL - 300 })] : []),
+  ] }));
+  const gs = groupsOf(rs), note = (sig) => groupNote(gs.find((g) => g.key === `line:${sig}`), o).text;
+  assert.equal(gs.length, 2);
+  assert.equal(note("p1"), "Perfect line. 4 of 4 hit. ZEC closed at $886.54. It pays <b>16 ZCAT</b>. Collect it in the app.");
+  assert.equal(note("p2"), "Your ZEC line: 0 of 3 hit. ZEC closed at $886.54. A new line opens every 15 minutes.");
+  // the same band in both lines: one held call, split by the shares each line bought
+  const same = [1, 2, 3, 4].map((i) => quickRound(i, { rows: [
+    buy({ sig: "p1", ladder: LS[i - 1], lo: 31, hi: 33, h: 1, position: `A${i}`, time: BELL - 600 }),
+    ...(i > 1 ? [buy({ sig: "p2", ladder: LS[i - 1], sub: 1, lo: 31, hi: 33, h: 1, position: `A${i}`, shares: "2000000000", time: BELL - 300 })] : []),
+  ] }));
+  const gs2 = groupsOf(same), note2 = (sig) => groupNote(gs2.find((g) => g.key === `line:${sig}`), o).text;
+  assert.equal(note2("p1"), "Perfect line. 4 of 4 hit. ZEC closed at $886.54. It pays <b>16 ZCAT</b>. Collect it in the app.");
+  assert.equal(note2("p2"), "Perfect line. 3 of 3 hit. ZEC closed at $886.54. It pays <b>6 ZCAT</b>. Collect it in the app.");
+});
+
+test("a line and a call of its own in the same round get one note each", () => {
+  const rs = [1, 2].map((i) => quickRound(i, { rows: [
+    buy({ sig: "p", ladder: LS[i - 1], lo: 31, hi: 33, h: 1, position: `A${i}`, time: BELL - 600 }),
+    ...(i === 1 ? [buy({ sig: "solo", ladder: LS[0], sub: 1, lo: 40, hi: 40, h: 1, position: "S1", time: BELL - 300 })] : []),
+  ] }));
+  const gs = groupsOf(rs);
+  assert.deepEqual(gs.map((g) => [g.key.split(":")[0], g.rounds.length]).sort(), [["hour", 1], ["line", 2]]);
+  const o = { wallet: W, site: SITE, fee: null, now: BELL + 4 * 900 + 60 };
+  assert.match(groupNote(gs.find((g) => !g.line), o).text, /^Your ZEC call missed\./);
+  assert.match(groupNote(gs.find((g) => g.line), o).text, /^Perfect line\. 2 of 2 hit\. .* It pays <b>8 ZCAT<\/b>/);
 });

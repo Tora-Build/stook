@@ -33,6 +33,7 @@ function sqliteStore(db) {
     PRAGMA synchronous = NORMAL;
     CREATE TABLE IF NOT EXISTS rows (sig TEXT NOT NULL, ix INTEGER NOT NULL, sub INTEGER NOT NULL, wallet TEXT NOT NULL, ladder TEXT NOT NULL, slot INTEGER, json TEXT NOT NULL, PRIMARY KEY (sig, ix, sub));
     CREATE INDEX IF NOT EXISTS rows_wallet ON rows (wallet);
+    CREATE INDEX IF NOT EXISTS rows_ladder ON rows (ladder);
     CREATE TABLE IF NOT EXISTS rounds (ladder TEXT PRIMARY KEY, json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS series (series TEXT PRIMARY KEY, json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, json TEXT NOT NULL);
@@ -47,6 +48,7 @@ function sqliteStore(db) {
     getKv: db.prepare("SELECT json FROM kv WHERE key = ?"),
     putKv: db.prepare("INSERT OR REPLACE INTO kv (key, json) VALUES (?, ?)"),
     byWallet: db.prepare("SELECT json FROM rows WHERE wallet = ? ORDER BY slot, ix, sub"),
+    byLadder: db.prepare("SELECT json FROM rows WHERE ladder = ? ORDER BY slot, ix, sub"),
     seen: db.prepare("INSERT OR IGNORE INTO seen (sig) VALUES (?)"),
     allRounds: db.prepare("SELECT ladder, json FROM rounds"),
     allRows: db.prepare("SELECT wallet, json FROM rows ORDER BY wallet, slot, ix, sub"),
@@ -66,6 +68,7 @@ function sqliteStore(db) {
       } catch (e) { db.exec("ROLLBACK"); throw e; }
     },
     rowsFor: (wallet) => q.byWallet.all(wallet).map((r) => JSON.parse(r.json)),
+    rowsForLadder: (ladder) => q.byLadder.all(ladder).map((r) => JSON.parse(r.json)),
     walletRows: () => {
       const out = new Map();
       for (const r of q.allRows.all()) { const l = out.get(r.wallet) ?? []; l.push(JSON.parse(r.json)); out.set(r.wallet, l); }
@@ -83,10 +86,11 @@ function sqliteStore(db) {
 
 function jsonlStore(dir) {
   const file = join(dir, "ledger.jsonl"), kvFile = join(dir, "cursor.json");
-  const byWallet = new Map(), rounds = new Map(), series = new Map(), seen = new Set();
+  const byWallet = new Map(), byLadder = new Map(), rounds = new Map(), series = new Map(), seen = new Set();
   let kv = {};
   const ingest = (p) => {
     for (const r of p.rows ?? []) { const m = byWallet.get(r.wallet) ?? new Map(); m.set(rowKey(r), r); byWallet.set(r.wallet, m); }
+    for (const r of p.rows ?? []) { const m = byLadder.get(r.ladder) ?? new Map(); m.set(rowKey(r), r); byLadder.set(r.ladder, m); }
     for (const [k, v] of Object.entries(p.rounds ?? {})) rounds.set(k, merge(rounds.get(k), v));
     for (const [k, v] of Object.entries(p.series ?? {})) series.set(k, merge(series.get(k), v));
     if (p.sig) seen.add(p.sig);
@@ -106,6 +110,7 @@ function jsonlStore(dir) {
       ingest(slim);
     },
     rowsFor: (wallet) => [...(byWallet.get(wallet)?.values() ?? [])].sort((a, b) => a.slot - b.slot || a.ix - b.ix || a.sub - b.sub),
+    rowsForLadder: (ladder) => [...(byLadder.get(ladder)?.values() ?? [])].sort((a, b) => a.slot - b.slot || a.ix - b.ix || a.sub - b.sub),
     walletRows: () => new Map([...byWallet.keys()].map((w) => [w, [...byWallet.get(w).values()].sort((a, b) => a.slot - b.slot || a.ix - b.ix || a.sub - b.sub)])),
     round: (k) => rounds.get(k) ?? null,
     series: (k) => series.get(k) ?? null,

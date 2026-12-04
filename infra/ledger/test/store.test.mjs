@@ -33,6 +33,8 @@ for (const kind of ["sqlite", "jsonl"]) {
       assert.equal(s.getKv("head").sig, "b");
       assert.equal(s.round("L").settlesAt, 99);
       assert.deepEqual(s.rowsFor("nobody"), []);
+      assert.deepEqual(s.rowsForLadder("L").map((x) => x.sig), ["a", "b"]);
+      assert.deepEqual(s.rowsForLadder("none"), []);
       s.close();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

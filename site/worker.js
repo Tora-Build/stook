@@ -248,7 +248,7 @@ export default {
     // and a redirected POST would lose its body.
     {
       const u = new URL(request.url);
-      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history|stats)$|^\/actions\.json$|^\/(chatter|tape|hermes|api)\//.test(u.pathname);
+      const data = /^\/(prices|chart|usd|coins|supply|chatter|pyth|history|stats|lines)$|^\/actions\.json$|^\/(chatter|tape|hermes|api)\//.test(u.pathname);
       if (u.hostname !== HOME && !data && !u.hostname.endsWith(".workers.dev") && u.hostname !== "localhost") {
         return Response.redirect(`https://${HOME}${u.pathname}${u.search}`, 301);
       }
@@ -437,6 +437,41 @@ export default {
         catch { status = 502; }
       }
       const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 60 : 5}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
+    // /lines?series=&from=&to=[&limit=] or ?series=&index=[&n=][&limit=]:
+    // The Cone's Ghost Race, the best lines in one 15-minute series, from the
+    // ledger. Asked by the board's path (as /stats), since the tape passes
+    // that on. 30 seconds at the edge; the ledger keeps its own answer 15 s.
+    if (url.pathname === "/lines") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const p = url.searchParams, q = new URLSearchParams({ lines: "1" });
+      const bad = (why) => new Response(JSON.stringify({ error: why }), { status: 400, headers: cors });
+      const series = p.get("series") ?? ""; if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(series)) return bad("series must be a base58 address"); q.set("series", series);
+      for (const k of ["from", "to", "index"]) { const v = p.get(k); if (v !== null) { if (!/^\d{1,12}$/.test(v)) return bad(`bad ${k}`); q.set(k, v); } }
+      if (!q.has("index") && !(q.has("from") && q.has("to"))) return bad("give from and to, or index");
+      const n = p.get("n"); if (n !== null) { if (!/^[1-8]$/.test(n)) return bad("n must be 1 to 8"); q.set("n", n); }
+      const limit = p.get("limit"); if (limit !== null) { if (!/^\d{1,2}$/.test(limit) || Number(limit) < 1 || Number(limit) > 20) return bad("limit must be 1 to 20"); q.set("limit", limit); }
+      const cache = caches.default, key = new Request(`${url.origin}/lines?${q}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"lines unavailable"}', status = 503;
+      if (base) {
+        // a ledger without /lines answers this path with a board or an error: still "unavailable"
+        try { const r = await fetch(`${base}/leaderboard?${q}`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) {
+          const t = await r.text(), o = JSON.parse(t);
+          if (Array.isArray(o.lines)) {
+            // A ledger from before short ids sends the whole sig, and the sig leads to the wallet: hash it here too.
+            const long = o.lines.filter((l) => typeof l?.id === "string" && !/^[0-9a-f]{12}$/.test(l.id));
+            for (const l of long) l.id = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(l.id)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+            body = long.length ? JSON.stringify(o) : t; status = 200;
+          }
+        } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 30 : 5}` } });
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }

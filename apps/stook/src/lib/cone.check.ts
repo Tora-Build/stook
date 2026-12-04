@@ -1,0 +1,64 @@
+// A small check of The Cone's maths. The app has no test runner, so run it
+// with Node (23+ reads TypeScript): `node src/lib/cone.check.ts` from apps/stook.
+// It is not part of the build.
+import type * as C from "./cone";
+import type * as G from "./rushGrid";
+
+const c = (await import(new URL("./cone.ts", import.meta.url).href)) as typeof C;
+const g = (await import(new URL("./rushGrid.ts", import.meta.url).href)) as typeof G;
+let failed = 0;
+const ok = (cond: boolean, what: string) => { if (!cond) { failed++; console.error("FAIL", what); } else console.log("ok  ", what); };
+
+const now = 1_765_000_000 - (1_765_000_000 % 900) + 400;
+const next = Math.floor(now / 900) + 1;
+const rounds = [0, 1, 2, 3].map((k) => g.mockRound(next + k, now));
+const price = g.mockPrice(now);
+
+// Quantiles: in order, and the middle sits where the curve's mass is split.
+for (const r of rounds) {
+  const q = c.quantiles(r);
+  ok(q.length === 7 && q.every((v, k) => k === 0 || v >= q[k - 1]!), `round ${r.index}: quantiles in order`);
+  let cum = 0, i = 0;
+  while (cum + r.probs[i]! < 0.5) cum += r.probs[i++]!;
+  const [lo, hi] = g.binsRange(r, i, i);
+  ok(q[3]! >= lo - 1e-9 && q[3]! <= hi + 1e-9, `round ${r.index}: median inside bin ${i}`);
+}
+// Later rounds are wider.
+const width = (r: G.RushRound) => { const q = c.quantiles(r); return q[6]! - q[0]!; };
+ok(rounds.every((r, k) => k === 0 || width(r) > width(rounds[k - 1]!)), "later closes have a wider 5 to 95% range");
+
+const cone = c.buildCone(price, now, rounds, 160);
+ok(cone.samples.length === 160, "a fixed number of samples");
+ok(cone.knots.length === 4 && cone.fadeFrom === null, "four knots, no fade");
+ok(cone.samples[0]!.q.every((v) => Math.abs(v - price) < 1e-6), "the cone starts at the live price with no spread");
+ok(cone.samples.every((s) => s.q.every((v, k) => k === 0 || v >= s.q[k - 1]! - 1e-9)), "quantiles stay in order at every sample");
+ok(Math.abs(cone.endT - rounds[3]!.settlesAt) < 1e-6, "the cone ends at the last close");
+// At a knot the sample matches the round.
+const at2 = c.coneAt(cone, rounds[1]!.settlesAt)!, q2 = c.quantiles(rounds[1]!);
+ok(at2.every((v, k) => Math.abs(v - q2[k]!) / v < 2e-3), "the cone passes through each round's quantiles");
+// √t growth before the first close: a quarter of the time gives about half the spread.
+const t1 = rounds[0]!.settlesAt, q1 = c.quantiles(rounds[0]!);
+const quarter = c.coneAt(cone, now + (t1 - now) / 4)!;
+const ratio = Math.log(quarter[6]! / quarter[3]!) / Math.log(q1[6]! / q1[3]!);
+ok(Math.abs(ratio - 0.5) < 0.05, `spread grows with √t (got ${ratio.toFixed(3)})`);
+
+// A round not priced yet ends the cone.
+const seeding = { ...rounds[2]!, status: "seeding" as const };
+const short = c.buildCone(price, now, [rounds[0]!, rounds[1]!, seeding, rounds[3]!], 50);
+ok(short.knots.length === 2 && short.fadeFrom === rounds[1]!.settlesAt, "a seeding round ends the cone at the last good close");
+
+// The axis keeps its range while the data fits.
+const y = c.yRange(cone, [price], null);
+ok(y.lo < cone.knots[3]!.q[0]! && y.hi > cone.knots[3]!.q[6]!, "the axis holds the widest knot");
+ok(c.yRange(cone, [price], y) === y, "the same data keeps the same range");
+
+// The spline goes through its points and does not overshoot.
+const f = c.monotone([0, 1, 2, 3], [0, 1, 1, 0]);
+ok([0, 1, 2, 3].every((x, k) => Math.abs(f(x) - [0, 1, 1, 0][k]!) < 1e-9), "the spline goes through every point");
+ok(Array.from({ length: 31 }, (_, k) => f(k / 10)).every((v) => v <= 1 + 1e-9 && v >= -1e-9), "the spline does not overshoot");
+
+ok(c.scoreOf(["hit", "miss", "void", "hit"]).hits === 2 && c.scoreOf(["hit", "miss", "void", "hit"]).of === 3, "a void leg is left out of the score");
+ok(c.easeOut(0.5) > 0.85 && c.easeOut(0.5) < 1 && c.easeIO(0.5) > 0.49 && c.easeIO(0.5) < 0.51, "easing curves");
+
+if (failed) { console.error(`${failed} failed`); process.exit(1); }
+console.log("all good");

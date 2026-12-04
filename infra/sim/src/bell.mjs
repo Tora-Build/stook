@@ -1,5 +1,9 @@
 // The bell: once a round a followed wallet has calls in is settled or void,
-// one note to each chat that follows it. And, behind TG_CHANNEL_ROUNDS=1, one
+// one note to each chat that follows it. Rounds of a short series (the
+// 15-minute ZEC rounds, 96 a day) are not noted one by one: a line (one
+// transaction that calls in 2 or more rounds) gets one note once its last
+// point is over, and other calls in those rounds get one note per hour they
+// were placed in. And, behind TG_CHANNEL_ROUNDS=1, one
 // channel post per round as it opens.
 //
 // A note is marked on disk BEFORE it is sent. A crash in between, or a send
@@ -55,6 +59,106 @@ export function noteFor(r, { wallet, site, fee, now, named = false }) {
   return { text: `${closed}. ${call} did not land this time. Thanks for playing. A round runs every day.${tail}`, buttons: COINS.some((c) => c.symbol === r.coin) ? urlButton("See today's round", `${site}/call/${r.coin}`) : undefined };
 }
 
+// ── short series: one note per line, or per hour ───────────────────────────
+
+/** A round of a series shorter than a day (the ledger says its period). */
+export const quick = (r) => r.period > 0 && r.period < DAY;
+const bought = (a) => a.kind === "call" || a.kind === "add";
+
+const shapeKey = (s) => `${s.lo}:${s.hi}:${s.h}`;
+
+/**
+ * A wallet's short-series rounds, in groups that each get one note. A line
+ * (a sig that bought in 2 or more of these rounds) is one group, made of that
+ * sig's own calls only. Other calls go by the hour they were placed in. One
+ * round can be in more than one group: two lines that share rounds, or a
+ * line and a call of its own. [{ key, line, hour, rounds, calls }], where
+ * `calls` maps each round's ladder to the group's own buy actions in it.
+ */
+export function groupsOf(rounds) {
+  const held = rounds.filter((r) => quick(r) && heldCalls(r).length);
+  const span = new Map();
+  for (const r of held) for (const a of r.actions ?? []) if (bought(a)) { if (!span.has(a.sig)) span.set(a.sig, new Set()); span.get(a.sig).add(r.ladder); }
+  const out = new Map();
+  const add = (key, line, hour, r, a) => {
+    let g = out.get(key);
+    if (!g) { g = { key, line, hour, rounds: [], calls: new Map() }; out.set(key, g); }
+    if (!g.calls.has(r.ladder)) { g.calls.set(r.ladder, []); g.rounds.push(r); }
+    g.calls.get(r.ladder).push(a);
+  };
+  for (const r of held) for (const a of r.actions ?? []) {
+    if (!bought(a) || !a.shape) continue;
+    if (span.get(a.sig).size >= 2) add(`line:${a.sig}`, true, null, r, a);
+    else { const hour = Math.floor((a.time ?? r.settlesAt ?? 0) / 3600); add(`hour:${r.series}:${hour}`, false, hour, r, a); }
+  }
+  for (const g of out.values()) g.rounds.sort((a, b) => (a.settlesAt ?? 0) - (b.settlesAt ?? 0));
+  return [...out.values()];
+}
+
+/**
+ * The group's own part of each call held in round `r`: [{ shape, shares, got, closed }].
+ * A held call can mix shares of this group with shares of another (the same
+ * band bought twice), so the group gets its share of what is held and
+ * collected, in proportion to the shares it bought.
+ */
+function partOf(r, calls) {
+  const mine = new Map(), all = new Map();
+  for (const a of r.actions ?? []) if (bought(a) && a.shape) all.set(shapeKey(a.shape), (all.get(shapeKey(a.shape)) ?? 0n) + BigInt(a.shares ?? 0));
+  for (const a of calls) mine.set(shapeKey(a.shape), (mine.get(shapeKey(a.shape)) ?? 0n) + BigInt(a.shares ?? 0));
+  return heldCalls(r).filter((p) => mine.get(shapeKey(p.shape)) > 0n).map((p) => {
+    const m = mine.get(shapeKey(p.shape)), t = all.get(shapeKey(p.shape));
+    return { shape: p.shape, closed: p.closed, shares: (p.shares * m) / t, got: (p.got * m) / t };
+  });
+}
+
+/**
+ * The one note for a group: { text, buttons }, "wait" while a point is still
+ * running, its price or the coin's fee is not known yet, or null for nothing
+ * to say. Void points are left out of the score: "2 of 3 hit".
+ */
+export function groupNote(g, { wallet, site, fee, now, named = false }) {
+  const rs = g.rounds;
+  if (!rs.length) return null;
+  if (rs.some((r) => r.status !== "settled" && r.status !== "void")) return "wait";
+  const first = rs[0], name = esc(first.feed?.symbol ?? first.coin ?? "Your"), coin = esc(first.coin ?? "coins");
+  const age = now - Math.max(...rs.map((r) => overAt(r) ?? now));
+  const tail = named ? `\nWallet <code>${esc(shortKey(wallet))}</code>` : "";
+  const what = g.line ? `${name} line` : rs.length > 1 ? `${name} calls` : `${name} call`;
+  const cone = (text) => urlButton(text, `${site}/cone`), desk = (text) => urlButton(text, g.line ? `${site}/cone` : `${site}/yours?tab=collect`);
+  const record = (text) => urlButton(text, `${site}/yours?tab=history`);
+  const live = rs.filter((r) => r.status === "settled"), voids = rs.filter((r) => r.status === "void");
+  const callsIn = (r) => g.calls?.get(r.ladder) ?? (r.actions ?? []).filter((a) => bought(a) && a.shape);
+  const backDue = voids.some((r) => partOf(r, callsIn(r)).some((p) => !p.closed));
+  if (!live.length) return backDue
+    ? { text: `Your ${what} was void. Your money can be taken back.${tail}`, buttons: urlButton("Take it back", `${site}/yours?tab=collect`) }
+    : { text: `Your ${what} was void. Your money already came back.${tail}`, buttons: record("See it") };
+  if (live.some((r) => !r.settled)) return age < PRICE_WAIT ? "wait" : { text: `Your ${what} has closed. See how it did.${tail}`, buttons: record("See it") };
+  let due = 0n, got = 0n, hits = 0, owing = false;
+  for (const r of live) {
+    // A point is scored by the group's own calls, and paid by the group's own shares.
+    const calls = callsIn(r), held = partOf(r, calls), bin = r.settled.bin;
+    if (calls.some((a) => stook.level(a.shape, bin) > 0)) hits++;
+    for (const p of held) {
+      got += p.got;
+      if (p.closed) continue;
+      const gross = p.shares * BigInt(stook.level(p.shape, bin));
+      if (gross > 0n) { owing = true; due += stook.netOf(gross, fee ?? undefined); }
+    }
+  }
+  if (owing && fee === undefined && age < FEE_WAIT) return "wait";
+  const of = live.length, last = live[live.length - 1].settled, dec = first.decimals ?? 0;
+  const closed = last.price && Number(last.price.replace(/,/g, "")) > 0 ? ` ${name} closed at $${esc(last.price)}.` : "";
+  const amt = (u) => `<b>${amount(u, dec)} ${coin}</b>`;
+  const score = g.line || of > 1 ? `${hits} of ${of} hit` : hits ? "hit" : "missed";
+  const head = g.line && hits === of && of >= 2 ? `Perfect line. ${hits} of ${of} hit.` : `Your ${what}${g.line || of > 1 ? ":" : ""} ${score}.`;
+  const back = backDue ? ` ${voids.length > 1 ? `${voids.length} rounds were` : "One round was"} void. You can take that money back in the app.` : "";
+  const feeNote = fee === undefined ? " before the coin's transfer fee" : "";
+  if (due > 0n) return { text: `${head}${closed} It pays ${amt(due)}${feeNote}.${got > 0n ? ` You already collected ${amt(got)}.` : ""} Collect it in the app.${back}${tail}`, buttons: desk("Collect") };
+  if (got > 0n) return { text: `${head}${closed} It paid ${amt(got)}. You have it already.${back}${tail}`, buttons: backDue ? urlButton("Take it back", `${site}/yours?tab=collect`) : record("See it") };
+  if (backDue) return { text: `${head}${closed}${back}${tail}`, buttons: urlButton("Take it back", `${site}/yours?tab=collect`) };
+  return { text: `${head}${closed} A new ${g.line ? "line" : "round"} opens every 15 minutes.${tail}`, buttons: cone("Draw a line") };
+}
+
 const NOT_OUT = new Set(["ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN"]);
 const noConn = (x) => NOT_OUT.has(x?.code) || x?.syscall === "connect";
 /** Was the connection never made? Node tries IPv4 and IPv6, and then fails with both errors in one. */
@@ -101,34 +205,53 @@ export function createBell({ book, history, feeOf, feeLimit = 5_000, tg, site, n
       const fees = new Map();
       try { book.prune(t - KEEP_MARKS); } catch (e) { log("bell: prune:", e.message); }
       const wallets = new Set(book.chats().flatMap(([, c]) => Object.keys(c.wallets)));
+      const feeFor = async (rs) => {
+        const r = rs.find((x) => x.status === "settled" && BigInt(x.owed ?? 0) > 0n);
+        if (!r) return undefined;
+        if (!fees.has(r.quoteMint)) fees.set(r.quoteMint, await within(feeOf(r.quoteMint), feeLimit));
+        return fees.get(r.quoteMint);
+      };
+      /** Send one note to each chat that follows `wallet`, once per key. False: stop this pass. */
+      const ring = async (wallet, key, over, make) => {
+        for (const [id, c] of book.chats()) {
+          const since = c.wallets[wallet];
+          // Nothing that was over when this chat began to follow.
+          if (since === undefined || over <= since || book.sent(id, key)) continue;
+          const note = await make(Object.keys(c.wallets).length > 1);
+          if (!note || note === "wait") continue;
+          // The chat may have said /stop while this waited.
+          if (book.chat(id)?.wallets[wallet] === undefined) continue;
+          try { book.mark(id, key, t); } catch (e) { log("bell: not saved, so not sent:", e.message); return false; }
+          const d = await deliver(tg, message(id, note));
+          if (d.state === "gone") book.drop(id);
+          else if (d.state === "retry") { book.unmark(id, key); quietUntil = now() + (d.wait || 5); return false; }
+          else if (d.state === "failed") log("bell: a note was not sent:", d.why);
+          await sleep(50);   // well under Telegram's 30 a second
+        }
+        return true;
+      };
       for (const wallet of wallets) {
         let h;
         try { h = await history(wallet); } catch (e) { log("bell:", e.message); continue; }
         // While the ledger still walks back it can know a close before the calls.
         if (!h?.indexed?.complete) continue;
-        for (const r of h.rounds ?? []) {
+        const rounds = h.rounds ?? [], through = h.indexed.through ?? 0;
+        const fresh = (r) => r.status !== "settled" || through >= r.settlesAt;
+        for (const r of rounds) {
+          if (quick(r)) continue;
           const over = overAt(r);
-          if (!over || over < t - NOTE_FOR || (r.status === "settled" && (h.indexed.through ?? 0) < r.settlesAt)) continue;
-          for (const [id, c] of book.chats()) {
-            const since = c.wallets[wallet], key = `${wallet}:${r.ladder}`;
-            // Nothing that was over when this chat began to follow.
-            if (since === undefined || over <= since || book.sent(id, key)) continue;
-            let fee;
-            if (r.status === "settled" && BigInt(r.owed ?? 0) > 0n) {
-              if (!fees.has(r.quoteMint)) fees.set(r.quoteMint, await within(feeOf(r.quoteMint), feeLimit));
-              fee = fees.get(r.quoteMint);
-            }
-            const note = noteFor(r, { wallet, site, fee, now: now(), named: Object.keys(c.wallets).length > 1 });
-            if (!note || note === "wait") continue;
-            // The chat may have said /stop while this waited.
-            if (book.chat(id)?.wallets[wallet] === undefined) continue;
-            try { book.mark(id, key, t); } catch (e) { log("bell: not saved, so not sent:", e.message); return; }
-            const d = await deliver(tg, message(id, note));
-            if (d.state === "gone") book.drop(id);
-            else if (d.state === "retry") { book.unmark(id, key); quietUntil = now() + (d.wait || 5); return; }
-            else if (d.state === "failed") log("bell: a note was not sent:", d.why);
-            await sleep(50);   // well under Telegram's 30 a second
-          }
+          if (!over || over < t - NOTE_FOR || !fresh(r)) continue;
+          if (!(await ring(wallet, `${wallet}:${r.ladder}`, over, async (named) => noteFor(r, { wallet, site, fee: await feeFor([r]), now: now(), named })))) return;
+        }
+        // The page holds the newest rounds only: a group that reaches its oldest may be cut, so it waits.
+        const cut = h.next ? Math.min(...rounds.map((r) => r.settlesAt ?? Infinity)) : -Infinity;
+        for (const g of groupsOf(rounds)) {
+          if (g.rounds.some((r) => (r.status !== "settled" && r.status !== "void") || !fresh(r)) || (g.rounds[0].settlesAt ?? 0) <= cut) continue;
+          // An hour's group is whole only once the hour is over and the ledger has read past it.
+          if (!g.line && (t < (g.hour + 1) * 3600 || through < (g.hour + 1) * 3600)) continue;
+          const over = Math.max(...g.rounds.map((r) => overAt(r) ?? 0));
+          if (!over || over < t - NOTE_FOR) continue;
+          if (!(await ring(wallet, `${wallet}:${g.key}`, over, async (named) => groupNote(g, { wallet, site, fee: await feeFor(g.rounds), now: now(), named })))) return;
         }
       }
     } catch (e) { log("bell:", e?.message ?? e); }

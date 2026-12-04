@@ -151,8 +151,10 @@
     function size() { const W = canvas.clientWidth, H = canvas.clientHeight, P = hero ? (opts.px || Math.max(3, Math.round(W / 260))) : 3; const gw = Math.ceil(W / P), gh = hero ? Math.ceil(H / P) : 22; if (!city || city.gw !== gw || city.gh !== gh) { city = layout(gw, gh, hero); city.P = P; canvas.width = gw; canvas.height = gh; fine.width = gw * 2; fine.height = gh * 2; report(W, H); } }
     function report(W, H) { if (!opts.onLayout) return; const k = W / city.gw, out = { scale: k, width: W, height: H, ground: city.ground * k }; if (opts.tower) { const b = towerBox(city, opts.tower), fh = b.fh * k; out.tower = { left: b.tx * k, top: b.top * k, width: b.tw * k, height: b.th * k, floorH: fh, floorTop: (f) => (b.top + f * b.fh) * k }; } opts.onLayout(out); }
     function frame(now) {
+      // Off screen, hidden or with reduced motion the loop stops; it restarts when seen again.
+      if (!visible || reduce) { raf = 0; if (reduce) { size(); draw(ctx, city, opts.t ? opts.t() : 0, hero, ticker, 0, hero ? fctx : null, opts); } return; }
       raf = requestAnimationFrame(frame);
-      if (!visible || now - last < 33) return;                   // ~30 fps
+      if (now - last < 33) return;                               // ~30 fps
       const dt = Math.min(0.2, (now - last) / 1000); last = now; size();
       const t = opts.t ? opts.t() : 0;
       if (!reduce) {
@@ -166,8 +168,9 @@
       }
       draw(ctx, city, t, hero, ticker, reduce ? 0 : now, hero ? fctx : null, opts);
     }
-    const io = new IntersectionObserver((es) => { visible = es[0].isIntersecting && !document.hidden; }); io.observe(canvas);
-    const onVis = () => { visible = !document.hidden; }; document.addEventListener("visibilitychange", onVis);
+    const wake = () => { if (visible && !reduce && !raf) raf = requestAnimationFrame(frame); };
+    const io = new IntersectionObserver((es) => { visible = es[0].isIntersecting && !document.hidden; wake(); }); io.observe(canvas);
+    const onVis = () => { visible = !document.hidden; wake(); }; document.addEventListener("visibilitychange", onVis);
     const ro = new ResizeObserver(() => { size(); draw(ctx, city, opts.t ? opts.t() : 0, hero, ticker, 0, hero ? fctx : null, opts); }); ro.observe(canvas);
     size(); raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); document.removeEventListener("visibilitychange", onVis); fine.remove(); };
