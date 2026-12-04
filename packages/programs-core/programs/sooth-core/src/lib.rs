@@ -294,4 +294,10 @@ pub mod sooth_core {
     pub fn post_price(ctx: Context<PostPrice>, feed_id: [u8; 32], at: i64, price: i64) -> Result<()> {
         posted_oracle::post_price_handler(ctx, feed_id, at, price)
     }
+
+    /// Close a posted price too old to be posted again; its rent goes back
+    /// to the poster. Anyone, and never on mainnet.
+    pub fn close_posted_price(ctx: Context<ClosePostedPrice>) -> Result<()> {
+        posted_oracle::close_posted_price_handler(ctx)
+    }
 }

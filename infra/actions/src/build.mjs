@@ -132,7 +132,7 @@ export function sharesFor(l, shape, budget, feeBps, transferFee, at) {
  */
 export function quoteCall({ l, shape, budget, transferFee, nextTransferFee, now }) {
   const at = BigInt(now + QUOTE_AHEAD_SECS);
-  const feeBps = stook.feeBpsAt(l.feeBps, at, l.settlesAt);
+  const feeBps = stook.feeBpsAt(l, at);
   const shares = sharesFor(l, shape, budget, feeBps, transferFee, at);
   if (shares <= 0n) return null;
   const q = stook.quoteTrade({ curve: l.curve, b: stook.depthAt(l, at), feeBps, decimals: l.decimals }, shape, shares);

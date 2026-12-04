@@ -37,7 +37,7 @@ function setup(o = {}) {
     return { status: r.status, body: await r.json() };
   };
   const shares = 100_000_000n, at = BigInt(T), fee = stook.classifyMint(m, 1_224n).transferFee;
-  const limitOf = (text) => { const sh = parseShape(text); return stook.maxGrossFor(stook.quoteTrade({ curve: w.l.curve, b: stook.depthAt(w.l, at), feeBps: stook.feeBpsAt(w.l.feeBps, at, w.l.settlesAt), decimals: 6 }, sh, shares).total, [fee]); };
+  const limitOf = (text) => { const sh = parseShape(text); return stook.maxGrossFor(stook.quoteTrade({ curve: w.l.curve, b: stook.depthAt(w.l, at), feeBps: stook.feeBpsAt(w.l, at), decimals: 6 }, sh, shares).total, [fee]); };
   const order = (who, x = {}) => { const sh = x.shape ?? "29-35-4"; return { account: who.toBase58(), coin: "KNOTS", ladder: w.ladderKey.toBase58(), shape: sh, shares: String(shares), limit: String(parseShape(sh) ? limitOf(sh) : 1n), ...x }; };
   return { w, s, conn, limits, env, req, order, post: (who, x, o2) => req("POST", "", order(who, x), o2), get: (who, o2) => req("GET", `?wallet=${who.toBase58()}`, null, o2) };
 }

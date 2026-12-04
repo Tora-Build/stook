@@ -52,12 +52,44 @@ describe("ladder sdk", () => {
   });
 
   it("charges 2% most of the day and rises to 5% over the last six hours", () => {
-    const close = 1_000_000n;
-    expect(L.feeBpsAt(200, close - 86_400n, close)).toBe(200);
-    expect(L.feeBpsAt(200, close - 21_600n, close)).toBe(200);
-    expect(L.feeBpsAt(200, close - 12_600n, close)).toBe(350);
-    expect(L.feeBpsAt(200, close - 3_600n, close)).toBe(500);
-    expect(L.feeBpsAt(200, close - 120n, close)).toBe(500);
+    const close = 1_000_000n, day = { feeBps: 200, locksAt: close - 3_600n, settlesAt: close };
+    expect(L.feeBpsAt(day, close - 86_400n)).toBe(200);
+    expect(L.feeBpsAt(day, close - 21_600n)).toBe(200);
+    expect(L.feeBpsAt(day, close - 12_600n)).toBe(350);
+    expect(L.feeBpsAt(day, close - 3_600n)).toBe(500);
+    expect(L.feeBpsAt(day, close - 120n)).toBe(500);
+    // an hour-long round locks 2.5 min out: 2% until 15 min out, 5% from 2.5 min
+    const hour = { feeBps: 200, locksAt: close - 150n, settlesAt: close };
+    expect(L.feeBpsAt(hour, close - 3_600n)).toBe(200);
+    expect(L.feeBpsAt(hour, close - 900n)).toBe(200);
+    expect(L.feeBpsAt(hour, close - 525n)).toBe(350);
+    expect(L.feeBpsAt(hour, close - 150n)).toBe(500);
+    // the old call shape fails loudly instead of mispricing
+    expect(() => (L.feeBpsAt as any)(200, close - 120n, close)).toThrow(TypeError);
+  });
+
+  it("trades a short series for four periods, opening on whole minutes", () => {
+    expect(L.roundSpan(0)).toBe(86_400n);
+    expect(L.roundSpan(900)).toBe(3_600n);
+    expect(L.roundSpan(21_600)).toBe(86_400n);
+    expect([L.thinsFor(900), L.thinsFor(0), L.thinsFor(86_400)]).toEqual([true, false, false]);
+    const closeOf = (i: bigint) => i * 900n + 120n, i = 2_000_000n;
+    const ahead = L.roundTimes(closeOf(i) - 86_400n, closeOf(i), L.roundSpan(900));
+    expect(ahead).toEqual({ opensAt: closeOf(i - 4n), locksAt: closeOf(i) - 150n });
+    const close = 1_000_000_020n;
+    expect(L.roundTimes(close - 3_060n, close, 3_600n).opensAt).toBe(close - 3_000n);
+    expect(L.roundTimes(close - 3_059n, close, 3_600n).opensAt).toBe(close - 2_940n);
+    // a daily round, as before
+    expect(L.roundTimes(close - 7n * 86_400n, close)).toEqual({ opensAt: close - 86_400n, locksAt: close - 3_600n });
+  });
+
+  it("thins a short series' own round and splits its pool by deposit", () => {
+    const l = { b: 1_000n * 10n ** 18n, sharedVault: false, opensAt: 0n, locksAt: 10_000n };
+    expect(L.depthAt(l, 7_500n), "a daily own round keeps its depth").toBe(l.b);
+    expect(L.depthAt({ ...l, thins: true }, 7_500n)).toBe(l.b / 2n);
+    let pool = 1_001n, left = 6n;
+    const paid = [1n, 2n, 3n].map((d) => { const p = L.thinPrincipal(pool, d, left); pool -= p; left -= d; return p; });
+    expect(paid).toEqual([166n, 334n, 501n]);
   });
 
   it("sizes a band to a quarter of an ordinary move, for any coin and window", () => {

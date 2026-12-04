@@ -24,34 +24,64 @@ use crate::state::{require_not_paused, ProtocolConfig, Series, PROTOCOL_CONFIG_S
 /// a slot for everyone.
 pub const LADDER_FEE_BPS: u16 = 200;
 
-/// The fee rises over a round's last hours, when the close is mostly known
-/// and trading against the house is sharpest: from `LADDER_FEE_BPS` six hours
-/// before the close, in a straight line, to `FEE_PEAK_BPS` one hour before
-/// (the lock of a daily round), and no higher. Replayed over 4,493 real
-/// daily rounds (`scripts/backtest/house.py`), 2% rising to 5% broke the house
-/// even at about 3x its deposit in daily volume, where a flat 1% lost 9%.
+/// The fee rises over a round's last stretch, when the close is mostly known
+/// and trading against the house is sharpest: from `LADDER_FEE_BPS` six lock
+/// gaps before the close, in a straight line, to `FEE_PEAK_BPS` one gap before
+/// (the lock), and no higher. A daily round's gap is an hour, so 6 h to 1 h
+/// out, as replayed over 4,493 real daily rounds (`scripts/backtest/house.py`):
+/// 2% rising to 5% broke the house even at about 3x its deposit in daily
+/// volume, where a flat 1% lost 9%. Measured in gaps, an hour-long round
+/// ramps over its last 15 minutes instead of paying 5% all its life.
 pub const FEE_PEAK_BPS: u16 = 500;
-pub const FEE_RAMP_START_SECS: i64 = 6 * 60 * 60;
-pub const FEE_RAMP_END_SECS: i64 = 60 * 60;
+pub const FEE_RAMP_START_GAPS: i64 = 6;
 
-/// The fee rate for a trade at `now` in a round closing at `settles_at`.
-pub fn fee_bps_at(base: u16, now: i64, settles_at: i64) -> u16 {
+/// The fee rate for a trade at `now` in a round locking at `locks_at` and
+/// closing at `settles_at`. The gap is read from `locks_at`, which a late
+/// open never moves, so the ramp is fixed when the round is made.
+pub fn fee_bps_at(base: u16, now: i64, locks_at: i64, settles_at: i64) -> u16 {
     let left = settles_at - now;
+    let end = (settles_at - locks_at).max(1);
+    let start = end * FEE_RAMP_START_GAPS;
     let peak = FEE_PEAK_BPS.max(base) as i64;
-    if left >= FEE_RAMP_START_SECS {
+    if left >= start {
         return base;
     }
-    if left <= FEE_RAMP_END_SECS {
+    if left <= end {
         return peak as u16;
     }
     let base = base as i64;
-    (base + (peak - base) * (FEE_RAMP_START_SECS - left) / (FEE_RAMP_START_SECS - FEE_RAMP_END_SECS)) as u16
+    (base + (peak - base) * (start - left) / (start - end)) as u16
 }
 
-/// How long a round trades. A round started further ahead than this waits in
-/// Seeding (deposits welcome) and opens `ROUND_SECS` before its close, so its
-/// centre is read at an instant fixed by the round, not by whoever started it.
+/// The longest a round trades. A round started further ahead than its span
+/// waits in Seeding (deposits welcome) and opens one span before its close,
+/// so its centre is read at an instant fixed by the round, not by whoever
+/// started it.
 pub const ROUND_SECS: i64 = 24 * 60 * 60;
+
+/// How many rounds of a short series trade at once: each trades for four
+/// periods (and never more than a day), so a fifteen-minute series has four
+/// overlapping hour-long rounds, and a round funded ahead opens at the close
+/// of the round four before it, on that close's price.
+pub const ROUND_PERIODS: i64 = 4;
+
+/// A series' round span: `ROUND_PERIODS` periods, at most `ROUND_SECS`. A
+/// daily series (period 0) trades a day, as before.
+pub fn round_span(period_secs: u32) -> i64 {
+    if period_secs == 0 {
+        return ROUND_SECS;
+    }
+    (ROUND_PERIODS * period_secs as i64).min(ROUND_SECS)
+}
+
+/// Below a day, a series' own-vault rounds thin toward the lock as house
+/// rounds do (`depth_at`), and take deposits only before they open.
+pub fn thins_for(period_secs: u32) -> bool {
+    period_secs > 0 && (period_secs as i64) < ROUND_SECS
+}
+
+/// Opens fall on whole minutes, the grain prices are posted at.
+pub const OPEN_STEP_SECS: i64 = 60;
 
 /// The gap between the last trade and the settlement read: a twenty-fourth of
 /// the trading window, between two minutes and an hour. Nobody should trade
@@ -134,9 +164,13 @@ pub fn tranche_terms(l: &Ladder, t: &LadderTranche, k: usize) -> Result<(i128, i
 
 /// A round's trading window, fixed by its close and the moment it was
 /// started: `(opens_at, locks_at)`. Pure so the SDK and the calendar can
-/// predict it.
-pub fn round_times(now: i64, settles_at: i64) -> (i64, i64) {
-    let opens_at = (now + OPEN_DELAY_SECS).max(settles_at - ROUND_SECS);
+/// predict it. `span` is the series' (`round_span`). Started late, a round
+/// opens at the next whole minute after the delay, so its opening price is a
+/// minute's price, as posted; started ahead, exactly one span before its
+/// close, which for a short series is an earlier round's close.
+pub fn round_times(now: i64, settles_at: i64, span: i64) -> (i64, i64) {
+    let soon = (now + OPEN_DELAY_SECS + OPEN_STEP_SECS - 1).div_euclid(OPEN_STEP_SECS) * OPEN_STEP_SECS;
+    let opens_at = soon.max(settles_at - span);
     let gap = ((settles_at - opens_at) / 24).clamp(LOCK_GAP_MIN_SECS, LOCK_GAP_MAX_SECS);
     (opens_at, settles_at - gap)
 }
@@ -252,7 +286,7 @@ pub(crate) fn round_window(series: &Series, index: u32, now: i64) -> Result<(i64
         now + MIN_ROUND_SECS <= settles_at && settles_at <= now + MAX_LEAD_SECS,
         SoothCoreError::LadderBadTimes
     );
-    let (opens_at, locks_at) = round_times(now, settles_at);
+    let (opens_at, locks_at) = round_times(now, settles_at, round_span(series.period_secs));
     Ok((opens_at, locks_at, settles_at))
 }
 
@@ -446,6 +480,7 @@ pub fn create_handler(ctx: Context<LadderCreate>, args: LadderCreateArgs) -> Res
         sponsor,
     );
     l.vault_mode = VAULT_OWN;
+    l.thins = thins_for(ctx.accounts.series.period_secs) as u8;
     l.bump = ctx.bumps.ladder;
     l.authority_bump = ctx.bumps.authority;
     l.vault_bump = ctx.bumps.vault;
@@ -704,10 +739,10 @@ pub fn trade_handler(ctx: Context<LadderTrade>, args: LadderTradeArgs) -> Result
             .checked_mul(scalar_for(decimals) as i128)
             .ok_or(SoothCoreError::MathOverflow)?;
 
-        // A house round thins toward the lock (`depth_at`); a round with
-        // outside depositors keeps its depth, because their tranche books
-        // are kept at one `b`.
-        let b = if l.shared_vault() { depth_at(l.b_wad(), l.opens_at, l.locks_at, now) } else { l.b_wad() };
+        // A house round, and a short series' own round, thin toward the lock
+        // (`depth_at`). Other rounds keep their depth: a tranche that joins
+        // while trading is valued in closed form at one `b`.
+        let b = if l.thinning() { depth_at(l.b_wad(), l.opens_at, l.locks_at, now) } else { l.b_wad() };
         let (mut w, mut sum) = l.load_curve();
         let cost_wad = math(apply_trade(&mut w, &mut sum, b, shape, delta_wad))?;
         l.store_curve(&w, sum);
@@ -721,11 +756,11 @@ pub fn trade_handler(ctx: Context<LadderTrade>, args: LadderTradeArgs) -> Result
             let pay = math(wad_to_amount_ceil(cost_wad as u128, decimals))?
                 .checked_add(1)
                 .ok_or(SoothCoreError::MathOverflow)?;
-            (pay, fee_on(pay, fee_bps_at(l.fee_bps, now, l.settles_at)))
+            (pay, fee_on(pay, fee_bps_at(l.fee_bps, now, l.locks_at, l.settles_at)))
         } else {
             require!(cost_wad < 0, SoothCoreError::MathOverflow);
             let got = math(wad_to_amount_floor((-cost_wad) as u128, decimals))?.saturating_sub(1);
-            (got, fee_on(got, fee_bps_at(l.fee_bps, now, l.settles_at)))
+            (got, fee_on(got, fee_bps_at(l.fee_bps, now, l.locks_at, l.settles_at)))
         };
 
         // The payout table moves with the position, per bin, by level.
@@ -920,6 +955,10 @@ pub fn lp_join_handler(ctx: Context<LadderLpJoin>, args: LadderLpJoinArgs) -> Re
         // A round the house opened is funded through the house, which sizes
         // it to the trading it gets; a deposit here would deepen it past that.
         require!(!l.shared_vault(), SoothCoreError::HouseRoundJoin);
+        // A thinning round's depth moves with the clock, so a layer that
+        // joined mid-round has no closed-form value. Before open every layer
+        // joins at the same odds and the pool splits by deposit, exactly.
+        require!(l.thins == 0 || l.status == STATUS_SEEDING, SoothCoreError::LadderNotJoinable);
         require!(l.curve_seq == args.expected_seq, SoothCoreError::LadderCurveMoved);
         require!(args.deposit >= one_token(l.quote_decimals)?, SoothCoreError::LadderSeedTooSmall);
 
@@ -1333,6 +1372,16 @@ pub fn lp_share(pool: u64, deposit: u64, deposit_total: u64) -> u64 {
     (pool as u128 * deposit as u128 / deposit_total as u128) as u64
 }
 
+/// A thinning round's tranche principal: its deposit's share of the pool
+/// left, over the deposits not yet paid. Floors; the last claim (its deposit
+/// is all that is left) takes the whole rest, so no dust is stranded.
+pub fn thin_principal(pool: u64, deposit: u64, deposits_left: u64) -> u64 {
+    if deposit >= deposits_left {
+        return pool;
+    }
+    lp_share(pool, deposit, deposits_left)
+}
+
 #[derive(Accounts)]
 pub struct LadderClaimLp<'info> {
     /// The owner, or after `CLAIM_GRACE_SECS` anyone: the payout still goes
@@ -1399,6 +1448,16 @@ pub fn take_tranche_owed(l: &mut Ladder, t: &LadderTranche) -> Result<(u64, u64)
             // up: the house takes the whole pool the winners left.
             let principal = if l.shared_vault() && t.deposit == l.deposit_total {
                 l.lp_pool
+            } else if l.thins != 0 {
+                // Every layer of a thinning round joined before open, at the
+                // opening odds, with depth in proportion to its deposit: the
+                // same layer, scaled. So the pool the winners left splits by
+                // deposit. `deposit_total` counts the deposits not yet paid
+                // (nothing else reads it once settled), so each claim takes
+                // its share of what is left and the last takes the rest.
+                let p = thin_principal(l.lp_pool, t.deposit, l.deposit_total);
+                l.deposit_total = l.deposit_total.saturating_sub(t.deposit);
+                p
             } else {
                 let pnl = math(tranche_pnl(b, join_k, join_sum, l.weight(k), l.sum_wad()))?;
                 // Both are drawn from pots that only shrink, so rounding that
@@ -1794,20 +1853,38 @@ mod tests {
     #[test]
     fn a_fee_is_never_zero_and_never_more_than_the_amount() {
         assert_eq!(fee_on(10_000, 100), 100);
-        // 2% most of the day, rising over the last six hours to 5% an hour out
+        // A daily round (locks an hour out): 2% most of the day, rising over
+        // the last six hours to 5% an hour out
         let close = 1_000_000;
-        assert_eq!(fee_bps_at(200, close - 86_400, close), 200);
-        assert_eq!(fee_bps_at(200, close - 6 * 3600, close), 200);
-        assert_eq!(fee_bps_at(200, close - 3 * 3600 - 1800, close), 350, "halfway up");
-        assert_eq!(fee_bps_at(200, close - 3600, close), 500);
-        assert_eq!(fee_bps_at(200, close - 120, close), 500, "and no higher");
+        let lock = close - 3600;
+        assert_eq!(fee_bps_at(200, close - 86_400, lock, close), 200);
+        assert_eq!(fee_bps_at(200, close - 6 * 3600, lock, close), 200);
+        assert_eq!(fee_bps_at(200, close - 3 * 3600 - 1800, lock, close), 350, "halfway up");
+        assert_eq!(fee_bps_at(200, close - 3600, lock, close), 500);
+        assert_eq!(fee_bps_at(200, close - 120, lock, close), 500, "and no higher");
+        // exactly the fixed 6 h to 1 h ramp it had before, every second of the day
+        let before = |left: i64| -> u16 {
+            if left >= 6 * 3600 { 200 } else if left <= 3600 { 500 } else { (200 + 300 * (6 * 3600 - left) / (5 * 3600)) as u16 }
+        };
+        for t in close - 86_400..=close {
+            assert_eq!(fee_bps_at(200, t, lock, close), before(close - t), "{t}");
+        }
         // it only ever rises toward the close
         let mut last = 0;
         for t in (close - 7 * 3600..close).step_by(60) {
-            let f = fee_bps_at(200, t, close);
+            let f = fee_bps_at(200, t, lock, close);
             assert!(f >= last);
             last = f;
         }
+        // An hour-long round (locks 2.5 min out): 2% until 15 min out, 5% from 2.5 min
+        let lock = close - 150;
+        assert_eq!(fee_bps_at(200, close - 3600, lock, close), 200);
+        assert_eq!(fee_bps_at(200, close - 900, lock, close), 200);
+        assert_eq!(fee_bps_at(200, close - 525, lock, close), 350, "halfway up");
+        assert_eq!(fee_bps_at(200, close - 150, lock, close), 500);
+        assert_eq!(fee_bps_at(200, close - 10, lock, close), 500, "and no higher");
+        // a base above the peak never falls
+        assert_eq!(fee_bps_at(700, close - 10, lock, close), 700);
         assert_eq!(fee_on(10_001, 100), 101, "rounds up");
         assert_eq!(fee_on(5, 100), 1, "dust still pays");
         assert_eq!(fee_on(1, 100), 1);
@@ -1915,19 +1992,141 @@ mod tests {
         assert_eq!(tranche_terms(&l, &t, 0).unwrap().0, 42);
     }
 
+    /// A thinning own-vault round with three layers that joined while it was
+    /// seeding: trades thin toward the lock, and at settlement the layers take
+    /// exactly the pool the winners left, split by deposit. The closed form
+    /// (constant depth) would not add up to it.
+    #[test]
+    fn a_thinning_rounds_layers_take_exactly_the_pool_by_deposit() {
+        use bytemuck::Zeroable;
+        let mut l = Ladder::zeroed();
+        l.quote_decimals = 6;
+        l.thins = 1;
+        let (_, vb) = band_width(625_000_000_000_000, 3_600).unwrap();
+        l.var_bands_e9 = (vb / 1_000_000_000) as u64;
+        let (mut w, mut sum) = prior(l.var_bands()).unwrap();
+        let deposits = [3_000_000_000u64, 2_000_000_000, 17_000_000];
+        let total: u64 = deposits.iter().sum();
+        let b0 = liquidity_for_deposit(&w, sum, total as i128 * 1_000_000_000_000).unwrap();
+        l.set_b_wad(b0);
+        l.deposit_total = total;
+        l.cash = total;
+        (l.opens_at, l.locks_at) = (0, 3_450);
+        // Buy the bin that will settle, harder as the hour goes on.
+        let k = 36usize;
+        for step in 0..30i64 {
+            let b = depth_at(l.b_wad(), l.opens_at, l.locks_at, step * 115);
+            let size = 200_000_000u64;
+            let cost = apply_trade(&mut w, &mut sum, b, Shape::band(k as u8, k as u8), size as i128 * 1_000_000_000_000).unwrap();
+            l.cash += wad_to_amount_ceil(cost as u128, 6).unwrap() + 1;
+            l.payout[k] += size;
+            assert!(l.cash >= l.max_payout(), "solvent at step {step}");
+        }
+        l.store_curve(&w, sum);
+        // settle at k
+        l.status = STATUS_SETTLED;
+        l.settled_bin = k as u8;
+        l.lp_pool = l.cash - l.payout[k];
+        let pool = l.lp_pool;
+        let closed_form: u64 = deposits.iter().map(|&d| {
+            let mut t = LadderTranche::zeroed();
+            t.deposit = d;
+            let (b, jk, js) = tranche_terms(&l, &t, k).unwrap();
+            tranche_principal(d, tranche_pnl(b, jk, js, l.weight(k), l.sum_wad()).unwrap(), 6).unwrap()
+        }).sum();
+        assert!(closed_form.abs_diff(pool) > 1_000_000, "constant-depth maths is off by more than a token: {closed_form} vs {pool}");
+        let mut paid = 0u64;
+        for (n, &d) in deposits.iter().enumerate() {
+            let mut t = LadderTranche::zeroed();
+            t.deposit = d;
+            let (p, _) = take_tranche_owed(&mut l, &t).unwrap();
+            let fair = (pool as u128 * d as u128 / total as u128) as u64;
+            assert!(p.abs_diff(fair) <= 1, "layer {n}: {p} vs {fair}");
+            paid += p;
+        }
+        assert_eq!(paid, pool, "every unit of the pool, no more");
+        assert_eq!((l.lp_pool, l.deposit_total), (0, 0));
+    }
+
     #[test]
     fn a_round_trades_for_at_most_a_day_and_locks_a_twenty_fourth_before_its_close() {
-        let close = 1_000_000_000;
+        let close = 1_000_000_020; // a whole minute
+        let day = round_span(0);
         // started a week ahead: opens a day before its close, locks an hour before
-        assert_eq!(round_times(close - 7 * 86_400, close), (close - 86_400, close - 3_600));
+        assert_eq!(round_times(close - 7 * 86_400, close, day), (close - 86_400, close - 3_600));
         // started at noon for a 4pm close: opens in a minute, locks 10 minutes before
-        let (o, l) = round_times(close - 4 * 3_600, close);
+        let (o, l) = round_times(close - 4 * 3_600, close, day);
         assert_eq!(o, close - 4 * 3_600 + 60);
         assert_eq!(l, close - (4 * 3_600 - 60) / 24);
         // the shortest round still locks two minutes before
-        let (o, l) = round_times(close - MIN_ROUND_SECS, close);
+        let (o, l) = round_times(close - MIN_ROUND_SECS, close, day);
         assert!(o < l);
         assert_eq!(close - l, LOCK_GAP_MIN_SECS);
+    }
+
+    #[test]
+    fn a_short_series_trades_four_periods_and_a_daily_one_a_day() {
+        assert_eq!(round_span(0), ROUND_SECS, "daily: unchanged");
+        assert_eq!(round_span(900), 3_600, "fifteen minutes: an hour");
+        assert_eq!(round_span(60), 240);
+        assert_eq!(round_span(3_600), 4 * 3_600);
+        assert_eq!(round_span(21_600), ROUND_SECS, "never more than a day");
+        assert_eq!(round_span(86_400), ROUND_SECS);
+        assert!(thins_for(900) && thins_for(3_600) && thins_for(60));
+        assert!(!thins_for(0) && !thins_for(86_400), "daily rounds keep their depth");
+
+        // A fifteen-minute series funded well ahead: round i opens exactly at
+        // the close of round i - 4, an hour long, locking 2.5 min out.
+        let close_of = |i: i64| i * 900 + 120;
+        let i = 2_000_000;
+        let (o, l) = round_times(close_of(i) - 7 * 86_400, close_of(i), round_span(900));
+        assert_eq!(o, close_of(i - 4), "opens on an earlier round's close");
+        assert_eq!(close_of(i) - l, 150);
+        // the four rounds after it all trade at once with it
+        for j in 1..4 {
+            let (oj, _) = round_times(close_of(i) - 86_400, close_of(i + j), round_span(900));
+            assert!(oj < close_of(i), "round i+{j} is open while round i is");
+        }
+        let (o4, _) = round_times(close_of(i) - 86_400, close_of(i + 4), round_span(900));
+        assert_eq!(o4, close_of(i), "round i+4 opens as round i settles, on the same price");
+    }
+
+    #[test]
+    fn a_late_round_opens_on_a_whole_minute() {
+        let close = 1_000_000_020;
+        for now in close - 3_000..close - 2_000 {
+            let (o, l) = round_times(now, close, round_span(900));
+            assert_eq!(o % OPEN_STEP_SECS, 0, "{now}");
+            assert!(o >= now + OPEN_DELAY_SECS && o < now + OPEN_DELAY_SECS + OPEN_STEP_SECS, "{now}");
+            assert!(o < l && l < close);
+        }
+        // already on a whole minute after the delay: no extra wait
+        assert_eq!(round_times(close - 3_060, close, round_span(900)).0, close - 3_000);
+        // one second past: the next minute
+        assert_eq!(round_times(close - 3_059, close, round_span(900)).0, close - 2_940);
+        // a close that is not a whole minute still opens one span before it when early
+        assert_eq!(round_times(0, 1_000_000_007, round_span(0)).0, 1_000_000_007 - ROUND_SECS);
+    }
+
+    #[test]
+    fn a_thinning_round_splits_its_pool_by_deposit_and_strands_nothing() {
+        assert_eq!(thin_principal(1_000, 1_000, 1_000), 1_000, "one layer takes it all");
+        // three layers, 1:2:3, in any order: each its share, the last the rest
+        for order in [[1u64, 2, 3], [3, 2, 1], [2, 3, 1]] {
+            let (mut pool, mut left, mut paid) = (1_001u64, 6u64, vec![]);
+            for d in order {
+                let p = thin_principal(pool, d, left);
+                pool -= p;
+                left -= d;
+                paid.push((d, p));
+            }
+            assert_eq!(pool, 0, "nothing stranded");
+            for (d, p) in paid {
+                let fair = 1_001 * d / 6;
+                assert!(p + 1 >= fair && p <= fair + 1, "{d}: {p} vs {fair}");
+            }
+        }
+        assert_eq!(thin_principal(0, 5, 10), 0, "a pool the winners emptied pays nothing");
     }
 
     #[test]

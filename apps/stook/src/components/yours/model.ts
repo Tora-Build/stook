@@ -25,7 +25,7 @@ export interface Valued { lines: Line[]; ready: bigint; atWork: bigint; inHouse:
 /** What each thing in a round is worth: paid out if final, sold now if trading. */
 export function value(h: Holding, now: number, dp: number): Valued {
   const l = h.ladder, final = l.status === "settled" || l.status === "void";
-  const feeBps = stook.feeBpsAt(l.feeBps, BigInt(now), l.settlesAt);
+  const feeBps = stook.feeBpsAt(l, BigInt(now));
   const lines: Line[] = [];
   let ready = 0n, atWork = 0n, inHouse = 0n;
   for (const r of h.positions) {
@@ -46,7 +46,7 @@ export function value(h: Holding, now: number, dp: number): Valued {
     let v: bigint | null = null, fees: bigint | undefined;
     if (l.status === "settled" && l.settledBin !== null) {
       const k = l.settledBin, tt = stook.trancheTerms(l, t);
-      v = stook.tranchePrincipal(t.deposit, stook.tranchePnl(tt.b, tt.join.w[k]!, tt.join.sum, l.curve.w[k]!, l.curve.sum), l.decimals) + stook.trancheFees(tt.b, l.decimals, l.accFee, t.feeSnap);
+      const o = stook.trancheOwed(l, t); v = o ? o.principal + o.fees : 0n; void k; void tt;
       ready += v;
     } else if (l.status === "void") {
       v = stook.voidShare(t.deposit, l.voidLpPot, l.depositTotal); ready += v;

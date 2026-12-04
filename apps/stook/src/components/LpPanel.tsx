@@ -41,7 +41,7 @@ export function LpPanel(p: Props) {
     try { return stook.liquidityForDeposit(l.curve, deposit, dec); } catch { return null; }
   }, [deposit, l.curve, dec, seeding]);
 
-  const joinable = (l.status === "seeding" || l.status === "open") && p.now < Number(l.locksAt);
+  const joinable = (l.status === "seeding" || (l.status === "open" && !l.thins)) && p.now < Number(l.locksAt);
   const balance = useBalance(l.quoteMint, p.refs.tokenProgram);
   const gross = deposit ? stook.grossFor(deposit, p.transferFee) : null;
   // The most the deposit may take from the wallet, signed with it at the fee
@@ -72,7 +72,7 @@ export function LpPanel(p: Props) {
     const tt = stook.trancheTerms(l, t), k = l.settledBin;
     const fees = stook.trancheFees(tt.b, dec, l.accFee, t.feeSnap);
     const worth = l.status === "settled" && k !== null
-      ? stook.tranchePrincipal(t.deposit, stook.tranchePnl(tt.b, tt.join.w[k]!, tt.join.sum, l.curve.w[k]!, l.curve.sum), dec) + fees
+      ? (() => { const o = stook.trancheOwed(l, t); return o ? o.principal + o.fees : null; })()
       : l.status === "void" ? stook.voidShare(t.deposit, l.voidLpPot, l.depositTotal) : null;
     return { t, fees, worth };
   });

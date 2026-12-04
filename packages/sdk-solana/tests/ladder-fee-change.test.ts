@@ -25,7 +25,7 @@ const SO = process.env.STOOK_SO ?? resolve(__dirname, "../../../target/deploy/so
 const STOOK = new Uint8Array(Buffer.from(readFileSync(resolve(__dirname, "fixtures/stook-mint.hex"), "utf8").trim(), "hex"));
 const NVDA_FEED = Buffer.from("b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593", "hex");
 const NVDA_UPDATE = Buffer.from("22f123639d7ef4cdcdb3d4c2acc447184398ad317cede5f7846a07336c7d228ebe664729eb8ae2f20005b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593b8fb4f0100000000384a000000000000fbfffffff4c5216a00000000f4c5216a0000000018384e0100000000b13f0000000000001e2dd81b00000000", "hex");
-const PUBLISH_TIME = 1_780_598_260n;
+const PUBLISH_TIME = 1_780_598_280n;
 const updateAt = (price: bigint, publish: bigint, prev: bigint) => { const b = Buffer.from(NVDA_UPDATE); b.writeBigInt64LE(price, 74); b.writeBigInt64LE(publish, 94); b.writeBigInt64LE(prev, 102); return b; };
 const disc = (name: string) => createHash("sha256").update(`account:${name}`).digest().subarray(0, 8);
 const T = 1_000_000n; // one STOOK
@@ -84,7 +84,7 @@ describe("a transfer fee raised between the quote and the send", () => {
     const state = () => L.decodeLadder(new Uint8Array(raw(e, ladder).data));
     const quote = (shape: L.Shape, shares: bigint) => {
       const m = state();
-      return L.quoteTrade({ curve: m.curve, b: m.b, feeBps: L.feeBpsAt(m.feeBps, BigInt((e.svm.getClock() as any).unixTimestamp), m.settlesAt), decimals: m.decimals }, shape, shares);
+      return L.quoteTrade({ curve: m.curve, b: m.b, feeBps: L.feeBpsAt(m, BigInt((e.svm.getClock() as any).unixTimestamp)), decimals: m.decimals }, shape, shares);
     };
     const trade = (shape: L.Shape, shares: bigint, limit: bigint) => L.tradeLadderIx(refs, { user: e.trader.kp.publicKey, userToken: e.trader.token, shape, shares, limit });
 

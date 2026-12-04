@@ -106,14 +106,31 @@ export interface Curve {
 export const fresh = (): Curve => ({ w: Array<bigint>(BINS).fill(WAD), sum: WAD * BigInt(BINS) });
 
 export const ROUND_SECS = 86_400n;
+export const ROUND_PERIODS = 4n;
 export const LOCK_GAP_MIN_SECS = 120n;
 export const LOCK_GAP_MAX_SECS = 3_600n;
 export const OPEN_DELAY_SECS = 60n;
+export const OPEN_STEP_SECS = 60n;
 export const MIN_ROUND_SECS = 900n;
 
-/** When a round started at `now` for `settlesAt` opens and locks (`round_times`). */
-export function roundTimes(now: bigint, settlesAt: bigint): { opensAt: bigint; locksAt: bigint } {
-  const early = settlesAt - ROUND_SECS, soon = now + OPEN_DELAY_SECS;
+/** How long a series' rounds trade (`round_span`): four periods, at most a
+ *  day. A daily series (period 0) trades a day; a 15-minute one an hour, so
+ *  four of its rounds overlap. */
+export function roundSpan(periodSecs: number): bigint {
+  if (periodSecs <= 0) return ROUND_SECS;
+  const span = ROUND_PERIODS * BigInt(periodSecs);
+  return span < ROUND_SECS ? span : ROUND_SECS;
+}
+
+/** Does a series' own-vault round thin toward its lock (`thins_for`)? Below a day, yes. */
+export const thinsFor = (periodSecs: number): boolean => periodSecs > 0 && BigInt(periodSecs) < ROUND_SECS;
+
+/** When a round started at `now` for `settlesAt` opens and locks (`round_times`).
+ *  Started late it opens on the next whole minute after a one-minute delay;
+ *  started ahead, one `span` before its close. */
+export function roundTimes(now: bigint, settlesAt: bigint, span: bigint = ROUND_SECS): { opensAt: bigint; locksAt: bigint } {
+  // Unix times are positive, so bigint division is a floor here.
+  const soon = ((now + OPEN_DELAY_SECS + OPEN_STEP_SECS - 1n) / OPEN_STEP_SECS) * OPEN_STEP_SECS, early = settlesAt - span;
   const opensAt = soon > early ? soon : early;
   let gap = (settlesAt - opensAt) / 24n;
   if (gap < LOCK_GAP_MIN_SECS) gap = LOCK_GAP_MIN_SECS;
@@ -137,12 +154,13 @@ const DEPTH_ONE_BITS = 31n;
 /**
  * The depth a trade at `now` is priced on (`depth_at`). A house round thins
  * toward the lock, `b · max(¼, √(time to lock / trading window))`, as the
- * dynamic pm-AMM does; any other round keeps its depth. Fixed point 2³¹, as
+ * dynamic pm-AMM does, and so does an own-vault round of a series shorter
+ * than a day (`thins`); any other round keeps its depth. Fixed point 2³¹, as
  * the program computes it.
  */
-export function depthAt(l: { b: bigint; sharedVault: boolean; opensAt: bigint; locksAt: bigint }, now: bigint): bigint {
+export function depthAt(l: { b: bigint; sharedVault: boolean; thins?: boolean; opensAt: bigint; locksAt: bigint }, now: bigint): bigint {
   const span = l.locksAt - l.opensAt;
-  if (!l.sharedVault || span <= 0n || span >= 1n << 32n || l.b <= 0n) return l.b;
+  if (!(l.sharedVault || l.thins) || span <= 0n || span >= 1n << 32n || l.b <= 0n) return l.b;
   const one = 1n << DEPTH_ONE_BITS;
   let left = l.locksAt - now;
   if (left < 0n) left = 0n;
@@ -268,21 +286,27 @@ export const wadToAmountFloor = (wad: bigint, decimals: number): bigint => toU64
 
 export const LADDER_FEE_BPS = 200;
 export const FEE_PEAK_BPS = 500;
-export const FEE_RAMP_START_SECS = 6n * 3600n;
-export const FEE_RAMP_END_SECS = 3600n;
+export const FEE_RAMP_START_GAPS = 6n;
 
 /**
- * The fee rate for a trade at `now` (`fee_bps_at`): the round's base (2%)
- * until six hours before the close, rising in a straight line to 5% one hour
- * before, and no higher. Quote with this, at the clock the trade will land at.
+ * The fee rate for a trade at `now` in round `l` (`fee_bps_at`): the round's
+ * base (2%) until six lock gaps before the close, rising in a straight line to
+ * 5% at the lock, and no higher. The gap is `settlesAt - locksAt`: an hour on
+ * a daily round (6 h to 1 h out, as always), 2.5 minutes on an hour-long one
+ * (15 min to 2.5 min out). Quote with this, at the clock the trade will land at.
  */
-export function feeBpsAt(base: number, now: bigint, settlesAt: bigint): number {
-  const left = settlesAt - now;
-  const peak = BigInt(Math.max(FEE_PEAK_BPS, base));
-  if (left >= FEE_RAMP_START_SECS) return base;
-  if (left <= FEE_RAMP_END_SECS) return Number(peak);
+export function feeBpsAt(l: { feeBps: number; locksAt: bigint; settlesAt: bigint }, now: bigint): number {
+  // Fail loudly on the old `(base, now, settlesAt)` call, which would misprice.
+  if (typeof l !== "object" || l === null) throw new TypeError("feeBpsAt(round, now): pass the round, not its fee");
+  const left = l.settlesAt - now;
+  let end = l.settlesAt - l.locksAt;
+  if (end < 1n) end = 1n;
+  const start = end * FEE_RAMP_START_GAPS;
+  const base = l.feeBps, peak = BigInt(Math.max(FEE_PEAK_BPS, base));
+  if (left >= start) return base;
+  if (left <= end) return Number(peak);
   const b = BigInt(base);
-  return Number(b + ((peak - b) * (FEE_RAMP_START_SECS - left)) / (FEE_RAMP_START_SECS - FEE_RAMP_END_SECS));
+  return Number(b + ((peak - b) * (start - left)) / (start - end));
 }
 
 /** Never zero on a non-zero amount, never more than the amount. */
@@ -371,6 +395,13 @@ export function tranchePrincipal(deposit: bigint, pnlWad: bigint, decimals: numb
   if (pnlWad >= 0n) return deposit + wadToAmountFloor(pnlWad, decimals);
   const loss = wadToAmountCeil(-pnlWad, decimals);
   return loss > deposit ? 0n : deposit - loss;
+}
+
+/** A thinning round's tranche principal (`thin_principal`): its share of the
+ *  pool left over the deposits not yet paid; the last claim takes the rest. */
+export function thinPrincipal(pool: bigint, deposit: bigint, depositsLeft: bigint): bigint {
+  if (deposit >= depositsLeft) return pool;
+  return (pool * deposit) / depositsLeft;
 }
 
 /** LP fees a tranche has earned so far. */

@@ -49,7 +49,7 @@ describe("a posted CoinGecko price", () => {
     const raw = (k: PublicKey) => new Uint8Array((svm.getAccount(k.toBase58() as any) as any).data);
 
     const settlesAt = T0 + 3720n;
-    const ser = testSeries(FEED, mint, settlesAt, boss.publicKey, PROGRAM);
+    const ser = testSeries(FEED, mint, settlesAt, boss.publicKey, PROGRAM, 60);
     await ok(L.initializeProtocolIx(boss.publicKey, boss.publicKey, PROGRAM), boss.publicKey);
     await ok(ser.createIx(), boss.publicKey);
     const closes = warmCloses(ser.indexOf, ser.closeOf, T0 - 1000n, P0);

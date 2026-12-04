@@ -164,7 +164,7 @@ export async function sponsorFor(conn, body, env, { ip, net, limits, now, get = 
   if (rd.phase !== "live" || !(l.b > 0n) || rd.ladder.toBase58() !== o.ladder) throw no("That round takes no calls.", "round");
   // Priced here, not as the caller says: no more than a few dollars, and no
   // limit above what this call could cost, so no more coins than it needs.
-  const at = BigInt(t + QUOTE_AHEAD_SECS), feeBps = stook.feeBpsAt(l.feeBps, at, l.settlesAt), { transferFee } = rd.mint.report;
+  const at = BigInt(t + QUOTE_AHEAD_SECS), feeBps = stook.feeBpsAt(l, at), { transferFee } = rd.mint.report;
   let q = null;
   try { q = stook.quoteTrade({ curve: l.curve, b: stook.depthAt(l, at), feeBps, decimals: l.decimals }, o.shape, o.shares); } catch { /* refused below */ }
   if (!q || o.limit > stook.maxGrossFor(q.total, [transferFee], LATE_SLIPPAGE_BPS)) throw no("The price moved. Quote again.", "price");

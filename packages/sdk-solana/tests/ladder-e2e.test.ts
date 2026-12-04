@@ -27,7 +27,7 @@ const SO = process.env.STOOK_SO ?? resolve(__dirname, "../../../target/deploy/so
 // Equity.US.NVDA/USD, devnet account ics9eca…, read 2026-09-21: $220.19, 5 signatures.
 const NVDA_FEED = Buffer.from("b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593", "hex");
 const NVDA_UPDATE = Buffer.from("22f123639d7ef4cdcdb3d4c2acc447184398ad317cede5f7846a07336c7d228ebe664729eb8ae2f20005b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593b8fb4f0100000000384a000000000000fbfffffff4c5216a00000000f4c5216a0000000018384e0100000000b13f0000000000001e2dd81b00000000", "hex");
-const PUBLISH_TIME = 1_780_598_260n;
+const PUBLISH_TIME = 1_780_598_280n;
 const P0 = 22_019_000n;
 
 /** The real update's bytes with price and times replaced. SYNTHETIC: LiteSVM
@@ -100,7 +100,7 @@ function market(e: Env, settlesAt: bigint) {
   // Quote with the SDK, send with the quote as the limit, and hold the chain to it.
   const quoted = async (lo: number, hi: number, h: number, shares: bigint) => {
     const before = state(), had = balance(e, e.trader.token);
-    const feeBps = L.feeBpsAt(before.feeBps, BigInt((e.svm.getClock() as any).unixTimestamp), before.settlesAt);
+    const feeBps = L.feeBpsAt(before, BigInt((e.svm.getClock() as any).unixTimestamp));
     const q = L.quoteTrade({ curve: before.curve, b: before.b, feeBps, decimals: before.decimals }, { lo, hi, h }, shares);
     const r = await ok(e, tradeAs(e.trader, lo, hi, h, shares, q.total), e.trader.kp);
     const moved = balance(e, e.trader.token) - had;

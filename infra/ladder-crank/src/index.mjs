@@ -37,6 +37,10 @@
 //   HISTORY_RPC_URL      RPC for that history (getSignaturesForAddress,
 //                        getTransaction); default LEDGER_RPC_URL, then RPC_URL
 //   SCAN_RPC_URL, WS_URL default to devnet's public endpoints: set both on mainnet
+//   RUSH_SERIES          Box Rush: series keys (comma separated) whose rounds the keeper
+//                        makes and funds itself, with no house (src/rush.mjs). Others
+//                        keep their house flow.
+//   RUSH_DEPOSIT         the keeper's deposit per Box Rush round, in whole tokens (default 1000)
 
 import { appendFileSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -53,6 +57,10 @@ import pyth from "./pyth.cjs";
 import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
 import { geckoPrices, geckoRouted } from "./gecko.mjs";
+import {
+  parseRushSeries, rushToCreate, RUSH_DEPOSIT_DEFAULT, POSTED_DISCRIMINATOR, POSTED_SLICE, postedMaxAge, decodePostedSlice, closePostedIx,
+  LADDER_BRIEF_SLICE, decodeLadderBrief, roundRent, trancheRent, postedRent, txFee, createStats,
+} from "./rush.mjs";
 const { PythSolanaReceiver } = pyth;
 
 const RPC_URL = process.env.RPC_URL ?? "https://soo-rpc.zak-a35.workers.dev";
@@ -244,22 +252,46 @@ export function roundNote(step, pubkey, ladder, parsed, extra = "", periodSecs =
   return `⚪ ${coin} round voided${extra}. Everyone can take their money back.\n${link}`;
 }
 
-export function createKeeper({ connection, scanner, payer, sendTx, postAndConsume, hermes: fetchUpdate = hermes, history: fetchPast = fetchUpdate, plan = false, sdk = stook, notify = () => {} }) {
+export function createKeeper({
+  connection, scanner, payer, sendTx, postAndConsume, hermes: fetchUpdate = hermes, history: fetchPast = fetchUpdate, plan = false, sdk = stook, notify = () => {},
+  // Box Rush (src/rush.mjs): series whose rounds the keeper makes and funds.
+  rush = new Set(), rushDeposit = RUSH_DEPOSIT_DEFAULT,
+  // One CoinGecko request for many closes (gecko.mjs `prefetch`); a no-op elsewhere.
+  prefetch = async () => 0,
+  priority = 0, stats = createStats(), nowSecs = () => BigInt(Math.floor(Date.now() / 1000)),
+}) {
   const stook = sdk;
+  const decodeBrief = sdk.decodeLadderBrief ?? decodeLadderBrief;
   const refuse = (what) => { throw new Error(`plan mode sends nothing (${what})`); };
-  const send = (tx) => (plan ? refuse("transaction") : sendTx(tx));
-  const post = (vaas, feedHex, makeIxs, units) => (plan ? refuse("oracle post") : postAndConsume(vaas, feedHex, makeIxs, units));
+  // Every send is counted: its fee is SOL lost.
+  const send = async (tx) => {
+    if (plan) refuse("transaction");
+    const sig = await sendTx(tx);
+    stats.fee(txFee(tx));
+    return sig;
+  };
+  // A post that makes a price account locks its rent; `extra` marks one made
+  // only for a late open (every close has its own already).
+  const post = async (vaas, feedHex, makeIxs, units, { extra = false } = {}) => {
+    if (plan) refuse("oracle post");
+    const sig = await postAndConsume(vaas, feedHex, makeIxs, units);
+    const made = vaas?.posted && !vaas.posted.exists;
+    stats.fee(5_000n + (BigInt((units ?? 200_000) + (vaas?.posted ? 60_000 : 0)) * BigInt(priority) + 999_999n) / 1_000_000n);
+    if (made) { stats.posted(extra); stats.lock(postedRent(stook)); }
+    return sig;
+  };
   const sendPlain = (ix, units) => send(new Transaction().add(...stook.withHeap([ix], units)));
+  const mine = (k) => k?.equals?.(payer.publicKey);
 
   // A step the program keeps refusing is not retried every pass: each failure
-  // doubles the wait, from 30 s up to ten minutes. A success clears it. A
-  // step waiting on Hermes backs off the same way but is not a failure.
+  // doubles the wait, from 30 s up to ten minutes (or `cap`). A success clears
+  // it. A step waiting on Hermes backs off the same way but is not a failure.
   const backoff = new Map();
   const waiting = (key) => (backoff.get(key)?.until ?? 0) > Date.now();
   const failing = (key) => backoff.get(key)?.failing ?? false;
-  const failed = (key, isFailure = true) => {
+  const failed = (key, isFailure = true, cap = 600_000) => {
     const n = (backoff.get(key)?.n ?? 0) + 1;
-    backoff.set(key, { n, until: Date.now() + Math.min(30_000 * 2 ** (n - 1), 600_000), failing: isFailure });
+    backoff.set(key, { n, until: Date.now() + Math.min(30_000 * 2 ** (n - 1), cap), failing: isFailure });
   };
   const succeeded = (key) => backoff.delete(key);
   // Telegram notes never hold up or fail a pass.
@@ -268,8 +300,28 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
   const note = (step, pubkey, ladder, parsed, extra, seriesOf) =>
     Promise.resolve(seriesOf(ladder.series)).then((s) => tell(roundNote(step, pubkey, ladder, parsed, extra, s?.periodSecs ?? 0))).catch(() => {});
 
+  // The protocol config (the treasury) barely changes: read it every ten minutes.
+  let config = null;
+  const protocolConfig = async () => {
+    if (!config || config.until < Date.now()) config = { v: stook.decodeProtocolConfig((await connection.getAccountInfo(stook.deriveProtocolConfig())).data), until: Date.now() + 600_000 };
+    return config.v;
+  };
+
+  const isRush = (ladder) => rush.has(ladder.series.toBase58());
+  // The order of a pass. At a Box Rush close, the settle of round i and the
+  // open of round i+4 read the same price: the settle posts it, the open
+  // reuses it, in this pass, before anything slower. Then voids, then the
+  // houses (home from a finished round and into the next before it opens),
+  // then the other opens.
+  const rank = ({ step, ladder }, now) =>
+    step === "settle" ? 0 : step === "open" && isRush(ladder) && !stook.opensLate(ladder, now) ? 1 : step === "void" ? 2 : 3;
+
+  // Rounds of our own just settled: claim our deposit and close them now,
+  // not at the next clear-up.
+  const finishing = new Set();
+
   async function pass() {
-    const now = BigInt(Math.floor(Date.now() / 1000));
+    const now = nowSecs();
     let failures = 0;
     const found = [];
     const seriesCache = new Map();
@@ -283,25 +335,25 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
       for (const a of accounts) found.push({ pubkey: a.pubkey, ladder: stook.decodeLadder(a.account.data) });
     }
 
-    // Settles and voids first, then the houses (home from a finished round
-    // and into the next before it opens), then the opens.
     const steps = found.map((f) => ({ ...f, step: stook.nextStep(f.ladder, now) })).filter((f) => f.step);
-    steps.sort((a, b) => (a.step === "open") - (b.step === "open"));
+    steps.sort((a, b) => rank(a, now) - rank(b, now));
     let housesDone = false;
     for (const { pubkey, ladder, step } of steps) {
-      if (step === "open" && !housesDone) { housesDone = true; failures += await houses(found, now); }
+      if (step === "open" && !housesDone && !isRush(ladder)) { housesDone = true; failures += await houses(found, now); }
       const tag = `${pubkey.toBase58().slice(0, 8)} ${step}`;
       if (plan) { console.log(tag); continue; }
       const key = `${pubkey.toBase58()}:${step}`;
       if (waiting(key)) { if (failing(key)) failures++; continue; }
 
+      // Late or not is judged at the clock now, not at the start of the pass.
+      const late = step === "open" && stook.opensLate(ladder, nowSecs());
       try {
         // An open the program would refuse costs a Pyth post and a close for
         // nothing: wait until the series has warmed up and learned the close
         // before this round's opening.
         if (step === "open") {
           const s = await seriesOf(ladder.series);
-          const why = s ? stook.openBlocker(s, ladder.opensAt, now, stook.opensLate(ladder, now)) : "series not found";
+          const why = s ? stook.openBlocker(s, ladder.opensAt, now, late) : "series not found";
           if (why) { console.log(tag, "waiting:", why); continue; }
         }
         // Whichever token program owns the mint — classic SPL or Token-2022.
@@ -311,6 +363,7 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
         if (step === "void") {
           console.log(tag, await sendPlain(stook.voidLadderIx(refs, payer.publicKey)));
           succeeded(key);
+          if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
           note("void", pubkey, ladder, null, ladder.status === "seeding" ? " (it never opened)" : "", seriesOf);
           continue;
         }
@@ -319,18 +372,18 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
         // first at or after it), which Hermes returns for that second. A late
         // open (past the on-time minutes) takes a live one: the first update
         // from a few seconds ago, and the round starts when it lands.
-        const late = step === "open" && stook.opensLate(ladder, now);
-        const at = step === "open" ? (late ? BigInt(Math.floor(Date.now() / 1000)) - 3n : ladder.opensAt) : ladder.settlesAt;
+        const at = step === "open" ? (late ? nowSecs() - 3n : ladder.opensAt) : ladder.settlesAt;
         const { parsed, vaas } = await fetchUpdate(`/v2/updates/price/${at}`, feed, { live: late });
         if (!parsed) { console.log(tag, "hermes returned no update yet"); continue; }
 
-        const problem = step === "open" ? stook.openProblem(parsed, ladder, late ? BigInt(Math.floor(Date.now() / 1000)) : undefined) : stook.settlementProblem(parsed, ladder);
+        const problem = step === "open" ? stook.openProblem(parsed, ladder, late ? nowSecs() : undefined) : stook.settlementProblem(parsed, ladder);
         if (problem) {
           // The close's one update cannot settle the round (late, unsure):
           // that update is the proof that voids it, at once.
           if (step === "settle" && stook.voidProof(parsed, ladder)) {
             console.log(tag, "cannot settle (" + problem + "); voiding with proof", await post(vaas, feed, (price) => [stook.voidLadderIx(refs, payer.publicKey, price)]));
             succeeded(key);
+            if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
             note("void", pubkey, ladder, null, " (Pyth had no clean price at the bell)", seriesOf);
             continue;
           }
@@ -340,7 +393,12 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
         }
 
         if (step === "open") {
-          console.log(tag, late ? "(late, on a live price)" : "", await post(vaas, feed, (price) => [stook.openLadderIx(refs, payer.publicKey, price, ladder.series)]));
+          const sig = await post(vaas, feed, (price) => [stook.openLadderIx(refs, payer.publicKey, price, ladder.series)], undefined, { extra: late });
+          // How late the open landed, after opens_at: on time is under
+          // OPEN_ON_TIME_SECS; a late one opened on a live price.
+          const lateBy = nowSecs() - ladder.opensAt;
+          stats.open(lateBy, late);
+          console.log(tag, late ? `LATE on a live price, ${lateBy}s after opens_at` : `on time, ${lateBy}s after opens_at`, sig);
           succeeded(key);
           note("open", pubkey, ladder, parsed, late ? " (opened late, on a live price)" : "", seriesOf);
         } else {
@@ -355,15 +413,23 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
           }
           console.log(tag, await post(vaas, feed, (price) => [stook.settleLadderIx(refs, ladder.series, payer.publicKey, price, ata)]));
           succeeded(key);
+          if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
           note("settle", pubkey, ladder, parsed, "", seriesOf);
         }
       } catch (e) {
         console.error(tag, "failed:", e?.message ?? e);
-        failed(key);
+        // An on-time open is tried again within seconds while it can still
+        // be on time: a late one costs a second price account.
+        if (step === "open" && !late) failed(key, true, 5_000);
+        else failed(key);
         failures++;
       }
     }
     if (!housesDone) failures += await houses(found, now);
+    if (!plan) {
+      failures += await rushCreate(seriesOf);
+      await finishSettled();
+    }
     return failures;
   }
 
@@ -420,107 +486,259 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
   // A finished round keeps its rent and a few base units of dust until it is
   // closed, and it can close only once nothing in it is owed. Winners collect
   // their own; the positions nobody would bother to collect (a miss, a line
-  // sold to zero) are swept, rent to their owners; the fee shares are sent to
-  // their fixed homes; then the round closes, dust to the treasury, rent to
-  // whoever funded it. Every step is permissionless and pays nobody here.
+  // sold to zero) are swept, rent to their owners; our own deposit is claimed
+  // at once (an owner may claim any time); the fee shares are sent to their
+  // fixed homes; then the round closes, dust to the treasury, rent to whoever
+  // funded it.
   //
-  // A settled round takes no new positions, so once a scan finds only winners
-  // still to collect, the next scan finds the same until one of them collects
-  // or the grace ends. `waitingOn` keeps the count from that scan; the round is
-  // not scanned again while its count stands. Each scan is a getProgramAccounts
-  // on the public endpoint, which limits that call hard.
+  // What blocks a close: a position still owed (a winner who has not
+  // collected; anyone may pay it out only after the 30-day grace), a deposit
+  // of someone else's (the same grace), or, for a round voided early, its
+  // close not reached yet. Such a round is remembered in `waitingOn` with its
+  // counts. A clear-up scan reads only 12 bytes of each finished round
+  // (`LADDER_BRIEF_SLICE`), and a round whose counts have not moved is not
+  // read again, nor its positions scanned, until it could change.
   const waitingOn = new Map();
+  const remember = (key, l, open, tranches, budget, now) => {
+    if (budget.sends <= 0) return; // stopped short: not all was seen
+    waitingOn.set(key, { open, tranches, recheckAt: now < l.settlesAt ? l.settlesAt : l.settlesAt + stook.CLAIM_GRACE_SECS });
+  };
+
+  /** Everything a finished round needs before it closes, then the close. Throws on a failed send. */
+  async function finishRound(pubkey, l, budget, tag) {
+    const key = `${pubkey.toBase58()}:clear`;
+    const now = nowSecs();
+    const mint = await connection.getAccountInfo(l.quoteMint);
+    const refs = stook.ladderRefs(pubkey, l, mint.owner);
+    // 30 days after the close, anything still uncollected is paid out to
+    // its owner's token account, if they have one. The keeper does not
+    // open token accounts for others: the owner could close it and keep
+    // the rent, so it would be a way to drain the keeper. An owner with no
+    // account collects it themselves, whenever they like. Nor to one the
+    // issuer has frozen: the payout would fail, and it waits for them.
+    const graceOver = now >= l.settlesAt + stook.CLAIM_GRACE_SECS;
+    const ownerToken = async (owner) => {
+      const ata = getAssociatedTokenAddressSync(l.quoteMint, owner, true, mint.owner);
+      const a = await connection.getAccountInfo(ata);
+      return a && !frozen(a) ? ata : null;
+    };
+    let open = l.openPositions, tranches = l.openTranches;
+    // Our own deposit (a Box Rush round's only one): claimed now, not after
+    // the grace, so its tranche's rent and the round's come back fast.
+    if (tranches > 0 && mine(l.creator) && !l.sharedVault && (await connection.getAccountInfo(stook.deriveLadderTranche(pubkey, payer.publicKey, 0)))) {
+      const to = getAssociatedTokenAddressSync(l.quoteMint, payer.publicKey, false, mint.owner);
+      await sendPlain(stook.claimLpIx(refs, payer.publicKey, to, 0, payer.publicKey), 180_000);
+      stats.lock(-trancheRent(stook));
+      console.log(tag, "claimed our deposit");
+      tranches--;
+    }
+    if (open > 0) {
+      const positions = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.positionFilters(pubkey) });
+      for (const p of positions) {
+        if (budget.sends <= 0) break;
+        const pos = stook.decodeLadderPosition(p.account.data);
+        if (stook.owedTo(l, pos) === 0n) {
+          budget.sends--;
+          await sendPlain(stook.sweepPositionIx(refs, payer.publicKey, p.pubkey, pos.owner));
+          console.log(tag, "swept", p.pubkey.toBase58().slice(0, 8));
+        } else if (graceOver) {
+          const to = await ownerToken(pos.owner);
+          if (!to) continue;
+          budget.sends--;
+          await sendPlain(stook.redeemLadderIx(refs, pos.owner, to, pos.shape, payer.publicKey));
+          console.log(tag, "paid out uncollected position to", pos.owner.toBase58().slice(0, 8));
+        } else continue;
+        open--;
+      }
+    }
+    if (tranches > 0 && graceOver) {
+      const ts = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.trancheFilters(pubkey) });
+      for (const t of ts) {
+        if (budget.sends <= 0) break;
+        const tr = stook.decodeLadderTranche(t.account.data);
+        const to = await ownerToken(tr.owner);
+        if (!to) continue;
+        budget.sends--;
+        await sendPlain(stook.claimLpIx(refs, tr.owner, to, tr.index, payer.publicKey), stook.claimComputeUnits(l, tr));
+        console.log(tag, "paid out unclaimed deposit to", tr.owner.toBase58().slice(0, 8));
+        tranches--;
+      }
+    }
+    // A round voided before its close keeps its address until then; the
+    // program refuses to close it sooner.
+    if (open > 0 || tranches > 0 || now < l.settlesAt) { remember(key, l, open, tranches, budget, now); return false; }
+    const { treasury } = await protocolConfig();
+    const treasuryToken = getAssociatedTokenAddressSync(l.quoteMint, treasury, true, mint.owner);
+    const creatorToken = getAssociatedTokenAddressSync(l.quoteMint, l.creator, true, mint.owner);
+    // The dust goes to the treasury and the fee shares to it and the
+    // creator; a frozen one of those holds the round until it thaws. A
+    // missing one is made first (the treasury's once per coin).
+    const fees = l.feesCreator + l.feesProtocol > 0n;
+    const homes = [[treasuryToken, treasury], ...(fees ? [[creatorToken, l.creator]] : [])];
+    const there = await Promise.all(homes.map(([k]) => connection.getAccountInfo(k)));
+    if (there.some(frozen)) { console.log(tag, "a fee account is frozen; left for now"); return false; }
+    const missing = homes.filter((_, i) => !there[i]);
+    if (missing.length) {
+      await send(new Transaction().add(...missing.map(([k, owner]) => createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, k, owner, l.quoteMint, mint.owner))));
+    }
+    if (fees) await sendPlain(stook.collectLadderFeesIx(refs, payer.publicKey, creatorToken, treasuryToken));
+    console.log(tag, "closed", await sendPlain(stook.closeLadderIx(refs, payer.publicKey, l.creator, treasuryToken)));
+    stats.count("closed");
+    // The round's and its vault's rent come back to whoever funded it.
+    if (mine(l.creator)) stats.lock(trancheRent(stook) - roundRent(stook));
+    waitingOn.delete(key);
+    return true;
+  }
+
+  // A round that cannot close yet is not a failure of the keeper's.
+  const notClosable = (e) => NOT_CLOSABLE.test(`${e?.message ?? e} ${(e?.logs ?? []).join(" ")}`);
+
   async function clearUp() {
     if (plan) refuse("clear-up");
     let failures = 0;
     // At most CLEAR_UP_SENDS sweeps and payouts a run: a round with hundreds
     // of finished lines clears over several runs, and the pass that opens and
     // settles rounds never waits long behind it.
-    let sends = CLEAR_UP_SENDS;
-    const config = stook.decodeProtocolConfig((await connection.getAccountInfo(stook.deriveProtocolConfig())).data);
+    const budget = { sends: CLEAR_UP_SENDS };
     for (const status of ["settled", "void"]) {
-      const rounds = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.ladderFilters(status) });
+      const rounds = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.ladderFilters(status), dataSlice: LADDER_BRIEF_SLICE });
       for (const { pubkey, account } of rounds) {
-        const l = stook.decodeLadder(account.data);
         const tag = `${pubkey.toBase58().slice(0, 8)} clear`;
         const key = `${pubkey.toBase58()}:clear`;
         if (waiting(key)) { if (failing(key)) failures++; continue; }
+        const brief = decodeBrief(account.data);
+        const seen = waitingOn.get(key);
+        if (seen && seen.open === brief.openPositions && seen.tranches === brief.openTranches && nowSecs() < seen.recheckAt) continue;
         try {
-          const mint = await connection.getAccountInfo(l.quoteMint);
-          const refs = stook.ladderRefs(pubkey, l, mint.owner);
-          // 30 days after the close, anything still uncollected is paid out to
-          // its owner's token account, if they have one. The keeper does not
-          // open token accounts for others: the owner could close it and keep
-          // the rent, so it would be a way to drain the keeper. An owner with no
-          // account collects it themselves, whenever they like. Nor to one the
-          // issuer has frozen: the payout would fail, and it waits for them.
-          const graceOver = BigInt(Math.floor(Date.now() / 1000)) >= l.settlesAt + stook.CLAIM_GRACE_SECS;
-          const ownerToken = async (owner) => {
-            const ata = getAssociatedTokenAddressSync(l.quoteMint, owner, true, mint.owner);
-            const a = await connection.getAccountInfo(ata);
-            return a && !frozen(a) ? ata : null;
-          };
-          let open = l.openPositions, tranches = l.openTranches;
-          if (open > 0 && !graceOver && waitingOn.get(key) === open) continue;
-          if (open > 0) {
-            const positions = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.positionFilters(pubkey) });
-            for (const p of positions) {
-              if (sends <= 0) break;
-              const pos = stook.decodeLadderPosition(p.account.data);
-              if (stook.owedTo(l, pos) === 0n) {
-                sends--;
-                await sendPlain(stook.sweepPositionIx(refs, payer.publicKey, p.pubkey, pos.owner));
-                console.log(tag, "swept", p.pubkey.toBase58().slice(0, 8));
-              } else if (graceOver) {
-                const to = await ownerToken(pos.owner);
-                if (!to) continue;
-                sends--;
-                await sendPlain(stook.redeemLadderIx(refs, pos.owner, to, pos.shape, payer.publicKey));
-                console.log(tag, "paid out uncollected position to", pos.owner.toBase58().slice(0, 8));
-              } else continue;
-              open--;
-            }
-            if (!graceOver && sends > 0) waitingOn.set(key, open);
-          }
-          if (tranches > 0 && graceOver) {
-            const ts = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.trancheFilters(pubkey) });
-            for (const t of ts) {
-              if (sends <= 0) break;
-              const tr = stook.decodeLadderTranche(t.account.data);
-              const to = await ownerToken(tr.owner);
-              if (!to) continue;
-              sends--;
-              await sendPlain(stook.claimLpIx(refs, tr.owner, to, tr.index, payer.publicKey), stook.claimComputeUnits(l, tr));
-              console.log(tag, "paid out unclaimed deposit to", tr.owner.toBase58().slice(0, 8));
-              tranches--;
-            }
-          }
-          if (open > 0 || tranches > 0) continue;
-          // A round voided before its close keeps its address until then; the
-          // program refuses to close it sooner.
-          if (BigInt(Math.floor(Date.now() / 1000)) < l.settlesAt) continue;
-          const treasuryToken = getAssociatedTokenAddressSync(l.quoteMint, config.treasury, true, mint.owner);
-          const creatorToken = getAssociatedTokenAddressSync(l.quoteMint, l.creator, true, mint.owner);
-          // The dust goes to the treasury and the fee shares to it and the
-          // creator; a frozen one of those holds the round until it thaws.
-          const homes = [treasuryToken, ...(l.feesCreator + l.feesProtocol > 0n ? [creatorToken] : [])];
-          if ((await Promise.all(homes.map((k) => connection.getAccountInfo(k)))).some(frozen)) { console.log(tag, "a fee account is frozen; left for now"); continue; }
-          await send(new Transaction().add(
-            createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, treasuryToken, config.treasury, l.quoteMint, mint.owner),
-            ...(l.feesCreator + l.feesProtocol > 0n ? [createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, creatorToken, l.creator, l.quoteMint, mint.owner)] : [])));
-          if (l.feesCreator + l.feesProtocol > 0n) await sendPlain(stook.collectLadderFeesIx(refs, payer.publicKey, creatorToken, treasuryToken));
-          console.log(tag, "closed", await sendPlain(stook.closeLadderIx(refs, payer.publicKey, l.creator, treasuryToken)));
+          const a = await connection.getAccountInfo(pubkey);
+          if (!a) continue;
+          await finishRound(pubkey, stook.decodeLadder(a.data), budget, tag);
           succeeded(key);
         } catch (e) {
           // A round with something still to pay out cannot close yet; it is
           // tried again next time, and is not a failure of the keeper's.
-          if (NOT_CLOSABLE.test(`${e?.message ?? e} ${(e?.logs ?? []).join(" ")}`)) { console.log(tag, "not closable yet"); continue; }
+          if (notClosable(e)) { console.log(tag, "not closable yet"); continue; }
           console.error(tag, "failed:", e?.message ?? e);
           failed(key);
           failures++;
         }
       }
     }
+    return failures;
+  }
+
+  /** Our rounds settled or voided in this pass: finished at once. Logged, not counted, as a clear-up is. */
+  async function finishSettled() {
+    for (const k of [...finishing]) {
+      finishing.delete(k);
+      const pubkey = new PublicKey(k), tag = `${k.slice(0, 8)} finish`;
+      try {
+        const a = await connection.getAccountInfo(pubkey);
+        if (a) await finishRound(pubkey, stook.decodeLadder(a.data), { sends: CLEAR_UP_SENDS }, tag);
+      } catch (e) {
+        if (notClosable(e)) console.log(tag, "not closable yet");
+        else console.error(tag, "failed:", e?.message ?? e, "(the clear-up will try again)");
+      }
+    }
+  }
+
+  // Box Rush: for each series in RUSH_SERIES, make the rounds that open in 10
+  // to 2 minutes, funded by our own deposit (ladder_create). Made that early,
+  // a round opens exactly on a close, so its open shares that close's price
+  // with a settle. A series still warming up gets none: it could not open.
+  const made = new Set(); // rounds known to exist
+  const coins = new Map(); // quote mint → what a deposit in it needs, for ten minutes
+  async function coinFor(quoteMint) {
+    const k = quoteMint.toBase58(), hit = coins.get(k);
+    if (hit && hit.until > Date.now()) return hit;
+    const mint = await connection.getAccountInfo(quoteMint);
+    if (!mint) throw new Error("quote mint not found");
+    const epoch = await Promise.resolve(connection.getEpochInfo?.()).then((e) => (e ? BigInt(e.epoch) : undefined)).catch(() => undefined);
+    const fee = stook.classifyMint(new Uint8Array(mint.data), epoch);
+    // An issuer with powers over holders (every devnet twin) needs the protocol's approval named.
+    const trusted = !!(await connection.getAccountInfo(stook.deriveMintApproval(quoteMint)));
+    const c = { tokenProgram: mint.owner, decimals: mint.data[44], fee, trusted, until: Date.now() + 600_000 };
+    coins.set(k, c);
+    return c;
+  }
+  async function rushCreate(seriesOf) {
+    let failures = 0;
+    if (made.size > 5_000) made.clear();
+    for (const name of rush) {
+      const seriesKey = new PublicKey(name);
+      const now = nowSecs();
+      try {
+        const s = await seriesOf(seriesKey);
+        if (!s) { console.log(name.slice(0, 8), "rush: series not found"); continue; }
+        const due = rushToCreate(stook, s, now);
+        if (!due.length || !s.active) continue;
+        if (!stook.warmedUp(s)) { console.log(name.slice(0, 8), `rush: waiting, series warming up (${s.observations}/${stook.WARMUP_OBSERVATIONS})`); continue; }
+        for (const { index, opensAt, settlesAt } of due) {
+          const round = stook.deriveLadderPda({ series: seriesKey, index });
+          const tag = `${round.toBase58().slice(0, 8)} create`, key = `${round.toBase58()}:create`;
+          if (made.has(round.toBase58())) continue;
+          if (waiting(key)) { if (failing(key)) failures++; continue; }
+          try {
+            if (await connection.getAccountInfo(round)) { made.add(round.toBase58()); continue; }
+            const c = await coinFor(s.quoteMint);
+            const seed = (BigInt(Math.round(rushDeposit * 1e6)) * 10n ** BigInt(c.decimals)) / 1_000_000n;
+            const ix = stook.createLadderIx({
+              series: seriesKey, index, quoteMint: s.quoteMint, creator: payer.publicKey, tokenProgram: c.tokenProgram,
+              creatorToken: getAssociatedTokenAddressSync(s.quoteMint, payer.publicKey, false, c.tokenProgram),
+              seed, maxGross: stook.maxGrossFor(seed, [c.fee.transferFee], 0n), issuerTrusted: c.trusted,
+            });
+            const sig = await send(new Transaction().add(...stook.withHeap([ix], 250_000, priority)));
+            made.add(round.toBase58());
+            stats.count("created");
+            stats.lock(roundRent(stook));
+            succeeded(key);
+            console.log(tag, `rush round ${index}: opens in ${opensAt - nowSecs()}s, settles ${new Date(Number(settlesAt) * 1000).toISOString()}, deposit ${rushDeposit}`, sig);
+          } catch (e) {
+            console.error(tag, "failed:", e?.message ?? e);
+            // Tried again soon: the window to make it is eight minutes.
+            failed(key, true, 30_000);
+            failures++;
+          }
+        }
+      } catch (e) {
+        console.error(name.slice(0, 8), "rush failed:", e?.message ?? e);
+        failures++;
+      }
+    }
+    return failures;
+  }
+
+  // Once a day: close the price accounts older than the program keeps them
+  // (8 days, and an hour), rent back to the poster, this keeper. The scan
+  // reads 48 bytes of each (feed id, price, instant). Several closes go in
+  // one transaction.
+  const POSTED_CLOSE_BATCH = 8, POSTED_CLOSE_TXS = 60;
+  async function daily() {
+    if (plan) refuse("daily");
+    // Only the poster gets the rent back; a keeper that is not the poster
+    // posted nothing to close.
+    if (stook.POSTER && !mine(stook.POSTER)) return 0;
+    const cutoff = nowSecs() - postedMaxAge(stook);
+    const rows = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, {
+      filters: [{ dataSize: stook.POSTED_SIZE }, { memcmp: { offset: 0, bytes: bs58(POSTED_DISCRIMINATOR) } }],
+      dataSlice: POSTED_SLICE,
+    });
+    const old = rows.map((r) => ({ account: r.pubkey, ...decodePostedSlice(r.account.data) })).filter((p) => p.at < cutoff);
+    let failures = 0, closed = 0;
+    for (let i = 0, txs = 0; i < old.length && txs < POSTED_CLOSE_TXS; i += POSTED_CLOSE_BATCH, txs++) {
+      const batch = old.slice(i, i + POSTED_CLOSE_BATCH);
+      try {
+        const ixs = batch.map((p) => closePostedIx(stook, { ...p, caller: payer.publicKey, poster: stook.POSTER ?? payer.publicKey }));
+        await send(new Transaction().add(...stook.withHeap(ixs, 20_000 + 15_000 * batch.length, priority)));
+        closed += batch.length;
+        stats.count("postedClosed", batch.length);
+        stats.lock(-postedRent(stook) * BigInt(batch.length));
+      } catch (e) {
+        console.error("close posted prices failed:", e?.message ?? e);
+        failures++;
+      }
+    }
+    console.log(new Date().toISOString(), `posted prices: ${closed} of ${old.length} past ${cutoff} closed, ${(Number(postedRent(stook) * BigInt(closed)) / 1e9).toFixed(4)} SOL back`);
     return failures;
   }
 
@@ -545,6 +763,13 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
       let s = stook.decodeSeries(account.data);
       const feed = hex(s.feedId);
       const name = pubkey.toBase58();
+      // One CoinGecko request answers every close this pass may take (a
+      // 15-minute series catching up asks for hours of five-minute points
+      // once, not once a close). A failure here only means close by close.
+      try {
+        const ahead = learnCandidates(stook, s, now, skippedTo.get(name) ?? -1).filter((i) => !unobservable.has(`${name}:${i}`)).slice(0, 2 * LEARN_FETCHES);
+        if (ahead.length > 1) await prefetch(feed, ahead.map((i) => stook.closeOf(s, i)));
+      } catch (e) { console.log(name.slice(0, 8), "prefetch failed; asking close by close:", e?.message ?? e); }
       // Each post is the first close, in order, that the program would take
       // now (`mayObserve`, on the series as it stands) and that is not known
       // to be unpostable. Closes known unpostable cost nothing to pass over,
@@ -638,7 +863,7 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
     return failures;
   }
 
-  return { pass, learn, clearUp };
+  return { pass, learn, clearUp, daily, stats };
 }
 
 /**
@@ -656,9 +881,16 @@ export function createKeeper({ connection, scanner, payer, sendTx, postAndConsum
  * (an account frozen by the coin's issuer, say) says nothing of the rounds
  * being opened and settled.
  */
-export async function watch(keeper, { interval, beat, healthy = () => {}, passes = Infinity, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  let learning = 0, last = 0;
+export async function watch(keeper, { interval, beat, healthy = () => {}, passes = Infinity, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clock = () => Date.now() }) {
+  let learning = 0, last = 0, lastDaily = -Infinity, lastStats = clock();
   for (let n = 0; n < passes; n++) {
+    // Once a day (and at start): close old price accounts for their rent.
+    if (keeper.daily && clock() - lastDaily >= 86_400_000) {
+      lastDaily = clock();
+      const f = await keeper.daily().catch((e) => { console.error("daily failed:", e?.message ?? e); return 1; });
+      if (f) console.error(new Date().toISOString(), `daily: ${f} batch(es) failing`);
+    }
+    if (keeper.stats && clock() - lastStats >= 3_600_000) { lastStats = clock(); console.log(new Date().toISOString(), keeper.stats.line()); }
     // Learn first, so a round opening at yesterday's close opens on a
     // series that has already counted it.
     if (n % 4 === 0) learning = await keeper.learn().catch((e) => { console.error("learn failed:", e?.message ?? e); return 1; });
@@ -706,11 +938,18 @@ export async function main(argv = process.argv.slice(2)) {
   const pools = poolPrices(connection);
   const gecko = geckoPrices(connection);
   const prices = ORACLE_SOURCE === "push" ? pushPrices(connection) : hermes;
-  const keeper = createKeeper({ connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)) });
+  const rush = parseRushSeries(process.env.RUSH_SERIES ?? "");
+  const keeper = createKeeper({
+    connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
+    rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), priority: PRIORITY,
+    prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
+  });
+  if (rush.size) console.log("box rush:", [...rush].map((k) => k.slice(0, 8)).join(", "), `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
   console.log(new Date().toISOString(), "oracle:", ORACLE_SOURCE === "push" ? "Pyth push feeds on chain" : `Hermes at ${HERMES}`, "· past closes:", fromHistory ? "chain history" : "the same");
 
   if (mode.watch) {
-    await watch(keeper, { interval: INTERVAL, beat: () => writeFileSync(HEARTBEAT, String(Date.now())), healthy: () => writeFileSync(HEALTH, String(Date.now())) });
+    // The watchdog reads the health file's age; its text is the day's counts.
+    await watch(keeper, { interval: INTERVAL, beat: () => writeFileSync(HEARTBEAT, String(Date.now())), healthy: () => writeFileSync(HEALTH, `${Date.now()}\n${keeper.stats.line()}\n`) });
   } else {
     if (mode.learn) await keeper.learn();
     await keeper.pass();

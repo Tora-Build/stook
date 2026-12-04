@@ -127,4 +127,6 @@ pub enum SoothCoreError {
     HouseStakeLocked,
     #[msg("Only a pool-fed series still warming up may be seeded")]
     SeriesNotSeedable,
+    #[msg("A posted price may be closed only once it is too old to post again")]
+    PostedTooYoung,
 }

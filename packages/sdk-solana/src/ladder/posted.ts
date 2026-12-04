@@ -11,6 +11,12 @@ export const POSTED_EXPONENT = -8;
 export const POSTED_SIZE = 57;
 const POSTED_DISCRIMINATOR = Uint8Array.from([166, 228, 85, 4, 196, 17, 224, 145]);
 const POST_PRICE = Uint8Array.from([130, 245, 138, 141, 114, 50, 13, 48]);
+const CLOSE_POSTED_PRICE = Uint8Array.from([0, 15, 0, 128, 134, 51, 240, 218]);
+/** The poster: the one wallet that posts, and where a closed price's rent goes. */
+export const POSTER = new PublicKey("AWJiY5es1XWzba2QMQxU3jYEabBR5wxP2QKgJfVYB65r");
+/** How far back an instant may be posted, and the extra hour before it may be closed. */
+export const POSTED_MAX_AGE_SECS = 8n * 86_400n;
+export const POSTED_CLOSE_MARGIN_SECS = 3_600n;
 
 /** The feed id of a CoinGecko coin, e.g. "zcash". */
 export function postedFeedId(coinId: string): Uint8Array {
@@ -49,6 +55,22 @@ export function postPriceIx(a: { poster: PublicKey; feedId: Uint8Array; at: bigi
       { pubkey: a.poster, isSigner: true, isWritable: true },
       { pubkey: derivePostedPrice(a.feedId, a.at, programId), isSigner: false, isWritable: true },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ],
+  });
+}
+
+/** Can the price for `at` be closed at `now`? Only once it is too old to post again, plus an hour. */
+export const postedClosable = (at: bigint, now: bigint): boolean => at < now - POSTED_MAX_AGE_SECS - POSTED_CLOSE_MARGIN_SECS;
+
+/** Close an old posted price (`close_posted_price`). Anyone signs; the rent goes to the poster. */
+export function closePostedPriceIx(a: { closer: PublicKey; posted: PublicKey; poster?: PublicKey; programId?: PublicKey }): TransactionInstruction {
+  return new TransactionInstruction({
+    programId: a.programId ?? SOOTH_CORE_PROGRAM_ID,
+    data: Buffer.from(CLOSE_POSTED_PRICE),
+    keys: [
+      { pubkey: a.closer, isSigner: true, isWritable: false },
+      { pubkey: a.posted, isSigner: false, isWritable: true },
+      { pubkey: a.poster ?? POSTER, isSigner: false, isWritable: true },
     ],
   });
 }

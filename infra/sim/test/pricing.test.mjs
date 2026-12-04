@@ -55,7 +55,7 @@ test("near views sit near the price; far ones well away", () => {
 test("the budget buys the most shares that fit, as the app searches", () => {
   const fee = { bps: 300, maxFee: 10n ** 15n };
   const shape = stook.tent(32, 4);
-  const feeBps = stook.feeBpsAt(l.feeBps, settlesAt - 10n * 3600n, settlesAt);
+  const feeBps = stook.feeBpsAt({ ...l, locksAt: settlesAt - 3600n, settlesAt }, settlesAt - 10n * 3600n);
   for (const budget of [1_000_000n, 25_000_000n, 300_000_000n]) {
     const n = sharesFor(l, shape, budget, feeBps, fee);
     assert.ok(n > 0n);

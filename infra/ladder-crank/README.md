@@ -81,6 +81,35 @@ What a pass does:
   and closes the round. A round whose treasury or creator account is frozen
   waits. A round that fails backs off like any other step.
 
+- **Box Rush** (`src/rush.mjs`, only for the series in `RUSH_SERIES`). A
+  short series (e.g. 15-minute ZCAT, `scripts/devnet/rush-series.mjs`) has
+  no house: the keeper makes its rounds itself with `ladder_create`, funded
+  by its own deposit (`RUSH_DEPOSIT` whole tokens, default 1000). A round
+  trades for `roundSpan` = min(24 h, 4 periods), so four overlap. Each is
+  made 10 to 2 minutes before it opens, for the next close and the five
+  after it; then it opens exactly on a close. At that close the settle of
+  round i and the open of round i+4 read one posted price: the pass does
+  settles first, then the on-time Box Rush opens, then the rest, so both go
+  in the same pass once CoinGecko has the 5-minute point. An on-time open
+  that fails is tried again within 5 s. Each open logs how late it landed.
+  Right after the settle (or void) the keeper claims its own deposit, sweeps
+  the losing lines, collects the fees and closes the round, so the rent
+  comes back at once. Only a winner who has not collected blocks the close
+  (anyone may pay them out after the 30-day grace); that round waits in a
+  cache and is not read again until its count moves.
+- **Daily.** Once a day it closes the price accounts older than 8 days and
+  an hour (`closePostedPriceIx`), eight to a transaction; the rent goes back
+  to the poster.
+- **Counts.** The health file holds the time and one line of today's counts:
+  opens on time and late (and the latest), price accounts made (and the
+  extra ones, for late opens), rounds made and closed, and SOL lost (fees)
+  against SOL locked (rent held, less rent back). The same line goes to the
+  log every hour.
+- **Scans.** A clear-up reads 12 bytes of each finished round
+  (`dataSlice`), and the full round only when there is something to do. The
+  learn pass asks CoinGecko once per series for all the recent closes it may
+  take (`prefetch`), not once per close.
+
 Things learned on the first runs, all fixed:
 
 - **The consume transaction is ours, not the builder's.** The receiver's
@@ -100,7 +129,8 @@ ENV: `RPC_URL` (sends and reads), `WS_URL` (confirmations), `SCAN_RPC_URL`
 `ORACLE_SOURCE` and `LEARN_SOURCE` (Pyth feeds only), `PYTH_API_KEY`
 (`ORACLE_SOURCE=hermes` only), `HERMES_URL`, `PRIORITY_MICROLAMPORTS`, and
 `FULL_VERIFICATION=1` on mainnet, where the program accepts only fully
-verified updates.
+verified updates, `RUSH_SERIES` (Box Rush series keys, comma separated) and
+`RUSH_DEPOSIT` (whole tokens per Box Rush round).
 
 ## Hosted
 

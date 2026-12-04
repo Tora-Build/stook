@@ -26,6 +26,7 @@ export function Layout() {
         </Link>
         <nav className="ss-links" aria-label="Main">
           <NavLink to="/" {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Play</NavLink>
+          <NavLink to="/rush" {...on(path === "/rush")}>Box Rush</NavLink>
           <NavLink to="/yours" {...on(path === "/yours")}>Yours</NavLink>
           <NavLink to={coinPath(COINS[0])} {...on(path.startsWith("/c/"))}>Earn</NavLink>
           <NavLink to="/board" {...on(path === "/board")}>Board</NavLink>

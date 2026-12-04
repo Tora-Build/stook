@@ -279,7 +279,7 @@ function buyAction(ctx, c, kind, add = null) {
       const { budget, balance } = budgetFor(ctx, c, l, usd, probe);
       if (budget <= 0n) throw new Skip("no coins or no depth", "InsufficientFunds");
       // Quoted at the rate it lands at: the fee rises over the last six hours.
-      const feeBps = stook.feeBpsAt(l.feeBps, BigInt(t + 10), l.settlesAt);
+      const feeBps = stook.feeBpsAt(l, BigInt(t + 10));
       const shares = sharesFor(l, shape, budget, feeBps, c.transferFee, BigInt(t + 10));
       if (shares <= 0n) throw new Skip("the round can price no more of this line");
       const q = stook.quoteTrade({ curve: l.curve, b: stook.depthAt(l, BigInt(t + 10)), feeBps, decimals: l.decimals }, shape, shares);
@@ -322,7 +322,7 @@ function sellAction(ctx, c, p, pct) {
       const size = (pos.shares * BigInt(pct)) / 100n;
       if (size <= 0n) throw new Skip("nothing to sell");
       let q;
-      try { q = stook.quoteTrade({ curve: l.curve, b: stook.depthAt(l, BigInt(t + 10)), feeBps: stook.feeBpsAt(l.feeBps, BigInt(t + 10), l.settlesAt), decimals: l.decimals }, shape, -size); } catch { throw new Skip("the sale pays nothing"); }
+      try { q = stook.quoteTrade({ curve: l.curve, b: stook.depthAt(l, BigInt(t + 10)), feeBps: stook.feeBpsAt(l, BigInt(t + 10)), decimals: l.decimals }, shape, -size); } catch { throw new Skip("the sale pays nothing"); }
       const limit = stook.minNetOf(q.total, [c.transferFee]);
       checked(ctx, key, l, "LadderInsufficientShares");
       Object.assign(ctx.detail, { curveSeq: l.curveSeq.toString(), size: size.toString(), gets: stook.netOf(q.total, c.transferFee).toString(), limit: limit.toString(), paid: ((pos.netPaid * size) / pos.shares).toString() });
@@ -387,7 +387,7 @@ function arbAction(ctx, open) {
     build: async (reader) => {
       const view = (c, l, live) => ({
         fair: fairOdds(l, live, stook.seriesVariance(c.series), Number(l.settlesAt) - t),
-        feeBps: stook.feeBpsAt(l.feeBps, BigInt(t + 10), l.settlesAt),
+        feeBps: stook.feeBpsAt(l, BigInt(t + 10)),
       });
       const budgetOf = (c, l) => {
         const bal = ctx.bal.coins[c.symbol] ?? 0n;
@@ -496,7 +496,7 @@ export async function arbSurvey({ world, reader, cfg, t }) {
     if (!live) { row.skip = "no live price"; continue; }
     const fair = fairOdds(l, live, stook.seriesVariance(c.series), Number(l.settlesAt) - t);
     if (!fair) { row.skip = "no fair odds"; continue; }
-    const feeBps = stook.feeBpsAt(l.feeBps, BigInt(t + 10), l.settlesAt);
+    const feeBps = stook.feeBpsAt(l, BigInt(t + 10));
     const fee = feeFrac(feeBps, c.transferFee);
     const crowd = crowdOdds(l.curve);
     const top = fair.reduce((m, x, i) => (x > fair[m] ? i : m), 0);

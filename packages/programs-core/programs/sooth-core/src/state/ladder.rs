@@ -191,7 +191,11 @@ pub struct Ladder {
     /// Bump of the vault's owner: the round's authority, or (shared) the house.
     pub authority_bump: u8,
     pub vault_bump: u8,
-    pub _pad: u8,
+    /// Non-zero: an own-vault round of a series shorter than a day. It thins
+    /// toward the lock (`depth_at`) and takes deposits only while Seeding, so
+    /// every tranche holds the same layer and settles pro rata (`thins`).
+    /// Zero on every older round (the byte was padding).
+    pub thins: u8,
 
     /// The opening bell's width, in 1e-9 bands², fixed at open with the band
     /// width. Deposits made before open recompute their depth and the odds
@@ -210,6 +214,12 @@ impl Ladder {
 
     pub fn shared_vault(&self) -> bool {
         self.vault_mode == VAULT_SHARED
+    }
+
+    /// Is a trade priced on a depth that falls toward the lock? A house
+    /// round's always; an own-vault round's when it was made thinning.
+    pub fn thinning(&self) -> bool {
+        self.shared_vault() || self.thins != 0
     }
 
     /// The seeds that sign for this round's vault.

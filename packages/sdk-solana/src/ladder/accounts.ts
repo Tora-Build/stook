@@ -66,6 +66,10 @@ export interface LadderAccount {
   sharedVault: boolean;
   /** Bump of the vault's owner (the round's authority, or the house). */
   authorityBump: number;
+  /** An own-vault round of a series shorter than a day: its depth thins toward
+   *  the lock (`depthAt`), it takes deposits only while seeding, and its
+   *  layers share the settled pool by deposit (`trancheOwed`). */
+  thins: boolean;
 }
 
 class Reader {
@@ -106,7 +110,7 @@ export function decodeLadder(data: Uint8Array): LadderAccount {
   const b = r.i128(), accFee = r.u128(), sum = r.i128();
   const w = Array.from({ length: BINS }, () => r.i128());
   const status = r.u8(), settledBin = r.u8(), vaultMode = r.u8(), decimals = r.u8();
-  r.u8(); const authorityBump = r.u8(); r.u8(); r.u8(); // bump, authority bump, vault bump, pad
+  r.u8(); const authorityBump = r.u8(); r.u8(); const thins = r.u8() !== 0; // bump, authority bump, vault bump, thins
   const varBandsE9 = r.u64();
   return {
     opensAt, locksAt, settlesAt, p0, p0Expo, cash, depositTotal, curveSeq,
@@ -115,7 +119,7 @@ export function decodeLadder(data: Uint8Array): LadderAccount {
     b, accFee, curve: { w, sum },
     status: STATUS[status] ?? "void",
     settledBin: settledBin === NO_BIN ? null : settledBin,
-    decimals, varBandsE9, sharedVault: vaultMode === 1, authorityBump,
+    decimals, varBandsE9, sharedVault: vaultMode === 1, authorityBump, thins,
   };
 }
 

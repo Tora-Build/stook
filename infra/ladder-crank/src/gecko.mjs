@@ -11,6 +11,12 @@ import { stook } from "@sooth/sdk-solana";
 export const MAX_GAP_SECS = 300;
 const RECENT_SECS = 23 * 3600;     // newer than this: five-minute points; older: hourly ones
 const CACHE_MS = 20_000, LIVE_CHART_CACHE_MS = 60_000, PAST_CACHE_MS = 600_000;
+// A close under this old may still be waiting for its point, and an on-time
+// open waits on it: ask again sooner.
+const FRESH_SECS = 420, FRESH_CACHE_MS = 10_000;
+// One range request for many recent closes stays under a day: CoinGecko gives
+// five-minute points only for a range that short.
+const WINDOW_SPAN_SECS = 22 * 3600;
 const DAY = 86_400;
 
 /** The first price at or after `at`, in [[ms, price]…] (any order), or null. */
@@ -40,9 +46,23 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   }
   const history = async (id, from, to, ttl) => (await ask(`/coins/${id}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`, ttl)).prices ?? [];
 
+  // Five-minute points fetched for many closes at once (`prefetch`), by coin.
+  const windows = new Map();
+  const recentTtl = (age) => (age < FRESH_SECS ? FRESH_CACHE_MS : age < 2 * 3600 ? CACHE_MS : PAST_CACHE_MS);
+
   async function lookup(id, at) {
     const t = now();
-    if (t - at < RECENT_SECS) return priceAt(await history(id, at - 600, at + 900, t - at < 2 * 3600 ? CACHE_MS : PAST_CACHE_MS), at);
+    if (t - at < RECENT_SECS) {
+      // A window that covers the close answers it; a close with no point in
+      // it is answered "none" only if the window was asked for after the
+      // point could have come (otherwise ask for that close alone).
+      const w = windows.get(id);
+      if (w && w.until > Date.now() && w.from <= at - 600 && at + MAX_GAP_SECS <= w.to) {
+        const p = priceAt(w.points, at);
+        if (p !== null || w.askedAt >= at + MAX_GAP_SECS + 60) return p;
+      }
+      return priceAt(await history(id, at - 600, at + 900, recentTtl(t - at)), at);
+    }
     // One request answers every past close of a new series: from a fixed
     // hour, so repeats hit the cache.
     const hour = Math.floor(t / 3600) * 3600;
@@ -74,7 +94,31 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   }
 
   const coinId = (feedHex) => stook.postedCoinId(Buffer.from(feedHex, "hex"));
+
+  /**
+   * One range request for every recent close in `ats` (unix seconds): the
+   * learn pass asks this once per series, then each close is answered from
+   * it. A 15-minute series catching up a few hours costs one request, not one
+   * per close. Closes older than a day are already served by one hourly
+   * request (`lookup`). Returns how many requests it made.
+   */
+  async function prefetch(feedHex, ats) {
+    const id = coinId(feedHex);
+    if (!id) return 0;
+    const t = now();
+    let recent = ats.map(Number).filter((a) => a % 60 === 0 && t - a < RECENT_SECS && a <= t);
+    if (!recent.length) return 0;
+    const newest = Math.max(...recent);
+    recent = recent.filter((a) => a >= newest - WINDOW_SPAN_SECS);
+    const from = Math.min(...recent) - 600, to = newest + 900;
+    const ttl = recentTtl(t - newest);
+    const points = await history(id, from, to, ttl);
+    windows.set(id, { from, to, points, askedAt: t, until: Date.now() + ttl });
+    return 1;
+  }
+
   return {
+    prefetch,
     isPosted: (feedHex) => coinId(feedHex) !== null,
     /** The price for `at` (or, `live`, a late open's), in Hermes' `parsed` shape. */
     async price(feedHex, at, live = false) {

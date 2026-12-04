@@ -28,7 +28,7 @@ const FEE_MINT = new Uint8Array(Buffer.from(readFileSync(resolve(__dirname, "fix
 const FEE_ACCOUNT_TAIL = Buffer.from([2, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 const NVDA_FEED = Buffer.from("b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593", "hex");
 const NVDA_UPDATE = Buffer.from("22f123639d7ef4cdcdb3d4c2acc447184398ad317cede5f7846a07336c7d228ebe664729eb8ae2f20005b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593b8fb4f0100000000384a000000000000fbfffffff4c5216a00000000f4c5216a0000000018384e0100000000b13f0000000000001e2dd81b00000000", "hex");
-const T0 = 1_780_598_260n, P0 = 22_019_000n, UNIT = 1_000_000n;
+const T0 = 1_780_598_280n, P0 = 22_019_000n, UNIT = 1_000_000n;
 const updateAt = (price: bigint, publish: bigint) => {
   const b = Buffer.from(NVDA_UPDATE);
   b.writeBigInt64LE(price, 74); b.writeBigInt64LE(publish, 94); b.writeBigInt64LE(publish - 1n, 102);

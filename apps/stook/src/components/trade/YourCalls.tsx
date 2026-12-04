@@ -16,7 +16,7 @@ export function YourCalls(p: {
   const big = (u: bigint) => (p.usd !== null ? fmtUsd(toUsd(u, dec, p.usd)) : coinText(u, dec, p.quoteSymbol));
   // What each would fetch sold now, as it lands in the wallet. Read from the
   // curve; only while trading is open, since that is the only time it sells.
-  const fee = stook.feeBpsAt(l.feeBps, BigInt(p.now - (p.now % 60)), l.settlesAt);
+  const fee = stook.feeBpsAt(l, BigInt(p.now - (p.now % 60)));
   const rows = useMemo(() => p.positions.map((r) => {
     const pos = r.position;
     let worth: bigint | null = null;

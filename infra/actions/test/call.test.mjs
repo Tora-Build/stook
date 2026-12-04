@@ -79,7 +79,7 @@ test("the order is the app's: the shares, the fee and the limit, quoted 10 s ahe
     const { body } = await post(w, PATH(w, q));
     const raw = rawPrice(new URLSearchParams(q).get("price"), -8), fee = { bps: 300, maxFee: 10n ** 12n };
     const shape = stook.tent(stook.binFor(raw, w.l.p0, w.l.stepBps), s + 1);
-    const at = BigInt(T + 10), feeBps = stook.feeBpsAt(w.l.feeBps, at, w.l.settlesAt), budget = BigInt(Math.floor((usd / 0.0025) * 1e6));
+    const at = BigInt(T + 10), feeBps = stook.feeBpsAt(w.l, at), budget = BigInt(Math.floor((usd / 0.0025) * 1e6));
     const shares = sharesFor(w.l, shape, budget, feeBps, fee, at);
     const total = (n) => stook.quoteTrade({ curve: w.l.curve, b: stook.depthAt(w.l, at), feeBps, decimals: 6 }, shape, n).total;
     assert.equal(body.stook.shape, shapeKey(shape));

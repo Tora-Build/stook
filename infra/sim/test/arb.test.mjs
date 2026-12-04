@@ -169,7 +169,7 @@ test("an arb's turn is a buy as the app builds it, held to SIM_ARB_DEPTH_FRAC of
   assert.equal(tx.cu, stook.tradeComputeUnits(ctx.detail.shape));
   assert.equal(tx.ixs.length, 2);
   // The limit is the app's: the quote's total, padded by maxGrossFor at the coin's transfer fee.
-  const feeBps = stook.feeBpsAt(l.feeBps, BigInt(T + 10), l.settlesAt);
+  const feeBps = stook.feeBpsAt(l, BigInt(T + 10));
   const q = stook.quoteTrade({ curve: l.curve, b: l.b, feeBps, decimals: l.decimals }, ctx.detail.shape, BigInt(ctx.detail.shares));
   assert.equal(ctx.detail.limit, stook.maxGrossFor(q.total, [c.transferFee]).toString());
   for (const o of ctx.detail.odds) assert.ok(o.after <= o.fair, JSON.stringify({ o, fair: fair[o.band] }));

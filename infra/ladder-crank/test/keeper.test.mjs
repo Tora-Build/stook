@@ -13,12 +13,15 @@ const feedId = new Uint8Array(32).fill(7);
 const DAY = 86_400n;
 
 // Accounts come back already decoded: the mocks hand the keeper objects.
-const sdk = { ...stook, decodeLadder: (d) => d, decodeSeries: (d) => d, decodeProtocolConfig: (d) => d, decodeLadderPosition: (d) => d, decodeLadderTranche: (d) => d };
+// A clear-up scan reads a slice of each round (`decodeLadderBrief`), then the round itself.
+const sdk = { ...stook, decodeLadder: (d) => d, decodeSeries: (d) => d, decodeProtocolConfig: (d) => d, decodeLadderPosition: (d) => d, decodeLadderTranche: (d) => d, decodeLadderBrief: (d) => d };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A world of mocks; `calls` records every write and every Hermes request. */
 function world({ ladders = {}, series = [], tranches = {}, positions = {}, owed, accounts = new Map(), primaryFails = false, hermes, sendTx, postAndConsume } = {}) {
   const calls = { sendTx: 0, postAndConsume: 0, hermes: 0 };
+  // Every round is also readable by its address.
+  for (const list of Object.values(ladders)) for (const l of list) if (!accounts.has(l.pubkey.toBase58())) accounts.set(l.pubkey.toBase58(), { data: l });
   const scans = { positions: 0 };
   const scanner = {
     async getProgramAccounts(_program, { filters }) {

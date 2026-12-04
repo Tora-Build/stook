@@ -34,7 +34,7 @@ const FEE_ACCOUNT_TAIL = Buffer.from([2, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 // Equity.US.NVDA/USD, devnet, read 2026-09-21 (as in ladder-e2e).
 const NVDA_FEED = Buffer.from("b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593", "hex");
 const NVDA_UPDATE = Buffer.from("22f123639d7ef4cdcdb3d4c2acc447184398ad317cede5f7846a07336c7d228ebe664729eb8ae2f20005b1073854ed24cbc755dc527418f52b7d271f6cc967bbf8d8129112b18860a593b8fb4f0100000000384a000000000000fbfffffff4c5216a00000000f4c5216a0000000018384e0100000000b13f0000000000001e2dd81b00000000", "hex");
-const T0 = 1_780_598_260n;
+const T0 = 1_780_598_280n;
 const P0 = 22_019_000n;
 const updateAt = (price: bigint, publish: bigint, prev: bigint) => {
   const b = Buffer.from(NVDA_UPDATE);
@@ -179,8 +179,8 @@ describe.each([["a classic SPL coin", false], ["a coin with a 1% transfer fee", 
     warpClockTo(e.ctx, late);
     const pre = A.state(), near = { lo: W, hi: W, h: 1 };
     expect(L.depthAt(pre, late)).toBe(pre.b / 4n);
-    const quote = L.quoteTrade({ curve: pre.curve, b: L.depthAt(pre, late), feeBps: L.feeBpsAt(pre.feeBps, late, pre.settlesAt), decimals: 6 }, near, 50n * UNIT);
-    const flat = L.quoteTrade({ curve: pre.curve, b: pre.b, feeBps: L.feeBpsAt(pre.feeBps, late, pre.settlesAt), decimals: 6 }, near, 50n * UNIT);
+    const quote = L.quoteTrade({ curve: pre.curve, b: L.depthAt(pre, late), feeBps: L.feeBpsAt(pre, late), decimals: 6 }, near, 50n * UNIT);
+    const flat = L.quoteTrade({ curve: pre.curve, b: pre.b, feeBps: L.feeBpsAt(pre, late), decimals: 6 }, near, 50n * UNIT);
     expect(quote.amount > flat.amount).toBe(true);
     await ok(e, L.tradeLadderIx(A.refs(), { user: e.trader.kp.publicKey, userToken: e.trader.token, shape: near, shares: 50n * UNIT, limit: gross(quote.total) }), e.trader.kp);
     expect(A.state().cash - pre.cash).toBe(quote.amount);

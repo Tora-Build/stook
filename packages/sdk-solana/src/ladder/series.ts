@@ -7,7 +7,7 @@
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { SOOTH_CORE_PROGRAM_ID } from "../program.js";
 import { expWad, WAD } from "../math/lmsr.js";
-import { BINS, fresh, isqrt, liquidityForDeposit, roundTimes, type Curve } from "./math.js";
+import { BINS, fresh, isqrt, liquidityForDeposit, roundSpan, roundTimes, thinPrincipal, trancheFees, tranchePnl, tranchePrincipal, type Curve } from "./math.js";
 import type { LadderAccount, LadderTrancheAccount } from "./accounts.js";
 
 const enc = new TextEncoder();
@@ -205,6 +205,30 @@ export function trancheTerms(l: Pick<LadderAccount, "varBandsE9" | "decimals">, 
   return { b: liquidityForDeposit(curve, t.deposit, l.decimals), join: curve };
 }
 
+/**
+ * What a settled round pays one tranche now, as `take_tranche_owed` does:
+ * a house round's single layer takes the whole pool; a thinning round's
+ * layers share it by deposit (`thinPrincipal`); any other tranche is valued
+ * in closed form at its depth. Null before settlement.
+ */
+export function trancheOwed(
+  l: Pick<LadderAccount, "status" | "settledBin" | "sharedVault" | "thins" | "depositTotal" | "lpPool" | "feesLp" | "accFee" | "curve" | "varBandsE9" | "decimals">,
+  t: Pick<LadderTrancheAccount, "b" | "deposit" | "join" | "feeSnap">,
+): { principal: bigint; fees: bigint } | null {
+  if (l.status !== "settled" || l.settledBin === null) return null;
+  const k = l.settledBin, tt = trancheTerms(l, t);
+  let principal: bigint;
+  if (l.sharedVault && t.deposit === l.depositTotal) principal = l.lpPool;
+  else if (l.thins) principal = thinPrincipal(l.lpPool, t.deposit, l.depositTotal);
+  else {
+    principal = tranchePrincipal(t.deposit, tranchePnl(tt.b, tt.join.w[k]!, tt.join.sum, l.curve.w[k]!, l.curve.sum), l.decimals);
+    if (principal > l.lpPool) principal = l.lpPool;
+  }
+  let fees = trancheFees(tt.b, l.decimals, l.accFee, t.feeSnap);
+  if (fees > l.feesLp) fees = l.feesLp;
+  return { principal, fees };
+}
+
 /** What `ladder_open` does to the bands and odds (`band_width`, then the
  *  bell truncated to 1e-9 bands², as stored), opening at `openAt`. */
 export function openingTerms(varWad: bigint, settlesAt: bigint, openAt: bigint): { stepBps: number; varBandsE9: bigint; curve: Curve } {
@@ -222,7 +246,7 @@ export function openingTerms(varWad: bigint, settlesAt: bigint, openAt: bigint):
  */
 export function roundTerms(s: SeriesAccount, index: number, now: bigint): RoundTerms {
   const settlesAt = closeOf(s, index);
-  const { opensAt, locksAt } = roundTimes(now, settlesAt);
+  const { opensAt, locksAt } = roundTimes(now, settlesAt, roundSpan(s.periodSecs));
   const fundable = s.active && hasRound(s, index) && now + 900n <= settlesAt && settlesAt <= now + MAX_LEAD_SECS;
   // A day that has passed (or is too close) has no window to size bands for:
   // say so rather than throw, since a calendar asks about every day.

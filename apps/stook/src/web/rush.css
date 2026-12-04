@@ -1,0 +1,117 @@
+/* Box Rush: the grid of boxes, the sheet a box opens, the how-to strip.
+   Phone first: 16px gutter (from tokens), the grid fills the width. */
+
+.rush { padding-top: 24px; padding-bottom: 48px; }
+.rush-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+.rush-top h1 { margin: 4px 0 8px; }
+.rush-lede { margin: 0; color: var(--ink2); max-width: 560px; }
+.rush-now { display: flex; flex-direction: column; align-items: flex-end; }
+@media (max-width: 640px) { .rush-now { align-items: flex-start; } }
+.rush-mock { margin: 0 0 16px; padding: 8px 12px; border-radius: var(--r-sm); background: var(--now-soft); color: var(--now); font-size: 13px; font-weight: 600; }
+.rush-msg { color: var(--ink3); font-weight: 600; }
+
+.rush-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.rush-main { min-width: 0; }
+@media (max-width: 1023px) { .rush-layout { grid-template-columns: minmax(0, 1fr); } }
+
+.rush-legend { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink3); }
+.rush-foot { margin: 8px 0 0; font-size: 12px; color: var(--ink3); display: flex; gap: 8px 16px; flex-wrap: wrap; }
+.rush-key { display: inline-flex; align-items: center; gap: 6px; }
+.rush-key-you { font-style: normal; }
+
+/* ── the grid ─────────────────────────────────────────────────────────── */
+.rush-grid { --axis: 64px; --rh: 52px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); overflow: hidden; }
+@media (max-width: 640px) { .rush-grid { --axis: 50px; --rh: 46px; } }
+.rush-head, .rush-body { display: flex; }
+.rush-head { border-bottom: 1px solid var(--line); background: var(--bg2); }
+.rush-axis-h, .rush-axis { flex: 0 0 var(--axis); width: var(--axis); }
+.rush-axis-h { display: flex; align-items: flex-end; padding: 0 0 8px 8px; font-size: 11px; font-weight: 700; color: var(--ink3); }
+.rush-h { flex: 1 1 0; min-width: 0; padding: 8px 4px; text-align: center; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--line); transition: flex-grow .6s ease, opacity .6s ease, padding .6s ease; }
+.rush-h strong { font-size: 15px; font-weight: 800; color: var(--text); line-height: 1.2; }
+.rush-h span { font-size: 11px; font-weight: 600; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rush-h.first strong { color: var(--taxi); }
+.rush-count { color: var(--taxi); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rush-h-locked strong, .rush-h-waiting strong { color: var(--ink2); }
+.rush-h-settled, .rush-h-settling, .rush-h-void { background: var(--card2); }
+
+.rush-body { position: relative; }
+.rush-ax { height: var(--rh); position: relative; display: flex; align-items: center; padding-left: 8px; border-bottom: 1px solid transparent; }
+.rush-ax em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--ink3); text-transform: uppercase; letter-spacing: .4px; }
+.rush-ax-edge { position: absolute; left: 6px; bottom: 0; transform: translateY(50%); font-size: 11px; font-weight: 600; color: var(--ink2); background: var(--card); padding: 0 2px; z-index: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) { .rush-ax-edge { font-size: 10px; left: 2px; } }
+
+.rush-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); transition: flex-grow .6s ease, opacity .6s ease; }
+.rush-out { flex-grow: 0.0001 !important; opacity: 0; padding-left: 0; padding-right: 0; overflow: hidden; }
+
+.rush-box {
+  --h: 0;
+  position: relative; height: var(--rh); min-width: 0; margin: 0; padding: 0 2px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: color-mix(in srgb, var(--taxi) calc(var(--h) * 52%), var(--card));
+  color: var(--text); font-family: var(--sans);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  cursor: pointer; transition: background-color .3s ease, box-shadow .15s ease;
+}
+.rush-box:last-child { border-bottom: 0; }
+.rush-box b { font-size: 14px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rush-box small { font-size: 11px; font-weight: 600; color: var(--ink2); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rush-box i { font-style: normal; color: var(--ink3); }
+.rush-box:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--taxi); }
+.rush-box.on { box-shadow: inset 0 0 0 2px var(--now); }
+.rush-box:disabled { cursor: default; }
+.rush-box.none { background: var(--card); }
+:root[data-theme="day"] .rush-box { background: color-mix(in srgb, var(--taxi) calc(var(--h) * 70%), var(--card)); }
+
+.rush-locked .rush-box, .rush-waiting .rush-box { opacity: .55; }
+.rush-soon .rush-box { background: var(--card); }
+.rush-settled .rush-box, .rush-settling .rush-box, .rush-void .rush-box { background: var(--card2); opacity: .6; }
+.rush-settled .rush-box.win { opacity: 1; background: var(--up-soft); box-shadow: inset 0 0 0 2px var(--up); }
+
+.rush-you { position: absolute; top: 3px; right: 3px; padding: 0 4px; border-radius: 6px; background: var(--now); color: var(--bg); font-size: 9px; font-weight: 800; line-height: 14px; text-transform: uppercase; letter-spacing: .3px; }
+.rush-box.held { box-shadow: inset 0 0 0 2px var(--now); }
+/* On a phone the tag is a dot, so it never covers the chance. */
+@media (max-width: 640px) { .rush-box .rush-you { font-size: 0; width: 8px; height: 8px; padding: 0; border-radius: 50%; top: 4px; right: 4px; } }
+.rush-box.held.win .rush-you { background: var(--up); }
+.rush-key-you { display: inline-block; padding: 0 4px; border-radius: 6px; background: var(--now); color: var(--bg); font-size: 9px; font-weight: 800; line-height: 14px; text-transform: uppercase; }
+
+/* the live price, across every column */
+.rush-live { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--now); pointer-events: none; z-index: 2; transition: top 1s linear; }
+.rush-live span { position: absolute; left: 2px; top: 0; transform: translateY(-50%); padding: 1px 4px; border-radius: 6px; background: var(--now); color: var(--bg); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) { .rush-live span { font-size: 10px; padding: 1px 3px; left: 1px; } }
+@media (prefers-reduced-motion: reduce) { .rush-live, .rush-col, .rush-h, .rush-box { transition: none; } }
+
+/* ── the sheet ────────────────────────────────────────────────────────── */
+.rush-sheet-wrap { position: fixed; inset: 0; z-index: 60; background: rgba(4, 8, 18, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.rush-sheet { position: relative; width: 100%; max-width: 400px; background: var(--card); border: 1px solid var(--line2); border-radius: var(--r); padding: 24px; box-shadow: var(--shadow-pop); }
+@media (max-width: 640px) {
+  .rush-sheet-wrap { align-items: flex-end; padding: 0; }
+  .rush-sheet { max-width: none; border-radius: var(--r) var(--r) 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+}
+.rush-x { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg2); color: var(--ink2); font-size: 20px; line-height: 1; cursor: pointer; }
+.rush-sheet-k { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink3); text-transform: uppercase; letter-spacing: .4px; }
+.rush-sheet h3 { font-family: var(--sans); letter-spacing: -.2px; margin: 4px 40px 4px 0; font-size: 20px; line-height: 1.25; font-weight: 800; color: var(--text); }
+.rush-sheet-c { margin: 0 0 16px; color: var(--ink2); font-size: 14px; }
+.rush-sheet-c b { color: var(--text); }
+.rush-spends { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+.rush-spends button { height: 48px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: var(--bg2); color: var(--text); font: 800 17px var(--sans); cursor: pointer; }
+.rush-spends button.on { border-color: var(--taxi); background: var(--taxi-soft); color: var(--taxi); }
+:root[data-theme="day"] .rush-spends button.on { color: var(--taxi-dark); }
+.rush-pays { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; padding: 12px 16px; margin-bottom: 16px; border-radius: var(--r-sm); background: var(--bg2); }
+.rush-pays span { font-size: 13px; color: var(--ink2); font-weight: 600; }
+.rush-pays b { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rush-pays small { grid-column: 2; justify-self: end; font-size: 12px; color: var(--ink3); font-weight: 600; }
+.rush-sheet .wallet-adapter-button { width: 100%; justify-content: center; height: 56px; border-radius: var(--r-md); }
+.rush-go { margin-top: 0; }
+.rush-sheet-n { margin: 12px 0 0; font-size: 13px; color: var(--now); font-weight: 600; }
+.rush-sheet-f { margin: 12px 0 0; font-size: 12px; color: var(--ink3); line-height: 1.45; }
+
+/* ── how it works, and the waiting card ───────────────────────────────── */
+.rush-how h2 { font-size: 20px; margin-bottom: 12px; }
+.rush-how ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: var(--ink2); font-size: 14px; line-height: 1.5; }
+.rush-how b { color: var(--text); }
+.rush-how a { color: var(--now); }
+.rush-credit { margin: 16px 0 0; font-size: 12px; }
+.rush-credit a { color: var(--ink3); }
+@media (max-width: 640px) { .rush-how { padding: 20px 16px; } }
+.rush-soon h2 { margin: 4px 0 8px; }
+.rush-soon p { color: var(--ink2); margin: 0 0 16px; }
