@@ -6,6 +6,7 @@ import { PublicKey, SystemProgram, TransactionInstruction, type AccountMeta, typ
 import { SOOTH_CORE_PROGRAM_ID } from "../program.js";
 import type { LadderAccount } from "./accounts.js";
 import { closeOf, hasRound, indexAtOrBefore, type SeriesAccount } from "./series.js";
+import { MIN_ROUND_SECS, roundSpan, thinsFor } from "./math.js";
 import { base58 } from "./crank.js";
 import { deriveLadderPda, deriveLadderTranche, deriveMintApproval } from "./instructions.js";
 
@@ -23,6 +24,8 @@ const DISC = {
   house_claim: [198, 167, 235, 176, 215, 100, 49, 163],
   house_start: [56, 166, 149, 86, 33, 147, 38, 66],
   house_collect: [221, 204, 176, 83, 187, 233, 34, 250],
+  house_collect_round: [57, 8, 141, 241, 87, 82, 77, 116],
+  house_rearm: [21, 27, 116, 102, 235, 29, 23, 221],
 } as const;
 const ACCOUNT_DISC = {
   House: [21, 145, 94, 109, 254, 199, 210, 151],
@@ -71,6 +74,12 @@ export interface HouseAccount {
   feeEma: bigint;
   /** A listed coin's house: when it may go live (unix seconds); `HOUSE_REJECTED` if turned down; 0 otherwise. */
   opensAfter: bigint;
+  /** A multi house: how many of its rounds hold its money now. Always 0 on a daily house. */
+  liveRounds: number;
+  /** A multi house: the highest share price seen at a collect (`sharePrice`); 0 before its first start. */
+  peakPrice: bigint;
+  /** A multi house: the drain day (`drainDay`) it last ran empty on. */
+  drainedDay: number;
 }
 export interface HouseStakeAccount {
   house: PublicKey; owner: PublicKey;
@@ -93,6 +102,7 @@ class Reader {
   i64() { const v = this.view().getBigInt64(this.o, true); this.o += 8; return v; }
   u128() { const v = this.u64(); return v + (this.u64() << 64n); }
   u32() { const v = this.view().getUint32(this.o, true); this.o += 4; return v; }
+  u8() { return this.d[this.o++]!; }
   bool() { return this.d[this.o++] !== 0; }
   skip(n: number) { this.o += n; }
 }
@@ -107,6 +117,7 @@ export function decodeHouse(d: Uint8Array): HouseAccount {
     epoch: r.u32(), generation: r.u32(), lastIndex: r.u32(),
     feeEma: (r.skip(2), r.u64()),
     opensAfter: r.i64(),
+    liveRounds: r.u8(), peakPrice: r.u64(), drainedDay: r.u32(),
   };
 }
 export function decodeHouseStake(d: Uint8Array): HouseStakeAccount {
@@ -133,6 +144,77 @@ export function commitFor(assets: bigint, feeEma: bigint): bigint {
   let c = feeEma * HOUSE_FEE_MULTIPLE;
   if (c < floor) c = floor;
   return c > assets ? assets : c;
+}
+
+// ── the multi house (mirrors `state::house`) ─────────────────────────────────
+
+/** Each round of a multi house takes 1% of the fund. */
+export const MULTI_COMMIT_DIV = 100n;
+/** At most this many rounds of a multi house hold its money at once. */
+export const MULTI_MAX_LIVE = 8;
+/** A multi round may be started at most this long before it opens. */
+export const MULTI_START_LEAD_SECS = 600n;
+/** The daily drain: this second of each UTC day (00:00). */
+export const MULTI_DRAIN_SECS_OF_DAY = 0n;
+/** New rounds stop when the share price is 20% under its peak. */
+export const DRAWDOWN_PAUSE_BPS = 2_000n;
+export const PRICE_SCALE = 1_000_000_000_000n;
+const DAY = 86_400n;
+const U64_MAX = (1n << 64n) - 1n;
+
+/** The longest series period whose house is a multi house (a pot). */
+export const POT_MAX_PERIOD_SECS = 900;
+/** Is this a multi house's series: a period of fifteen minutes or less, several rounds live at once?
+ *  The devnet build only: a mainnet build keeps every house on the daily flow. */
+export const isMultiSeries = (s: Pick<SeriesAccount, "periodSecs">) => thinsFor(s.periodSecs) && s.periodSecs <= POT_MAX_PERIOD_SECS;
+/** What a multi house puts into one round: 1% of the fund, at most what the vault holds for the shares. */
+export function multiCommit(assets: bigint, inRound: bigint): bigint {
+  const c = (assets + inRound) / MULTI_COMMIT_DIV;
+  return c < assets ? c : assets;
+}
+/** One share's value times `PRICE_SCALE`, as `assetsFor` prices it. Saturates at u64. */
+export function sharePrice(value: bigint, totalShares: bigint): bigint {
+  const v = ((value + 1n) * PRICE_SCALE) / (totalShares + VIRTUAL_SHARES);
+  return v > U64_MAX ? U64_MAX : v;
+}
+/** Is `price` more than 20% under `peak`? Never with no peak. */
+export const drawnDown = (price: bigint, peak: bigint) => peak > 0n && price * 10_000n < peak * (10_000n - DRAWDOWN_PAUSE_BPS);
+const floorDiv = (a: bigint, b: bigint) => (a >= 0n ? a / b : -((-a + b - 1n) / b));
+/** The drain day an instant falls in: day N runs from drain N to drain N+1. */
+export function drainDay(t: bigint): number {
+  const d = floorDiv(t - MULTI_DRAIN_SECS_OF_DAY, DAY);
+  return Number(d < 0n ? 0n : d > 0xffff_ffffn ? 0xffff_ffffn : d);
+}
+/** How far ahead of its close a multi round may be started: one span (at least `MIN_ROUND_SECS`) plus ten minutes. */
+export const multiReach = (span: bigint) => (span > MIN_ROUND_SECS ? span : MIN_ROUND_SECS) + MULTI_START_LEAD_SECS;
+/** Does a round closing at `settlesAt` fall in the drain window `(D, D + multiReach(span)]`? */
+export function inDrain(settlesAt: bigint, span: bigint): boolean {
+  const off = (((settlesAt - MULTI_DRAIN_SECS_OF_DAY) % DAY) + DAY) % DAY;
+  const d = settlesAt - off;
+  return settlesAt > d && settlesAt <= d + multiReach(span);
+}
+/** The pot's value per share now: the vault part and the live rounds at what went in. */
+export const houseSharePrice = (h: Pick<HouseAccount, "assets" | "inRound" | "totalShares">) => sharePrice(h.assets + h.inRound, h.totalShares);
+
+/**
+ * Why `house_start` would refuse round `index` of a multi house now, or
+ * null when it would take it. The program's own rules, checked first so the
+ * keeper does not pay for a refused send.
+ */
+export function startBlocked(h: HouseAccount, s: Pick<SeriesAccount, "periodSecs" | "closeSecs" | "clock" | "active">, index: number, now: bigint, decimals = 6): string | null {
+  if (!isMultiSeries(s)) return "not a multi house";
+  if (!s.active) return "series paused";
+  if (h.liveRounds === 0 && h.round) return "finishing a daily round";
+  if (h.liveRounds >= MULTI_MAX_LIVE) return `${h.liveRounds} rounds live, the most allowed`;
+  if (!hasRound(s, index)) return "no round at this index";
+  const settlesAt = closeOf(s, index), span = roundSpan(s.periodSecs);
+  if (settlesAt < now + MIN_ROUND_SECS) return "too close to its close";
+  if (settlesAt > now + multiReach(span)) return "too far ahead";
+  if (inDrain(settlesAt, span)) return "in the daily drain window";
+  if (h.liveRounds > 0 && h.drainedDay !== drainDay(now)) return "waiting for the daily drain";
+  if (drawnDown(houseSharePrice(h), h.peakPrice)) return "paused: down 20% from its peak";
+  if (multiCommit(h.assets, h.inRound) < 10n ** BigInt(decimals)) return "pot too small for a whole token";
+  return null;
 }
 
 /** Everything behind the shares: in the vault and in the round, at what went in. */
@@ -224,14 +306,38 @@ export function houseCollectIx(r: HouseRefs, cranker: PublicKey, h: Pick<HouseAc
   ]);
 }
 
+/** Book one finished round of a multi house home. Anyone. The epoch record is
+ *  passed only when this is the last live round (the drain) and something is
+ *  queued; the tranche's rent goes back to whoever started the round. */
+export function houseCollectRoundIx(
+  r: HouseRefs, cranker: PublicKey, ladder: PublicKey, l: Pick<LadderAccount, "creator">,
+  h: Pick<HouseAccount, "liveRounds" | "epoch" | "pendingDeposits" | "pendingWithdrawShares">,
+) {
+  const programId = pid(r);
+  const record = h.liveRounds === 1 && houseCollectWritesEpoch(h);
+  return ix(r, data("house_collect_round"), [
+    signer(cranker), rw(r.house), rw(ladder), rw(deriveLadderTranche(ladder, r.house, 0, programId)), rw(l.creator),
+    record ? rw(deriveHouseEpoch(r.house, h.epoch, programId)) : ro(programId), ro(SystemProgram.programId),
+  ]);
+}
+
+/** Lift a multi house's drawdown pause: its share price now becomes its peak. Protocol authority.
+ *  Refused (HouseMultiOnly) on a house whose series is not a pot's. */
+export function houseRearmIx(r: Pick<HouseRefs, "house" | "programId"> & { series: PublicKey }, authority: PublicKey) {
+  return ix(r, data("house_rearm"), [signer(authority, false), ro(config(pid(r))), rw(r.house), ro(r.series)]);
+}
+
 // ── the keeper's part ────────────────────────────────────────────────────────
 
 /** `getProgramAccounts` filters for every house. */
 export const houseFilters = (): GetProgramAccountsFilter[] => [{ memcmp: { offset: 0, bytes: base58(Uint8Array.from(ACCOUNT_DISC.House)) } }];
 
 /** What a house needs next: book it home from a finished round, start the
- *  next one, or nothing. `round` is its round's state, when it is in one. */
-export function houseStep(h: HouseAccount, round: Pick<LadderAccount, "status"> | null, decimals: number): "collect" | "start" | null {
+ *  next one, or nothing. `round` is its round's state, when it is in one.
+ *  Null for a multi house (pass its series to tell): the 15-minute keeper
+ *  starts and collects its rounds one by one. */
+export function houseStep(h: HouseAccount, round: Pick<LadderAccount, "status"> | null, decimals: number, series?: Pick<SeriesAccount, "periodSecs">): "collect" | "start" | null {
+  if ((h.liveRounds ?? 0) > 0 || (series && isMultiSeries(series))) return null;
   if (h.round) return round && (round.status === "settled" || round.status === "void") ? "collect" : null;
   return h.assets >= 10n ** BigInt(decimals) ? "start" : null;
 }

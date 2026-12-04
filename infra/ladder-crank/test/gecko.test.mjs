@@ -126,3 +126,12 @@ test("other feeds go where they went before", async () => {
   const f = geckoRouted(make({}), async () => "pyth");
   assert.equal(await f("/v2/updates/price/1", "ff".repeat(32)), "pyth");
 });
+
+test("spot: the live quote in the posted exponent, cached, null without a quote", async () => {
+  const g = make({ zcash: { usd: 512.25, last_updated_at: NOW - 30 } });
+  assert.deepEqual(await g.spot("zcash"), { price: 51_225_000_000n, expo: stook.POSTED_EXPONENT, publishTime: NOW - 30 });
+  await g.spot("zcash");
+  assert.equal(calls.length, 1, "a second ask inside 20 s is served from the cache");
+  assert.match(calls[0].url, /simple\/price\?ids=zcash&vs_currencies=usd&include_last_updated_at=true/);
+  assert.equal(await make({}).spot("zcash"), null);
+});

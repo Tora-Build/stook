@@ -4,7 +4,8 @@
 // so the tests drive them with the SDK's own quote maths.
 //
 // Fair odds are a lognormal around the live price: log sd from the series'
-// daily variance over the time left to the close (never less than an hour),
+// daily variance over the time left to the close (never less than an hour by
+// default; the keeper's odds bot passes a minute for the 15-minute rounds),
 // over the round's own band edges, the two tail bands open-ended. The crowd's
 // odds are each band's weight over the curve's sum. A band is cheap when the
 // crowd prices it under fair by more than the fees and a margin; a held band
@@ -26,12 +27,13 @@ export const rawPrice = (live, p0Expo) => Number(live.price) * 10 ** (Number(liv
 
 /**
  * Fair odds of each band: a lognormal around the live price (no drift), log
- * sd from the daily variance `varWad` over `secsLeft` (floored at an hour).
+ * sd from the daily variance `varWad` over `secsLeft` (floored at `minSecs`,
+ * an hour unless given).
  */
-export function fairOdds(l, live, varWad, secsLeft) {
+export function fairOdds(l, live, varWad, secsLeft, minSecs = MIN_FAIR_SECS) {
   const raw = rawPrice(live, l.p0Expo);
   if (!(raw > 0)) return null;
-  const sd = sigmaFor(varWad, Math.max(Number(secsLeft), MIN_FAIR_SECS));
+  const sd = sigmaFor(varWad, Math.max(Number(secsLeft), Number(minSecs)));
   return binOdds(Math.log(raw), sd, l);
 }
 

@@ -97,6 +97,34 @@ What a pass does:
   comes back at once. Only a winner who has not collected blocks the close
   (anyone may pay them out after the 30-day grace); that round waits in a
   cache and is not read again until its count moves.
+- **The Cone's shared pot** (`RUSH_HOUSE=1`). The 15-minute series has one
+  house, a pot, that funds all its rounds (`house_start`): each round takes
+  1% of the pot, and the money stays in the pot's vault, so ZCAT's transfer
+  fee is paid once, on the deposit into the pot, not twice on every round.
+  Right after a pot round settles or voids, the keeper books it home
+  (`house_collect_round`; anyone may), then sweeps and closes it as above.
+  The program holds the limits, so the keeper only checks them first and
+  skips a round it would refuse, logged once, not counted as a failure:
+  - at most 8 rounds live, each started at most 10 minutes before it opens;
+  - the daily drain: no round closes from 00:00 to 01:10 UTC, so once a day
+    the pot has no live round. Deposits and withdrawals asked while rounds
+    are live wait for that moment and are priced on every round's result;
+  - a 20% fall of the value per share from its peak pauses new rounds. The
+    keeper sends one Telegram note. The owner looks, then lifts the pause
+    with `house_rearm` (protocol authority; refused on a house that is not
+    a pot);
+  - a stuck round: while one pot round is not settled, the pot cannot drain,
+    so every deposit and withdrawal waits. The keeper sends one Telegram note
+    when a pot round is still not settled an hour after its close. With no
+    proof that it cannot settle, a pot round may be voided two hours after
+    its close (any other round waits a week), and the keeper voids it then.
+  Only a series of 15 minutes or less has a pot, and only on a devnet build.
+  A house that was in a daily-style round when the program was upgraded is
+  collected by the daily loop, then left to the 15-minute code.
+  The health line shows the pot: `pot: 98,400 ZCAT, 5 live (4,920 in rounds),
+  peak -1.6%, ok`. A series with no pot yet keeps the keeper's own deposit,
+  and rounds made before the switch finish as they are. Set up the pot with
+  `scripts/devnet/cone-house-setup.mjs` (plan only; `--send` sends).
 - **Daily.** Once a day it closes the price accounts older than 8 days and
   an hour (`closePostedPriceIx`), eight to a transaction; the rent goes back
   to the poster.
@@ -129,8 +157,75 @@ ENV: `RPC_URL` (sends and reads), `WS_URL` (confirmations), `SCAN_RPC_URL`
 `ORACLE_SOURCE` and `LEARN_SOURCE` (Pyth feeds only), `PYTH_API_KEY`
 (`ORACLE_SOURCE=hermes` only), `HERMES_URL`, `PRIORITY_MICROLAMPORTS`, and
 `FULL_VERIFICATION=1` on mainnet, where the program accepts only fully
-verified updates, `RUSH_SERIES` (15-minute series keys, comma separated) and
-`RUSH_DEPOSIT` (whole tokens per 15-minute round).
+verified updates, `RUSH_SERIES` (15-minute series keys, comma separated),
+`RUSH_DEPOSIT` (whole tokens per 15-minute round) and `RUSH_HOUSE=1` (fund
+those rounds from the series' pot).
+
+## The odds bot (`src/odds.mjs`)
+
+Off by default. Turn it on with `ODDS=1` and `ODDS_SERIES` (series keys,
+comma separated). It runs inside the keeper process, on its own timer.
+
+What it does, every 15 to 30 s (random):
+
+1. It looks at the open rounds of `ODDS_SERIES`, from the keeper's last scan
+   (or its own scan, every 5 minutes at most, when that scan is old). It
+   skips a round whose series has no learned variance yet (warming up, or
+   restarted by a price jump): its fair odds would not be real.
+2. For each round it works out fair odds from the live price. The model is a
+   lognormal around the price, with the series' learned variance, over the
+   time left (at least 60 s). The maths is `fairOdds` in
+   `infra/sim/src/arb.mjs`.
+3. It picks the round whose crowd odds are furthest from fair, counting only
+   what it can act on: bands priced under fair (if it still has budget in
+   that round), and its own lines priced over fair. It reads that round
+   again from the chain. If it cannot read the round, it does not trade.
+4. It makes at most one trade. First it tries to sell a line it holds that
+   the crowd prices too high. If there is none, it buys the band the crowd
+   prices too low. Each band must beat the trade fee (at the current ramp),
+   the coin's transfer fee and `ODDS_MARGIN`.
+5. It sends only when the gain at fair odds is at least `ODDS_MIN_EDGE_FRAC`
+   of the trade and at least `ODDS_MIN_EDGE_TOKENS`. The limit is set at the
+   quote, so a moved curve fails the trade, not the budget.
+
+Limits:
+
+- Size of one trade: `ODDS_DEPTH_FRAC` (2%) of the round's depth now.
+- Per round: `ODDS_MAX_ROUND` tokens. Per UTC day: `ODDS_MAX_DAY` tokens per
+  coin and `ODDS_MAX_TRADES_DAY` trades. Never more than the wallet holds.
+- No trades in the last `ODDS_STOP_SECS` (300) before a short round's lock,
+  or the last `ODDS_STOP_SECS_DAILY` (1800) before a daily round's lock.
+- A price older than `ODDS_MAX_PRICE_AGE` (90 s) is not used.
+- It stops for the day after `ODDS_SOL_DAY` SOL of fees, and stops while the
+  wallet holds less than `ODDS_MIN_SOL` SOL.
+- At most `ODDS_LINES_ROUND` lines in one round. Each new line locks about
+  0.0017 SOL of rent until it is collected or swept.
+
+Every 10 ticks it collects its winning lines in settled rounds. The keeper's
+clear-up sweeps the losing ones.
+
+Errors: a failed tick is logged and counted in the bot's own line. It waits
+longer after each error in a row (at most 5 minutes). Its errors never count
+toward the keeper's failing steps, its health file age or its watchdog. If a
+send fails, the bot reads that round's lines from the chain before it trades
+the round again, so a send that did land is never repeated blind. A buy's
+spend is counted in the limits before it is sent. If the send fails, the bot
+checks the chain: when the buy landed, the spend stays and the trade counts;
+when it did not, the spend is given back.
+
+State: `ODDS_STATE` (default `~/stook-odds-state.json`) keeps today's counts,
+the open lines and what each cost. It survives a restart. At startup one scan
+finds the wallet's lines on chain.
+
+Wallet: `ODDS_KEYPAIR`, its own wallet, never the keeper's, so its profit and
+loss stay apart. Add it to `LEDGER_OPERATORS` as `odds:<address>` so the
+ledger shows it as ours.
+
+Health: the bot adds one segment to the health line, for example
+`odds: 12 trades, spent 3,400, back 3,520 (+120 realized), open 800 cost / 830 fair, SOL 0.0007, 0 errors`.
+
+RPC: per tick one price read (CoinGecko answers are cached 20 s), one round
+read and at most one send. About 3 to 6 requests a minute.
 
 ## Hosted
 

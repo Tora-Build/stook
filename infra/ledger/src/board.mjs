@@ -9,7 +9,9 @@
 // left out. House deposits are not calls.
 //
 // Wallets the sim runs (its list, ~/sim/wallets.txt) are marked as bots with
-// their persona, so the app can show or hide them.
+// their persona, so the app can show or hide them. Our own wallets
+// (LEDGER_OPERATORS: the keeper, the odds bot) are marked as operators with
+// their name, and are never counted or ranked as people.
 //
 // Season points rank callers across every coin, where nets in different
 // coins cannot be added: 10 for each scored round, 30 more when a call paid,
@@ -106,7 +108,7 @@ export function scoreAll({ walletRows, round, series, coins, now = Math.floor(Da
  * rounds). For `ALL`, every coin, most points first; each caller's net is
  * then kept per coin, as the coins cannot be added.
  */
-export function rankBoard(scored, { bots = new Map(), coin, since = 0, until = Infinity, limit = 50 }) {
+export function rankBoard(scored, { bots = new Map(), operators = new Map(), coin, since = 0, until = Infinity, limit = 50 }) {
   const all = coin === ALL;
   const players = [];
   let decimals = null;
@@ -124,19 +126,19 @@ export function rankBoard(scored, { bots = new Map(), coin, since = 0, until = I
       const c = (coins[x.coin ?? x.quoteMint] ??= { net: 0n, decimals: x.decimals ?? null });
       c.net += net;
     }
-    players.push({ wallet, bot: bots.get(wallet) ?? null, rounds: rs.length, won, missed: rs.length - won, hit: won / rs.length, paid, back, net: back - paid, best, last, points, coins });
+    players.push({ wallet, bot: bots.get(wallet) ?? null, operator: operators.get(wallet) ?? null, rounds: rs.length, won, missed: rs.length - won, hit: won / rs.length, paid, back, net: back - paid, best, last, points, coins });
   }
   const byNet = (a, b) => (a.net === b.net ? b.hit - a.hit || b.rounds - a.rounds : a.net < b.net ? 1 : -1);
   players.sort(all ? (a, b) => b.points - a.points || b.hit - a.hit || b.rounds - a.rounds : byNet);
   const entry = (p, n) => ({
-    rank: n + 1, wallet: p.wallet, bot: p.bot, rounds: p.rounds, won: p.won, missed: p.missed,
+    rank: n + 1, wallet: p.wallet, bot: p.bot, operator: p.operator, rounds: p.rounds, won: p.won, missed: p.missed,
     hit: Math.round(p.hit * 1000) / 1000, points: p.points, last: p.last,
     ...(all
       ? { coins: Object.fromEntries(Object.entries(p.coins).map(([k, c]) => [k, { net: String(c.net), decimals: c.decimals }])) }
       : { paid: String(p.paid), back: String(p.back), net: String(p.net), best: String(p.best) }),
   });
   const n = Math.min(limit, BOARD_MAX);
-  const people = players.filter((p) => !p.bot);
+  const people = players.filter((p) => !p.bot && !p.operator);
   // People ranked among themselves too, so a page that hides the bots still
   // has a full board.
   return { coin, decimals: all ? null : decimals, since, until: Number.isFinite(until) ? until : null, players: players.length, people: people.length, board: players.slice(0, n).map(entry), peopleBoard: people.slice(0, n).map(entry) };

@@ -103,7 +103,18 @@ pub struct House {
     /// (`coin_activate`); `HOUSE_REJECTED` if the protocol turned it down;
     /// 0 for every other house, and once live.
     pub opens_after: i64,
-    pub _reserved: [u8; 16],
+    /// A multi house (`is_multi`): how many of its rounds hold its money now.
+    /// Always 0 on a daily house. (The first byte of what was `_reserved`.)
+    pub live_rounds: u8,
+    /// A multi house: the highest share price (`share_price`) seen at a
+    /// collect, the mark the drawdown pause is measured from. 0 until the
+    /// first start, and after a round wipes the shares.
+    pub peak_price: u64,
+    /// A multi house: the drain day (`drain_day`) on which the house last had
+    /// no live round. A start is refused until the house has drained on the
+    /// day of the start.
+    pub drained_day: u32,
+    pub _reserved: [u8; 3],
 }
 
 impl House {
@@ -112,6 +123,87 @@ impl House {
     pub fn idle(&self) -> bool {
         self.round == Pubkey::default()
     }
+}
+
+// ── the multi house: one pot that funds a short series' overlapping rounds ──
+//
+// A house whose series runs rounds of fifteen minutes or less (`is_pot`) funds
+// several rounds at once from one fund: each round gets a small slice of it
+// (`multi_commit`), so a loss in one round costs the fund little, and the
+// money never leaves the house's vault between rounds. Deposits and
+// withdrawals queue until the daily drain: the moment no round is live, so
+// they are priced on booked results only. A fall of 20% from the peak share
+// price stops new rounds until the protocol authority rearms the house.
+
+/// The longest series period whose house is a multi house. A longer series
+/// keeps the daily flow: the drain window grows with the round, and an hourly
+/// or longer pot would lose hours of rounds after each drain.
+pub const POT_MAX_PERIOD_SECS: u32 = 900;
+
+/// Is a house of a series with this period a multi house? Devnet only for
+/// now: a mainnet build keeps every house on the daily flow.
+pub fn is_pot(period_secs: u32) -> bool {
+    !cfg!(feature = "mainnet") && period_secs > 0 && period_secs <= POT_MAX_PERIOD_SECS
+}
+
+/// An opened multi round with no proof that it cannot settle voids this long
+/// after its close (not `VOID_FALLBACK_SECS`): while one round is stuck the
+/// house cannot drain, so every deposit and withdrawal waits on it.
+pub const POT_VOID_FALLBACK_SECS: i64 = 2 * 60 * 60;
+
+/// Each round of a multi house takes 1% of the fund.
+pub const MULTI_COMMIT_DIV: u64 = 100;
+/// At most this many rounds of a multi house hold its money at once.
+pub const MULTI_MAX_LIVE: u8 = 8;
+/// A multi round may be started at most this long before it opens.
+pub const MULTI_START_LEAD_SECS: i64 = 600;
+/// The drain instant: this second of each UTC day (00:00).
+pub const MULTI_DRAIN_SECS_OF_DAY: i64 = 0;
+/// New rounds stop when the share price is 20% under its peak.
+pub const DRAWDOWN_PAUSE_BPS: u64 = 2_000;
+/// The share price's scale: value per share, times 10^12.
+pub const PRICE_SCALE: u128 = 1_000_000_000_000;
+
+const DAY_SECS: i64 = 86_400;
+
+/// What a multi house puts into one round: 1% of everything behind the shares
+/// (in the vault and in live rounds), never more than what is in the vault.
+pub fn multi_commit(assets: u64, in_round: u64) -> u64 {
+    let fund = assets as u128 + in_round as u128;
+    ((fund / MULTI_COMMIT_DIV as u128) as u64).min(assets)
+}
+
+/// The value of one share, scaled by `PRICE_SCALE`, as `assets_for` prices
+/// it: `(value + 1) / (shares + VIRTUAL_SHARES)`. Saturates at `u64::MAX`.
+pub fn share_price(value: u64, total_shares: u128) -> u64 {
+    let v = (value as u128 + 1).saturating_mul(PRICE_SCALE) / total_shares.saturating_add(VIRTUAL_SHARES);
+    u64::try_from(v).unwrap_or(u64::MAX)
+}
+
+/// Is `price` more than `DRAWDOWN_PAUSE_BPS` under `peak`? Never with no peak.
+pub fn drawn_down(price: u64, peak: u64) -> bool {
+    peak > 0 && (price as u128) * 10_000 < (peak as u128) * (10_000 - DRAWDOWN_PAUSE_BPS as u128)
+}
+
+/// The drain day an instant falls in: day N runs from drain N to drain N+1.
+pub fn drain_day(t: i64) -> u32 {
+    (t - MULTI_DRAIN_SECS_OF_DAY).div_euclid(DAY_SECS).clamp(0, u32::MAX as i64) as u32
+}
+
+/// How far ahead of its close a multi round may be started: one span (or the
+/// least a round may run, `MIN_ROUND_SECS`, for a series of a minute or
+/// two), plus `MULTI_START_LEAD_SECS`.
+pub fn multi_reach(span: i64) -> i64 {
+    span.max(crate::instructions::ladder::MIN_ROUND_SECS) + MULTI_START_LEAD_SECS
+}
+
+/// Is a round closing at `settles_at` inside the drain window? A round that
+/// closes in `(D, D + multi_reach(span)]` (D the last drain instant at or
+/// before its close) could be live at D or be started before the house has
+/// drained, so none may.
+pub fn in_drain(settles_at: i64, span: i64) -> bool {
+    let d = settles_at - (settles_at - MULTI_DRAIN_SECS_OF_DAY).rem_euclid(DAY_SECS);
+    settles_at > d && settles_at <= d + multi_reach(span)
 }
 
 /// One depositor's stake in one house.
@@ -284,8 +376,113 @@ mod tests {
             vault_bump: 0,
             fee_ema: 0,
             opens_after: 0,
-            _reserved: [0; 16],
+            live_rounds: 0,
+            peak_price: 0,
+            drained_day: 0,
+            _reserved: [0; 3],
         }
+    }
+
+    #[test]
+    fn the_layout_is_unchanged() {
+        // The new fields fill the old 16 reserved bytes exactly.
+        assert_eq!(House::SPACE, 8 + 32 * 5 + 8 * 4 + 16 * 2 + 4 * 3 + 1 + 1 + 8 + 8 + 16);
+        let mut h = house();
+        h.opens_after = -2;
+        let mut buf = Vec::new();
+        h.try_serialize(&mut buf).unwrap();
+        assert_eq!(buf.len(), House::SPACE);
+        // A house written before the change: its reserved block is all zeros.
+        let opens_at = House::SPACE - 16 - 8;
+        assert_eq!(&buf[opens_at..opens_at + 8], &(-2i64).to_le_bytes());
+        assert!(buf[House::SPACE - 16..].iter().all(|b| *b == 0));
+        let back = House::try_deserialize(&mut &buf[..]).unwrap();
+        assert_eq!((back.live_rounds, back.peak_price, back.drained_day, back.opens_after), (0, 0, 0, -2));
+        // And the new fields land in that block, in order.
+        let mut h = house();
+        h.live_rounds = 7;
+        h.peak_price = 0x0102_0304_0506_0708;
+        h.drained_day = 0x0a0b_0c0d;
+        let mut buf = Vec::new();
+        h.try_serialize(&mut buf).unwrap();
+        let tail = &buf[House::SPACE - 16..];
+        assert_eq!(tail[0], 7);
+        assert_eq!(&tail[1..9], &0x0102_0304_0506_0708u64.to_le_bytes());
+        assert_eq!(&tail[9..13], &0x0a0b_0c0du32.to_le_bytes());
+        assert_eq!(&tail[13..], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn only_a_short_series_on_devnet_is_a_pot() {
+        use super::is_pot;
+        let devnet = !cfg!(feature = "mainnet");
+        assert_eq!(is_pot(900), devnet);
+        assert_eq!(is_pot(60), devnet);
+        assert!(!is_pot(0), "a daily series keeps the daily flow");
+        assert!(!is_pot(3_600), "an hourly series keeps the daily flow");
+        assert!(!is_pot(86_400));
+    }
+
+    #[test]
+    fn a_multi_round_takes_one_percent_of_the_fund() {
+        assert_eq!(multi_commit(100_000, 0), 1_000);
+        // Money in live rounds counts toward the fund.
+        assert_eq!(multi_commit(96_000, 4_000), 1_000);
+        // Never more than the vault holds for the shares.
+        assert_eq!(multi_commit(500, 99_500), 500);
+        assert_eq!(multi_commit(99, 0), 0);
+        assert_eq!(multi_commit(u64::MAX, u64::MAX), (((u64::MAX as u128) * 2 / 100) as u64).min(u64::MAX));
+    }
+
+    #[test]
+    fn the_share_price_matches_assets_for() {
+        let shares = shares_for(100_000, 0, 0).unwrap();
+        let p = share_price(100_000, shares);
+        assert_eq!(p, ((100_001u128 * PRICE_SCALE) / (shares + VIRTUAL_SHARES)) as u64);
+        // A fresh house: one base unit buys a million shares.
+        assert_eq!(share_price(0, 0), (PRICE_SCALE / VIRTUAL_SHARES) as u64);
+        // Saturates instead of wrapping.
+        assert_eq!(share_price(u64::MAX, 0), u64::MAX);
+        // A gain raises it, a loss lowers it.
+        assert!(share_price(110_000, shares) > p && share_price(90_000, shares) < p);
+    }
+
+    #[test]
+    fn the_pause_trips_past_a_fifth_off_the_peak() {
+        assert!(!drawn_down(0, 0));
+        assert!(!drawn_down(1, 0));
+        assert!(!drawn_down(8_000, 10_000)); // exactly 20% off: still runs
+        assert!(drawn_down(7_999, 10_000));
+        assert!(!drawn_down(12_000, 10_000));
+        assert!(!drawn_down(u64::MAX, u64::MAX));
+        assert!(drawn_down(u64::MAX / 2, u64::MAX));
+    }
+
+    #[test]
+    fn the_drain_window_follows_each_drain_instant() {
+        let d = 1_780_617_600i64; // a midnight UTC
+        assert_eq!(d % 86_400, 0);
+        let span = 3_600;
+        // The round that closes at the drain is the last live one.
+        assert!(!in_drain(d, span));
+        // From just after it to span + lead later, none.
+        assert!(in_drain(d + 1, span));
+        assert!(in_drain(d + 900, span));
+        assert!(in_drain(d + span + 600, span));
+        assert!(!in_drain(d + span + 601, span));
+        // On a 15-minute grid: closes at 00:15 .. 01:10 are out, 01:15 is in.
+        assert!(in_drain(d + 4_200, span) && !in_drain(d + 4_500, span));
+        // A one-minute series reaches the fifteen minutes a round must run.
+        assert_eq!(multi_reach(240), 1_500);
+        assert_eq!(multi_reach(3_600), 4_200);
+        assert!(in_drain(d + 1_500, 240) && !in_drain(d + 1_501, 240));
+        // Late in the day is fine.
+        assert!(!in_drain(d - 900, span));
+        assert!(!in_drain(d + 43_200, span));
+        // Drain days turn at the drain instant.
+        assert_eq!(drain_day(d) , drain_day(d - 1) + 1);
+        assert_eq!(drain_day(d + 86_399), drain_day(d));
+        assert_eq!(drain_day(-5), 0);
     }
 
     #[test]

@@ -18,7 +18,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, TransferChecked};
 
 use crate::error::SoothCoreError;
-use crate::instructions::ladder::{init_round, join, one_token, pull, round_window, take_tranche_owed};
+use crate::instructions::ladder::{init_round, join, one_token, pull, round_span, round_window, take_tranche_owed};
 use crate::state::house::*;
 use crate::state::ladder::*;
 use crate::state::{require_not_paused, ProtocolConfig, Series, PROTOCOL_CONFIG_SEED};
@@ -364,22 +364,33 @@ pub struct HouseStarted {
     pub amount: u64,
 }
 
-/// Start a round of the house's series with everything the house holds, its
-/// money kept in the house's vault. Nobody has traded it, nobody can have:
-/// it is created here. The house is its first and, until others join, only
-/// depositor.
+/// Start a round of the house's series, its money kept in the house's vault.
+/// Nobody has traded it, nobody can have: it is created here. The house is
+/// its first and, until others join, only depositor.
+///
+/// A daily house funds one round at a time, with as much as its trading can
+/// carry (`commit_for`). A house of a series of fifteen minutes or less
+/// (`is_pot`, devnet only) is a multi house: it funds several overlapping
+/// rounds at once, 1% of the fund each
+/// (`multi_start`).
 pub fn house_start_handler(ctx: Context<HouseStart>, index: u32) -> Result<()> {
     require_not_paused(&ctx.accounts.config)?;
     let now = Clock::get()?.unix_timestamp;
-    let h = &ctx.accounts.house;
-    require!(h.idle(), SoothCoreError::HouseBusy);
-    // Sized to the fees the house has been earning; the rest waits in the vault.
-    let amount = commit_for(h.assets, h.fee_ema);
     let decimals = ctx.accounts.quote_mint.decimals;
-    require!(amount >= one_token(decimals)?, SoothCoreError::HouseTooSmall);
     let window = round_window(&ctx.accounts.series, index, now)?;
+    let multi = is_pot(ctx.accounts.series.period_secs);
+    let amount = if multi {
+        multi_start(&ctx.accounts.house, &ctx.accounts.series, window.2, now)?
+    } else {
+        let h = &ctx.accounts.house;
+        require!(h.idle(), SoothCoreError::HouseBusy);
+        // Sized to the fees the house has been earning; the rest waits in the vault.
+        commit_for(h.assets, h.fee_ema)
+    };
+    require!(amount >= one_token(decimals)?, SoothCoreError::HouseTooSmall);
 
     {
+        let h = &ctx.accounts.house;
         let mut l = ctx.accounts.ladder.load_init()?;
         init_round(
             &mut l,
@@ -410,11 +421,44 @@ pub fn house_start_handler(ctx: Context<HouseStart>, index: u32) -> Result<()> {
     let h = &mut ctx.accounts.house;
     h.round = ctx.accounts.ladder.key();
     h.rent_payer = ctx.accounts.cranker.key();
-    h.in_round = amount;
     h.assets -= amount;
     h.last_index = index;
+    if multi {
+        // `round` is the last round started: while any is live the house is
+        // busy and deposits and withdrawals queue for the drain.
+        if h.peak_price == 0 {
+            h.peak_price = share_price(h.assets + h.in_round + amount, h.total_shares);
+        }
+        if h.live_rounds == 0 {
+            h.drained_day = drain_day(Clock::get()?.unix_timestamp);
+        }
+        h.in_round = h.in_round.checked_add(amount).ok_or(SoothCoreError::MathOverflow)?;
+        h.live_rounds += 1;
+    } else {
+        h.in_round = amount;
+    }
     emit!(HouseStarted { house: h.key(), ladder: h.round, index, amount });
     Ok(())
+}
+
+/// The rules for one more round of a multi house closing at `settles_at`,
+/// and what it takes: 1% of the fund. `house_start` is open to anyone, so
+/// every limit on the pot lives here, not in the keeper.
+fn multi_start(h: &House, series: &Series, settles_at: i64, now: i64) -> Result<u64> {
+    // A house still in a round it started as a daily house finishes it first.
+    require!(h.live_rounds > 0 || h.idle(), SoothCoreError::HouseBusy);
+    require!(h.live_rounds < MULTI_MAX_LIVE, SoothCoreError::HouseBusy);
+    let span = round_span(series.period_secs);
+    // Only rounds that open within ten minutes: nobody can tie the fund up
+    // in rounds weeks ahead.
+    require!(settles_at <= now + multi_reach(span), SoothCoreError::LadderBadTimes);
+    // Once a day the house runs empty, so its queue is priced on booked
+    // results only: no round may close in the window after the drain, and
+    // after the drain instant nothing starts until the house has drained.
+    require!(!in_drain(settles_at, span), SoothCoreError::HouseInDrain);
+    require!(h.live_rounds == 0 || h.drained_day == drain_day(now), SoothCoreError::HouseInDrain);
+    require!(!drawn_down(share_price(h.assets + h.in_round, h.total_shares), h.peak_price), SoothCoreError::HousePaused);
+    Ok(multi_commit(h.assets, h.in_round))
 }
 
 // ── collect a round ─────────────────────────────────────────────────────────
@@ -481,6 +525,8 @@ pub struct HouseCollected {
 /// house share one vault, so nothing moves: what the round owes the house
 /// leaves the round's books and joins the house's.
 pub fn house_collect_handler(ctx: Context<HouseCollect>) -> Result<()> {
+    // A multi house collects each round on its own (`house_collect_round`).
+    require!(ctx.accounts.house.live_rounds == 0, SoothCoreError::HouseMultiOnly);
     let ladder_key = ctx.accounts.ladder.key();
     let (returned, fees, settled) = {
         let mut l = ctx.accounts.ladder.load_mut()?;
@@ -500,24 +546,9 @@ pub fn house_collect_handler(ctx: Context<HouseCollect>) -> Result<()> {
         h.fee_ema = next_fee_ema(h.fee_ema, fees);
     }
 
-    let queued = h.pending_deposits > 0 || h.pending_withdraw_shares > 0;
-    require!(!queued || ctx.accounts.epoch.is_some(), SoothCoreError::HouseEpochMissing);
-    // The price the queue is processed at, as `process_queue` reads it.
-    let wipes = h.assets == 0 && h.total_shares > 0;
-    let (assets, shares) = (h.assets, if wipes { 0 } else { h.total_shares });
     let epoch = h.epoch;
-    let deposits = h.pending_deposits;
-    let (paid, _, wiped) = process_queue(h).ok_or(SoothCoreError::MathOverflow)?;
-    if let Some(e) = ctx.accounts.epoch.as_mut() {
-        e.house = house_key;
-        e.epoch = epoch;
-        e.bump = ctx.bumps.epoch.ok_or(SoothCoreError::HouseEpochMissing)?;
-        e.assets = assets;
-        e.shares = shares;
-        e.wiped = wiped;
-        e.generation = h.generation;
-    }
-    h.epoch = h.epoch.checked_add(1).ok_or(SoothCoreError::MathOverflow)?;
+    let bump = ctx.bumps.epoch;
+    let (paid, deposits, wiped) = end_epoch(h, house_key, ctx.accounts.epoch.as_deref_mut().map(|a| &mut **a), bump)?;
 
     emit!(HouseCollected {
         house: house_key,
@@ -529,5 +560,194 @@ pub fn house_collect_handler(ctx: Context<HouseCollect>) -> Result<()> {
         deposits_minted: deposits,
         wiped,
     });
+    Ok(())
+}
+
+/// The end of an epoch, once no round holds the house's money: the queue is
+/// processed at the price the house stands at, recorded for the stakes in
+/// it, and the next epoch begins. `(withdrawals paid, deposits minted, wiped)`.
+fn end_epoch(h: &mut House, house_key: Pubkey, record: Option<&mut HouseEpoch>, bump: Option<u8>) -> Result<(u64, u64, bool)> {
+    let queued = h.pending_deposits > 0 || h.pending_withdraw_shares > 0;
+    require!(!queued || record.is_some(), SoothCoreError::HouseEpochMissing);
+    // The price the queue is processed at, as `process_queue` reads it.
+    let wipes = h.assets == 0 && h.total_shares > 0;
+    let (assets, shares) = (h.assets, if wipes { 0 } else { h.total_shares });
+    let epoch = h.epoch;
+    let deposits = h.pending_deposits;
+    let (paid, _, wiped) = process_queue(h).ok_or(SoothCoreError::MathOverflow)?;
+    if let Some(e) = record {
+        e.house = house_key;
+        e.epoch = epoch;
+        e.bump = bump.ok_or(SoothCoreError::HouseEpochMissing)?;
+        e.assets = assets;
+        e.shares = shares;
+        e.wiped = wiped;
+        e.generation = h.generation;
+    }
+    h.epoch = h.epoch.checked_add(1).ok_or(SoothCoreError::MathOverflow)?;
+    Ok((paid, deposits, wiped))
+}
+
+// ── collect one round of a multi house ──────────────────────────────────────
+
+#[derive(Accounts)]
+pub struct HouseCollectRound<'info> {
+    /// Anyone, once the round is final. Pays the epoch record's rent, when
+    /// there is one.
+    #[account(mut)]
+    pub cranker: Signer<'info>,
+
+    #[account(mut)]
+    pub house: Box<Account<'info, House>>,
+
+    /// One of the house's rounds: in its vault, of its series.
+    #[account(
+        mut,
+        constraint = ladder.load()?.shared_vault()
+            && ladder.load()?.vault == house.vault
+            && ladder.load()?.series == house.series @ SoothCoreError::LadderWrongAccount,
+    )]
+    pub ladder: AccountLoader<'info, Ladder>,
+
+    #[account(
+        mut,
+        close = creator,
+        seeds = [LADDER_TRANCHE_SEED, ladder.key().as_ref(), house.key().as_ref(), &[0u8]],
+        bump,
+    )]
+    pub tranche: AccountLoader<'info, LadderTranche>,
+
+    /// CHECK: whoever started the round paid the tranche's rent; gets it back.
+    #[account(mut, address = ladder.load()?.creator @ SoothCoreError::LadderWrongAccount)]
+    pub creator: UncheckedAccount<'info>,
+
+    /// As in `house_collect`: only when this collect drains the house and
+    /// something is queued.
+    #[account(
+        init,
+        payer = cranker,
+        space = HouseEpoch::SPACE,
+        seeds = [HOUSE_EPOCH_SEED, house.key().as_ref(), &house.epoch.to_le_bytes()],
+        bump,
+    )]
+    pub epoch: Option<Box<Account<'info, HouseEpoch>>>,
+
+    pub system_program: Program<'info, System>,
+}
+
+#[event]
+pub struct HouseRoundCollected {
+    pub house: Pubkey,
+    pub ladder: Pubkey,
+    pub sent: u64,
+    pub returned: u64,
+    /// Rounds still live after this one.
+    pub live_rounds: u8,
+    pub share_price: u64,
+    pub peak_price: u64,
+    /// This collect drained the house: the queue was processed and `epoch`
+    /// ended (the fields below are zero otherwise).
+    pub drained: bool,
+    pub epoch: u32,
+    pub withdrawals_paid: u64,
+    pub deposits_minted: u64,
+    pub wiped: bool,
+}
+
+/// Book one finished round of a multi house home. No token moves. When it
+/// was the last live round, the house has drained: its queue is processed
+/// exactly as `house_collect` processes a daily house's.
+pub fn house_collect_round_handler(ctx: Context<HouseCollectRound>) -> Result<()> {
+    require!(ctx.accounts.house.live_rounds > 0, SoothCoreError::HouseMultiOnly);
+    let ladder_key = ctx.accounts.ladder.key();
+    let (returned, fees, settled, sent) = {
+        let mut l = ctx.accounts.ladder.load_mut()?;
+        let t = ctx.accounts.tranche.load()?;
+        let (principal, fees) = take_tranche_owed(&mut l, &t)?;
+        (principal.checked_add(fees).ok_or(SoothCoreError::MathOverflow)?, fees, l.status == STATUS_SETTLED, t.deposit)
+    };
+
+    let house_key = ctx.accounts.house.key();
+    let h = &mut ctx.accounts.house;
+    h.assets = h.assets.checked_add(returned).ok_or(SoothCoreError::MathOverflow)?;
+    h.in_round = h.in_round.checked_sub(sent).ok_or(SoothCoreError::MathOverflow)?;
+    h.live_rounds -= 1;
+    if settled {
+        h.fee_ema = next_fee_ema(h.fee_ema, fees);
+    }
+    let price = share_price(h.assets + h.in_round, h.total_shares);
+    h.peak_price = h.peak_price.max(price);
+
+    let drained = h.live_rounds == 0;
+    let epoch = h.epoch;
+    let (paid, deposits, wiped) = if drained {
+        h.round = Pubkey::default();
+        h.drained_day = drain_day(Clock::get()?.unix_timestamp);
+        let bump = ctx.bumps.epoch;
+        let r = end_epoch(h, house_key, ctx.accounts.epoch.as_deref_mut().map(|a| &mut **a), bump)?;
+        if r.2 {
+            // A new generation starts a new peak.
+            h.peak_price = 0;
+        }
+        r
+    } else {
+        // Nothing is processed while rounds are live, so no record is made.
+        require!(ctx.accounts.epoch.is_none(), SoothCoreError::HouseBusy);
+        (0, 0, false)
+    };
+
+    emit!(HouseRoundCollected {
+        house: house_key,
+        ladder: ladder_key,
+        sent,
+        returned,
+        live_rounds: h.live_rounds,
+        share_price: price,
+        peak_price: h.peak_price,
+        drained,
+        epoch: if drained { epoch } else { 0 },
+        withdrawals_paid: paid,
+        deposits_minted: deposits,
+        wiped,
+    });
+    Ok(())
+}
+
+// ── rearm a paused multi house ──────────────────────────────────────────────
+
+#[derive(Accounts)]
+pub struct HouseRearm<'info> {
+    pub authority: Signer<'info>,
+
+    #[account(
+        seeds = [PROTOCOL_CONFIG_SEED],
+        bump = config.bump,
+        constraint = config.authority == authority.key() @ SoothCoreError::Unauthorized,
+    )]
+    pub config: Box<Account<'info, ProtocolConfig>>,
+
+    #[account(mut, has_one = series @ SoothCoreError::LadderWrongAccount)]
+    pub house: Box<Account<'info, House>>,
+
+    /// The house's series: only a multi house has a peak to rearm.
+    pub series: Box<Account<'info, Series>>,
+}
+
+#[event]
+pub struct HouseRearmed {
+    pub house: Pubkey,
+    pub old_peak: u64,
+    pub peak_price: u64,
+}
+
+/// Take the share price of now as the new peak, which lifts a drawdown
+/// pause. The protocol authority only: a loss of a fifth is a reason for a
+/// person to look before the pot trades on.
+pub fn house_rearm_handler(ctx: Context<HouseRearm>) -> Result<()> {
+    require!(is_pot(ctx.accounts.series.period_secs), SoothCoreError::HouseMultiOnly);
+    let h = &mut ctx.accounts.house;
+    let old_peak = h.peak_price;
+    h.peak_price = share_price(h.assets + h.in_round, h.total_shares);
+    emit!(HouseRearmed { house: h.key(), old_peak, peak_price: h.peak_price });
     Ok(())
 }

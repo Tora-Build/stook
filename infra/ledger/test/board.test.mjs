@@ -94,3 +94,16 @@ test("prize weeks end at the Friday bell, 4 PM New York, in winter and summer ti
   assert.equal(weekOf(0, Date.parse("2026-11-20T21:00:00Z") / 1000).to, w0.to, "the bell itself closes its week");
   assert.equal(iso(weekOf(0, Date.parse("2026-11-20T21:00:01Z") / 1000).to), "2026-11-27T21:00:00.000Z");
 });
+
+test("operator wallets (the keeper, the odds bot) are marked as operators and never ranked as people", () => {
+  const A = "A".repeat(43), O = "O".repeat(43);
+  const walletRows = new Map([
+    [A, [call(A, "L1", NEAR, 1_000_000, 400_000, "a1")]],
+    [O, [call(O, "L1", NEAR, 2_000_000, 400_000, "o1")]],
+  ]);
+  const b = buildBoard({ walletRows, ...ctx, coin: "STOOK", operators: new Map([[O, "odds"]]) });
+  assert.equal(b.players, 2);
+  assert.equal(b.people, 1, "the operator is not a person");
+  assert.deepEqual(b.board.map((p) => [p.wallet, p.operator, p.bot]), [[O, "odds", null], [A, null, null]]);
+  assert.deepEqual(b.peopleBoard.map((p) => p.wallet), [A]);
+});

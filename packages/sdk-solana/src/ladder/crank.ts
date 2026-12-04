@@ -29,8 +29,15 @@ export const OPEN_CONF_STEP_BPS = 200;
 
 export type CrankStep = "open" | "settle" | "void";
 
+/** A pot round (a house round shorter than a day) stuck with no proof voids this long after its close (`POT_VOID_FALLBACK_SECS`, devnet build). */
+export const POT_VOID_WAIT_SECS = 7_200n;
+/** How long after its close an opened round with no proof voids (`void_wait`). Pass `mainnet` for a mainnet build: there every round waits a week. */
+export function voidWait(l: { sharedVault?: boolean; opensAt: bigint; settlesAt: bigint }, mainnet = false): bigint {
+  return !mainnet && l.sharedVault && l.settlesAt - l.opensAt < 86_400n ? POT_VOID_WAIT_SECS : VOID_FALLBACK_SECS;
+}
+
 /** The one instruction this market is waiting for at `now`, if any. */
-export function nextStep(l: Pick<LadderAccount, "status" | "opensAt" | "locksAt" | "settlesAt">, now: bigint): CrankStep | null {
+export function nextStep(l: Pick<LadderAccount, "status" | "opensAt" | "locksAt" | "settlesAt"> & { sharedVault?: boolean }, now: bigint, mainnet = false): CrankStep | null {
   if (l.status === "seeding") {
     if (now >= l.opensAt + OPEN_WINDOW_SECS || now >= l.locksAt) return "void"; // never opened in its window
     return now >= l.opensAt ? "open" : null;
@@ -39,7 +46,7 @@ export function nextStep(l: Pick<LadderAccount, "status" | "opensAt" | "locksAt"
     // After the close: settle, or, if the close's one update cannot settle
     // it, void with that update as proof (the keeper decides which). With no
     // update to show, a void waits for the fallback.
-    if (now >= l.settlesAt + VOID_FALLBACK_SECS) return "void";
+    if (now >= l.settlesAt + voidWait(l, mainnet)) return "void";
     return now >= l.settlesAt ? "settle" : null;
   }
   return null;

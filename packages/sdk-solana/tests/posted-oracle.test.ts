@@ -75,6 +75,9 @@ describe("a posted CoinGecko price", () => {
     const house = L.deriveHouse(ser.series, PROGRAM), H = { house, quoteMint: mint, tokenProgram: TOKEN_PROGRAM_ID, programId: PROGRAM, series: ser.series };
     await ok(L.createHouseIx({ payer: boss.publicKey, series: ser.series, quoteMint: mint, tokenProgram: TOKEN_PROGRAM_ID, issuerTrusted: false, programId: PROGRAM }), boss.publicKey);
     await ok(L.houseDepositIx(H, boss.publicKey, fund(boss.publicKey, 10_000n * UNIT), 3_000n * UNIT, undefined, 3_000n * UNIT), boss.publicKey);
+    // A one-minute series' house is a pot: it starts a round at most 25
+    // minutes before its close. The round's times are the same either way.
+    warpClockTo(ctx, settlesAt - 1_200n);
     await ok(L.houseStartIx(H, boss.publicKey, ser.index), boss.publicKey);
     const ladder = L.deriveLadderPda({ series: ser.series, index: ser.index }, PROGRAM);
     const l = () => L.decodeLadder(raw(ladder)), refs = () => L.ladderRefs(ladder, l(), TOKEN_PROGRAM_ID, PROGRAM);

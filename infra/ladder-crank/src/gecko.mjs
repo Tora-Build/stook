@@ -117,8 +117,21 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     return 1;
   }
 
+  /**
+   * The live quote for a coin id (the odds bot): `{ price, expo, publishTime }`
+   * in the posted exponent, or null when CoinGecko has none. Cached 20 s, so
+   * many rounds of one coin cost one request.
+   */
+  async function spot(id) {
+    const q = (await ask(`/simple/price?ids=${id}&vs_currencies=usd&include_last_updated_at=true`, CACHE_MS))[id];
+    if (!(q?.usd > 0) || !(q?.last_updated_at > 0)) return null;
+    return { price: raw(q.usd), expo: stook.POSTED_EXPONENT, publishTime: Number(q.last_updated_at) };
+  }
+
   return {
     prefetch,
+    spot,
+    coinId,
     isPosted: (feedHex) => coinId(feedHex) !== null,
     /** The price for `at` (or, `live`, a late open's), in Hermes' `parsed` shape. */
     async price(feedHex, at, live = false) {

@@ -1,6 +1,7 @@
-// The Cone's rounds: short series (e.g. 15-minute ZCAT) whose rounds the keeper funds
-// itself, with no house. Pure helpers, kept apart so the keeper's I/O in
-// index.mjs stays readable and the tests can check the arithmetic alone.
+// The Cone's rounds: short series (e.g. 15-minute ZCAT) whose rounds the keeper funds,
+// with its own deposit or (RUSH_HOUSE=1) from the series' shared pot. Pure
+// helpers, kept apart so the keeper's I/O in index.mjs stays readable and the
+// tests can check the arithmetic alone.
 //
 // The program change these rely on (packages/programs-core, sdk-solana):
 //  - a round trades for `roundSpan(period)` = min(24 h, 4 * period) before
@@ -107,6 +108,9 @@ const VAULT_SIZE = 178;
 
 /** The rent a round of our own holds: the round, its vault, our deposit's tranche. */
 export const roundRent = (sdk) => rentOf(sdk.LADDER_SIZE) + rentOf(VAULT_SIZE) + rentOf(sdk.TRANCHE_SIZE);
+/** The rent a pot's round holds: the round and the pot's tranche (the vault is the pot's). */
+export const potRoundRent = (sdk) => rentOf(sdk.LADDER_SIZE) + rentOf(sdk.TRANCHE_SIZE);
+export const ladderRent = (sdk) => rentOf(sdk.LADDER_SIZE);
 export const trancheRent = (sdk) => rentOf(sdk.TRANCHE_SIZE);
 export const postedRent = (sdk) => rentOf(sdk.POSTED_SIZE);
 
@@ -156,4 +160,39 @@ export function createStats(clock = () => Date.now()) {
       return `today: opens ${t.onTime} on time, ${t.late} late (max ${t.maxLateSecs}s after opens_at); posted ${t.posted} (${t.extraPosted} extra), ${t.postedClosed} closed; rounds ${t.created} made, ${t.closed} closed; SOL lost ${sol(t.feeLamports)}, locked ${sol(t.lockedLamports)} (since start ${sol(lockedTotal)})`;
     },
   };
+}
+
+// ── the shared pot (RUSH_HOUSE=1) ────────────────────────────────────────────
+
+/** RUSH_HOUSE: "1" funds each 15-minute round from the series' pot, when it has one. */
+export const parseRushHouse = (v = "") => v === "1" || v.toLowerCase?.() === "true";
+
+const whole = (units, decimals) => {
+  const n = Number(units) / 10 ** decimals;
+  return Math.round(n).toLocaleString("en-US");
+};
+
+/**
+ * The pot's state, for the health line and the alerts: value (vault part
+ * plus live rounds at cost), live rounds, how far the share price is from
+ * its peak, and whether it is paused.
+ */
+export function potState(sdk, h) {
+  const price = sdk.houseSharePrice(h);
+  const peak = h.peakPrice;
+  const drawdownBps = peak > 0n ? Number(((price - peak) * 10_000n) / peak) : 0;
+  return { value: h.assets + h.inRound, inRound: h.inRound, live: h.liveRounds, drawdownBps, paused: sdk.drawnDown(price, peak), queued: h.pendingDeposits > 0n || h.pendingWithdrawShares > 0n };
+}
+
+/** One health segment: `pot: 98,400 ZCAT, 5 live (4,920 in rounds), peak -1.6%, ok`. */
+export function potLine(state, decimals, symbol = "") {
+  const unit = symbol ? ` ${symbol}` : "";
+  const dd = (state.drawdownBps / 100).toFixed(1);
+  const mark = state.paused ? "PAUSED, rearm needed" : "ok";
+  return `pot: ${whole(state.value, decimals)}${unit}, ${state.live} live (${whole(state.inRound, decimals)} in rounds), peak ${state.drawdownBps > 0 ? "+" : ""}${dd}%, ${mark}${state.queued ? ", queue waits for the drain" : ""}`;
+}
+
+/** The Telegram note when the pot pauses. No em dashes: it is read by people. */
+export function potPausedNote(state, decimals, symbol = "") {
+  return `⏸ The Cone pot is paused: its value per share is ${(-state.drawdownBps / 100).toFixed(1)}% under its peak. No new rounds start. Value ${whole(state.value, decimals)}${symbol ? ` ${symbol}` : ""}. After a look, the owner lifts it with house_rearm.`;
 }

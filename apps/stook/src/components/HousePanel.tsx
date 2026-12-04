@@ -9,7 +9,7 @@ import type { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { fmtCompact, parseAmount } from "../lib/format";
 import { ataOf, ensureAta } from "../lib/chain";
-import { useBalance, useMint, useSend } from "../hooks/useChain";
+import { useBalance, useMint, useSend, useSeries } from "../hooks/useChain";
 import { Notice } from "./Notice";
 import { nyWhen } from "../lib/time";
 import { isDevnet } from "../lib/coins";
@@ -24,6 +24,7 @@ export function HousePanel(p: Props) {
   const info = useMint(p.mint).data;
   // The same read (and query key) as the coin page's house box.
   const read = useHouseRead(p.series);
+  const series = useSeries(p.series).data;
   const balance = useBalance(p.mint, info?.tokenProgram);
   const [text, setText] = useState("100");
   const deposit = useSend("Deposit");
@@ -38,6 +39,11 @@ export function HousePanel(p: Props) {
   const epoch = stook.epochFor(house, h, s);
   const coin = (v: bigint) => `${fmtCompact(v, dec)} ${p.symbol}`;
   const busy = h.round !== null;
+  // A pot (a 15-minute series' house, devnet only) funds several rounds at
+  // once, 1% of it each. Told by its series, not its state: a pot whose shares
+  // were wiped has no peak and no live round, and is still a pot.
+  // Until the series is read, the state is the hint.
+  const pot = isDevnet && (series ? stook.isMultiSeries(series) : h.liveRounds > 0 || h.peakPrice > 0n);
   // In a round, part of the house may wait in the vault: the round is sized
   // to the fees the house earns (the program's commit_for).
   const capital = stook.houseCapital(h);
@@ -57,11 +63,11 @@ export function HousePanel(p: Props) {
 
   return (
     <section className={p.bare ? "" : "panel"}>
-      <h3>The {p.symbol} house</h3>
-      <p className="hint">It funds every {p.symbol} round and keeps 90% of the fees. Deposit once and stay in.</p>
+      <h3>{pot ? `The ${p.symbol} Cone pot` : `The ${p.symbol} house`}</h3>
+      <p className="hint">{pot ? `It funds every 15-minute ${p.symbol} round, 1% of the pot each, and keeps 90% of the fees.` : `It funds every ${p.symbol} round and keeps 90% of the fees. Deposit once and stay in.`}</p>
       <div className="ticket-paper" role="group" aria-label="The house">
         <div className="tp-row"><span>The house holds</span><i /><b className="mono">{coin(capital)}</b></div>
-        {busy && <div className="tp-row tp-small"><span>in today's round</span><i /><b className="mono">{coin(h.inRound)}</b></div>}
+        {busy && <div className="tp-row tp-small"><span>{pot ? `in ${h.liveRounds} live round${h.liveRounds === 1 ? "" : "s"}` : "in today's round"}</span><i /><b className="mono">{coin(h.inRound)}</b></div>}
         {busy && h.assets > 0n && <div className="tp-row tp-small" title="Each round gets what the house's fee income can carry; the rest waits for a busier day."><span>waiting in the vault</span><i /><b className="mono">{coin(h.assets)}</b></div>}
         {h.pendingDeposits > 0n && <div className="tp-row tp-small"><span>joining at the bell</span><i /><b className="mono">{coin(h.pendingDeposits)}</b></div>}
         <div className="tp-row tp-small"><span>rounds rolled</span><i /><b className="mono">{h.epoch}</b></div>
@@ -90,6 +96,9 @@ export function HousePanel(p: Props) {
         </div>
       )}
 
+      {pot ? (
+        <p className="hint">The Cone pot. Run by Stook. Entries open once a day at 00:00 UTC.</p>
+      ) : (<>
       <div className="field">
         <div className="amount-head"><span>Deposit</span></div>
         <div className="amount-input">
@@ -105,6 +114,7 @@ export function HousePanel(p: Props) {
         onClick={() => !publicKey ? setVisible(true) : ata && amount && deposit.mutate([ensureAta(p.mint, publicKey, info.tokenProgram), stook.houseDepositIx(refs, publicKey, ata, amount, epoch, stook.maxGrossFor(amount, [fee]))])}>
         {!publicKey ? "Connect a wallet" : deposit.isPending ? "Sending…" : `Deposit ${amount ? coin(amount) : `0 ${p.symbol}`}`}
       </button>
+      </>)}
     </section>
   );
 }

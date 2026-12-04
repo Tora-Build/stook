@@ -41,6 +41,9 @@
 //                        makes and funds itself, with no house (src/rush.mjs). Others
 //                        keep their house flow.
 //   RUSH_DEPOSIT         the keeper's deposit per 15-minute round, in whole tokens (default 1000)
+//   RUSH_HOUSE=1         fund each 15-minute round from the series' shared pot (its house,
+//                        `house_start`: 1% of the pot a round, no transfer) instead of a
+//                        deposit of our own. A series with no pot yet keeps the deposit.
 
 import { appendFileSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -57,9 +60,11 @@ import pyth from "./pyth.cjs";
 import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
 import { geckoPrices, geckoRouted } from "./gecko.mjs";
+import { startOdds } from "./odds.mjs";
 import {
   parseRushSeries, rushToCreate, RUSH_DEPOSIT_DEFAULT, POSTED_DISCRIMINATOR, POSTED_SLICE, postedMaxAge, decodePostedSlice, closePostedIx,
   LADDER_BRIEF_SLICE, decodeLadderBrief, roundRent, trancheRent, postedRent, txFee, createStats,
+  parseRushHouse, potRoundRent, ladderRent, potState, potLine, potPausedNote,
 } from "./rush.mjs";
 const { PythSolanaReceiver } = pyth;
 
@@ -256,9 +261,15 @@ export function createKeeper({
   connection, scanner, payer, sendTx, postAndConsume, hermes: fetchUpdate = hermes, history: fetchPast = fetchUpdate, plan = false, sdk = stook, notify = () => {},
   // The 15-minute rounds (src/rush.mjs): series whose rounds the keeper makes and funds.
   rush = new Set(), rushDeposit = RUSH_DEPOSIT_DEFAULT,
+  // RUSH_HOUSE=1: those rounds are funded from the series' shared pot instead.
+  rushHouse = false,
   // One CoinGecko request for many closes (gecko.mjs `prefetch`); a no-op elsewhere.
   prefetch = async () => 0,
   priority = 0, stats = createStats(), nowSecs = () => BigInt(Math.floor(Date.now() / 1000)),
+  // A mainnet build: every round with no proof waits a week to void. Mainnet
+  // needs FULL_VERIFICATION=1, so that flag tells the cluster. On devnet a pot
+  // round (a house round shorter than a day) waits two hours.
+  mainnet = FULL,
 }) {
   const stook = sdk;
   const decodeBrief = sdk.decodeLadderBrief ?? decodeLadderBrief;
@@ -317,8 +328,29 @@ export function createKeeper({
     step === "settle" ? 0 : step === "open" && isRush(ladder) && !stook.opensLate(ladder, now) ? 1 : step === "void" ? 2 : 3;
 
   // Rounds of our own just settled: claim our deposit and close them now,
-  // not at the next clear-up.
+  // not at the next clear-up. A 15-minute pot round too: it is booked home
+  // to the pot (`house_collect_round`), then closed.
   const finishing = new Set();
+  const finishNow = (ladder) => (mine(ladder.creator) && !ladder.sharedVault) || (ladder.sharedVault && isRush(ladder));
+
+  // The last pass's scan, for the odds bot (`rounds()`): only while fresh.
+  let lastScan = { at: 0, found: [] };
+  const rounds = () => (Date.now() - lastScan.at < 300_000 ? lastScan.found.filter((f) => f.ladder.status === "open") : null);
+  // A pot round not settled an hour after its close holds up the whole pot:
+  // nothing drains, so every deposit and withdrawal waits. One note each.
+  const stuckNoted = new Set();
+  const stuckPots = (found, now) => {
+    for (const { pubkey, ladder: l } of found) {
+      if (l.status !== "open" || !l.sharedVault || l.settlesAt - l.opensAt >= 86_400n || now < l.settlesAt + 3_600n) continue;
+      const k = pubkey.toBase58();
+      if (stuckNoted.has(k)) continue;
+      if (stuckNoted.size > 1_000) stuckNoted.clear();
+      stuckNoted.add(k);
+      const mins = Number(now - l.settlesAt) / 60;
+      console.error(k.slice(0, 8), `pot round not settled ${mins.toFixed(0)} min after its close`);
+      tell(`Pot round ${k.slice(0, 8)} is not settled ${mins.toFixed(0)} min after its close. The pot cannot drain until it settles or voids (no-proof void ${Number(stook.voidWait(l, mainnet)) / 3600} h after the close).`);
+    }
+  };
 
   async function pass() {
     const now = nowSecs();
@@ -335,7 +367,9 @@ export function createKeeper({
       for (const a of accounts) found.push({ pubkey: a.pubkey, ladder: stook.decodeLadder(a.account.data) });
     }
 
-    const steps = found.map((f) => ({ ...f, step: stook.nextStep(f.ladder, now) })).filter((f) => f.step);
+    lastScan = { at: Date.now(), found };
+    stuckPots(found, now);
+    const steps = found.map((f) => ({ ...f, step: stook.nextStep(f.ladder, now, mainnet) })).filter((f) => f.step);
     steps.sort((a, b) => rank(a, now) - rank(b, now));
     let housesDone = false;
     for (const { pubkey, ladder, step } of steps) {
@@ -363,7 +397,7 @@ export function createKeeper({
         if (step === "void") {
           console.log(tag, await sendPlain(stook.voidLadderIx(refs, payer.publicKey)));
           succeeded(key);
-          if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
+          if (finishNow(ladder)) finishing.add(pubkey.toBase58());
           note("void", pubkey, ladder, null, ladder.status === "seeding" ? " (it never opened)" : "", seriesOf);
           continue;
         }
@@ -383,7 +417,7 @@ export function createKeeper({
           if (step === "settle" && stook.voidProof(parsed, ladder)) {
             console.log(tag, "cannot settle (" + problem + "); voiding with proof", await post(vaas, feed, (price) => [stook.voidLadderIx(refs, payer.publicKey, price)]));
             succeeded(key);
-            if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
+            if (finishNow(ladder)) finishing.add(pubkey.toBase58());
             note("void", pubkey, ladder, null, " (Pyth had no clean price at the bell)", seriesOf);
             continue;
           }
@@ -413,7 +447,7 @@ export function createKeeper({
           }
           console.log(tag, await post(vaas, feed, (price) => [stook.settleLadderIx(refs, ladder.series, payer.publicKey, price, ata)]));
           succeeded(key);
-          if (mine(ladder.creator) && !ladder.sharedVault) finishing.add(pubkey.toBase58());
+          if (finishNow(ladder)) finishing.add(pubkey.toBase58());
           note("settle", pubkey, ladder, parsed, "", seriesOf);
         }
       } catch (e) {
@@ -439,6 +473,20 @@ export function createKeeper({
   // as its trading can carry. Its rounds keep their money in the house's vault, so neither step
   // moves a token. Both are permissionless; the keeper pays rent it gets back
   // (the round's and the tranche's) and the epoch record's.
+  // A pot (a house of a series of 15 minutes or less) funds several rounds at
+  // once; the 15-minute code starts and collects those one by one. Whether a
+  // house is a pot never changes, so its series is read once.
+  const potHouses = new Map();
+  async function isPot(h) {
+    const k = h.series.toBase58();
+    if (!potHouses.has(k)) {
+      const a = await connection.getAccountInfo(h.series);
+      if (!a) return false;
+      potHouses.set(k, stook.isMultiSeries(stook.decodeSeries(a.data)));
+    }
+    return potHouses.get(k);
+  }
+
   async function houses(_found, now) {
     if (plan) return 0;
     let failures = 0;
@@ -450,6 +498,10 @@ export function createKeeper({
       try {
         // A listed coin goes live once its day has passed (anyone may).
         const first = stook.decodeHouse((await connection.getAccountInfo(pubkey)).data);
+        // A pot's rounds are the 15-minute code's. A round it began as a daily
+        // house (before the upgrade) is still collected here, then it stops.
+        const pot = await isPot(first);
+        if (first.liveRounds > 0 || (pot && !first.round)) continue;
         if (first.opensAfter > 0n && first.opensAfter !== stook.HOUSE_REJECTED && now >= first.opensAfter) {
           console.log(tag, "listing goes live", await sendPlain(stook.coinActivateIx(first.series), 60_000));
         }
@@ -462,7 +514,7 @@ export function createKeeper({
           const refs = { house: pubkey, quoteMint: h.quoteMint, tokenProgram: mint.owner, series: h.series };
           if (step === "collect") {
             console.log(tag, "collect", await sendPlain(stook.houseCollectIx(refs, payer.publicKey, h), 400_000));
-          } else if (step === "start") {
+          } else if (step === "start" && !pot) {
             const series = stook.decodeSeries((await connection.getAccountInfo(h.series)).data);
             if (!series.active) break;
             // The first day nobody has started yet (a round of its own takes the
@@ -523,6 +575,20 @@ export function createKeeper({
       return a && !frozen(a) ? ata : null;
     };
     let open = l.openPositions, tranches = l.openTranches;
+    // A pot's round: the pot's deposit is booked home first (anyone may, no
+    // token moves), and the tranche's rent comes back to whoever started it.
+    if (tranches > 0 && l.sharedVault) {
+      const house = stook.deriveHouse(l.series);
+      const [ha, ta] = await Promise.all([connection.getAccountInfo(house), connection.getAccountInfo(stook.deriveLadderTranche(pubkey, house, 0))]);
+      const h = ha && stook.decodeHouse(ha.data);
+      if (h && ta && h.liveRounds > 0) {
+        const hrefs = { house, quoteMint: l.quoteMint, tokenProgram: mint.owner };
+        console.log(tag, "booked home to the pot", await sendPlain(stook.houseCollectRoundIx(hrefs, payer.publicKey, pubkey, l, h), 400_000));
+        if (mine(l.creator)) stats.lock(-trancheRent(stook));
+        tranches--;
+        notePot(h.series, house, mint.data[44]);
+      }
+    }
     // Our own deposit (a 15-minute round's only one): claimed now, not after
     // the grace, so its tranche's rent and the round's come back fast.
     if (tranches > 0 && mine(l.creator) && !l.sharedVault && (await connection.getAccountInfo(stook.deriveLadderTranche(pubkey, payer.publicKey, 0)))) {
@@ -584,8 +650,9 @@ export function createKeeper({
     if (fees) await sendPlain(stook.collectLadderFeesIx(refs, payer.publicKey, creatorToken, treasuryToken));
     console.log(tag, "closed", await sendPlain(stook.closeLadderIx(refs, payer.publicKey, l.creator, treasuryToken)));
     stats.count("closed");
-    // The round's and its vault's rent come back to whoever funded it.
-    if (mine(l.creator)) stats.lock(trancheRent(stook) - roundRent(stook));
+    // The round's and its vault's rent come back to whoever funded it. A
+    // pot's round has no vault of its own.
+    if (mine(l.creator)) stats.lock(l.sharedVault ? -ladderRent(stook) : trancheRent(stook) - roundRent(stook));
     waitingOn.delete(key);
     return true;
   }
@@ -661,6 +728,41 @@ export function createKeeper({
     coins.set(k, c);
     return c;
   }
+  // The shared pots (RUSH_HOUSE=1): the last state seen of each, for the
+  // health line, and one Telegram note when one pauses.
+  const pots = new Map(); // series → { state, decimals, symbol }
+  function trackPot(seriesKey, h, decimals, feedId) {
+    const k = seriesKey.toBase58(), was = pots.get(k);
+    const coin = feedId && stook.postedCoinId ? stook.postedCoinId(feedId) : null;
+    const symbol = was?.symbol ?? (coin && GECKO_COINS[coin] ? GECKO_COINS[coin][0] : "");
+    const state = potState(stook, h);
+    pots.set(k, { state, decimals, symbol });
+    if (state.paused && !was?.state.paused) {
+      console.error(k.slice(0, 8), "pot paused:", potLine(state, decimals, symbol));
+      tell(potPausedNote(state, decimals, symbol));
+    }
+    return state;
+  }
+  // After a pot round is booked home: its new state, read in the background.
+  const notePot = (seriesKey, house, decimals) => {
+    Promise.resolve(connection.getAccountInfo(house))
+      .then((a) => a && trackPot(seriesKey, stook.decodeHouse(a.data), decimals))
+      .catch(() => {});
+  };
+  // A pot start the program would refuse is skipped, logged once, and not a failure.
+  const skipped = new Set();
+  const skipOnce = (text) => {
+    if (skipped.size > 2_000) skipped.clear();
+    if (!skipped.has(text)) { skipped.add(text); console.log(text); }
+  };
+  /** The series' pot, read fresh, or null when it has none (its rounds keep our deposit). */
+  async function potFor(seriesKey) {
+    const house = stook.deriveHouse(seriesKey);
+    const a = await connection.getAccountInfo(house);
+    if (!a) { skipOnce(`${seriesKey.toBase58().slice(0, 8)} rush: no pot yet; funding rounds with our deposit`); return null; }
+    return { house, h: stook.decodeHouse(a.data) };
+  }
+
   async function rushCreate(seriesOf) {
     let failures = 0;
     if (made.size > 5_000) made.clear();
@@ -679,20 +781,36 @@ export function createKeeper({
           if (made.has(round.toBase58())) continue;
           if (waiting(key)) { if (failing(key)) failures++; continue; }
           try {
+            // Cutover: a round that exists (ours from before the pot, or
+            // anyone's) is left to finish as it is.
             if (await connection.getAccountInfo(round)) { made.add(round.toBase58()); continue; }
             const c = await coinFor(s.quoteMint);
-            const seed = (BigInt(Math.round(rushDeposit * 1e6)) * 10n ** BigInt(c.decimals)) / 1_000_000n;
-            const ix = stook.createLadderIx({
-              series: seriesKey, index, quoteMint: s.quoteMint, creator: payer.publicKey, tokenProgram: c.tokenProgram,
-              creatorToken: getAssociatedTokenAddressSync(s.quoteMint, payer.publicKey, false, c.tokenProgram),
-              seed, maxGross: stook.maxGrossFor(seed, [c.fee.transferFee], 0n), issuerTrusted: c.trusted,
-            });
+            const pot = rushHouse ? await potFor(seriesKey) : null;
+            let ix, funded;
+            if (pot) {
+              trackPot(seriesKey, pot.h, c.decimals, s.feedId);
+              // The program's own rules (live cap, lead, daily drain, 20% pause),
+              // checked first so a refused start costs nothing.
+              const why = stook.startBlocked(pot.h, s, index, nowSecs(), c.decimals);
+              if (why) { skipOnce(`${tag} rush round ${index}: pot skips it (${why})`); continue; }
+              ix = stook.houseStartIx({ house: pot.house, quoteMint: s.quoteMint, tokenProgram: c.tokenProgram, series: seriesKey }, payer.publicKey, index);
+              funded = `from the pot, ${Number(stook.multiCommit(pot.h.assets, pot.h.inRound)) / 10 ** c.decimals}`;
+            } else {
+              const seed = (BigInt(Math.round(rushDeposit * 1e6)) * 10n ** BigInt(c.decimals)) / 1_000_000n;
+              ix = stook.createLadderIx({
+                series: seriesKey, index, quoteMint: s.quoteMint, creator: payer.publicKey, tokenProgram: c.tokenProgram,
+                creatorToken: getAssociatedTokenAddressSync(s.quoteMint, payer.publicKey, false, c.tokenProgram),
+                seed, maxGross: stook.maxGrossFor(seed, [c.fee.transferFee], 0n), issuerTrusted: c.trusted,
+              });
+              funded = `deposit ${rushDeposit}`;
+            }
             const sig = await send(new Transaction().add(...stook.withHeap([ix], 250_000, priority)));
             made.add(round.toBase58());
             stats.count("created");
-            stats.lock(roundRent(stook));
+            stats.lock(pot ? potRoundRent(stook) : roundRent(stook));
             succeeded(key);
-            console.log(tag, `rush round ${index}: opens in ${opensAt - nowSecs()}s, settles ${new Date(Number(settlesAt) * 1000).toISOString()}, deposit ${rushDeposit}`, sig);
+            console.log(tag, `rush round ${index}: opens in ${opensAt - nowSecs()}s, settles ${new Date(Number(settlesAt) * 1000).toISOString()}, ${funded}`, sig);
+            if (pot) notePot(seriesKey, pot.house, c.decimals);
           } catch (e) {
             console.error(tag, "failed:", e?.message ?? e);
             // Tried again soon: the window to make it is eight minutes.
@@ -863,7 +981,9 @@ export function createKeeper({
     return failures;
   }
 
-  return { pass, learn, clearUp, daily, stats };
+  /** The health line: the day's counts, then each pot's state. */
+  const line = () => [stats.line(), ...[...pots.values()].map((p) => potLine(p.state, p.decimals, p.symbol))].join("; ");
+  return { pass, learn, clearUp, daily, stats, line, pots, rounds };
 }
 
 /**
@@ -941,15 +1061,17 @@ export async function main(argv = process.argv.slice(2)) {
   const rush = parseRushSeries(process.env.RUSH_SERIES ?? "");
   const keeper = createKeeper({
     connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
-    rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), priority: PRIORITY,
+    rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), rushHouse: parseRushHouse(process.env.RUSH_HOUSE), priority: PRIORITY,
     prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
   });
-  if (rush.size) console.log("15-minute rounds:", [...rush].map((k) => k.slice(0, 8)).join(", "), `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
+  if (rush.size) console.log("15-minute rounds:", [...rush].map((k) => k.slice(0, 8)).join(", "), parseRushHouse(process.env.RUSH_HOUSE) ? "· funded from each series' pot (1% a round)" : `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
   console.log(new Date().toISOString(), "oracle:", ORACLE_SOURCE === "push" ? "Pyth push feeds on chain" : `Hermes at ${HERMES}`, "· past closes:", fromHistory ? "chain history" : "the same");
 
   if (mode.watch) {
+    // The odds bot (src/odds.mjs): off unless ODDS=1. Its own timer and wallet; its errors never count here.
+    const odds = startOdds({ connection, scanner, payer, sdk: stook, gecko, pools, push: pushPrices(connection), priority: PRIORITY, programId: SOOTH_CORE_PROGRAM_ID, rounds: keeper.rounds });
     // The watchdog reads the health file's age; its text is the day's counts.
-    await watch(keeper, { interval: INTERVAL, beat: () => writeFileSync(HEARTBEAT, String(Date.now())), healthy: () => writeFileSync(HEALTH, `${Date.now()}\n${keeper.stats.line()}\n`) });
+    await watch(keeper, { interval: INTERVAL, beat: () => writeFileSync(HEARTBEAT, String(Date.now())), healthy: () => writeFileSync(HEALTH, `${Date.now()}\n${keeper.line()}${odds ? ` · ${odds.line()}` : ""}\n`) });
   } else {
     if (mode.learn) await keeper.learn();
     await keeper.pass();

@@ -147,6 +147,27 @@ health report, `health.sh --print`), `/fleet`, `/activity [n]`, `/issues`,
 Check every answer without Telegram: `node src/bot.mjs --selftest` from
 `~/stook/infra/sim` with the env files loaded.
 
+## Odds bot
+
+The keeper can run the odds bot (`infra/ladder-crank/src/odds.mjs`; see the
+keeper README). It is off unless `~/stook.env` has `ODDS=1`. Devnet only.
+
+Set up, once, by the owner on the box:
+
+1. Make its wallet on the box. The secret never leaves the box:
+   `solana-keygen new --no-bip39-passphrase -s -o ~/.config/solana/stook-odds.json && chmod 600 ~/.config/solana/stook-odds.json`.
+   Print only its address: `solana-keygen pubkey ~/.config/solana/stook-odds.json`.
+2. Fund it: 0.1 SOL, and the coin it trades (for the Cone, 2,000 ZCAT).
+3. In `~/stook.env`:
+   - `ODDS=1`
+   - `ODDS_KEYPAIR=/home/zak/.config/solana/stook-odds.json`
+   - `ODDS_SERIES=<series keys, comma separated>`
+   - add `odds:<its address>` to `LEDGER_OPERATORS`
+4. Restart: `sudo systemctl restart stook-keeper stook-ledger`.
+
+Check it: `cat ~/ladder-crank.health` shows an `odds:` segment, and
+`grep odds: ~/ladder-crank.log | tail`. Turn it off with `ODDS=0` and a restart.
+
 ## Ledger
 
 `stook-ledger` runs `infra/ledger`: it reads every sooth_core transaction once

@@ -44,6 +44,17 @@ test("fair odds sum to 1, sit symmetric around the live price with no drift, and
   // Never narrower than an hour's spread.
   assert.deepEqual(fairOdds(l, LIVE, s.varWad, 60), fairOdds(l, LIVE, s.varWad, 3600));
 });
+
+test("fair odds take a shorter floor when asked (the keeper's odds bot on 15-minute rounds)", () => {
+  const { s, l } = round();
+  // The default floor is unchanged: an hour.
+  assert.deepEqual(fairOdds(l, LIVE, s.varWad, 60, undefined), fairOdds(l, LIVE, s.varWad, 3600));
+  // A one-minute floor: five minutes left is narrower than an hour's spread.
+  const five = fairOdds(l, LIVE, s.varWad, 300, 60), hour = fairOdds(l, LIVE, s.varWad, 300);
+  assert.ok(Math.max(...five) > Math.max(...hour));
+  // Under the floor, the floor holds.
+  assert.deepEqual(fairOdds(l, LIVE, s.varWad, 10, 60), fairOdds(l, LIVE, s.varWad, 60, 60));
+});
 const spikinessOf = (p) => ({ max: Math.max(...p), wide: p.filter((x) => x >= 0.01).length });
 
 test("the arb buys the band the crowd prices furthest under fair, and never past fair", () => {

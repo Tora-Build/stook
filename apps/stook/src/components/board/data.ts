@@ -7,7 +7,10 @@ import { keyOf, type Coin } from "../../lib/coins";
 import { fmtCompact } from "../../lib/format";
 
 export interface Player {
-  rank: number; wallet: string; bot: string | null; rounds: number; won: number; missed: number; hit: number; points: number; last: number;
+  rank: number; wallet: string; bot: string | null;
+  /** One of our own wallets (the keeper, the odds bot), by its name; null for everyone else. */
+  operator?: string | null;
+  rounds: number; won: number; missed: number; hit: number; points: number; last: number;
   /** A coin's board. */
   paid?: string; back?: string; net?: string; best?: string;
   /** The all-coins board: the net in each coin. */

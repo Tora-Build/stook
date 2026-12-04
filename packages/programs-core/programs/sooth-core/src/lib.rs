@@ -235,6 +235,19 @@ pub mod sooth_core {
         house::house_collect_handler(ctx)
     }
 
+    /// Book one finished round of a multi house (a series shorter than a
+    /// day) home; the last live one drains the house and processes its
+    /// queue. Permissionless.
+    pub fn house_collect_round(ctx: Context<HouseCollectRound>) -> Result<()> {
+        house::house_collect_round_handler(ctx)
+    }
+
+    /// Lift a multi house's drawdown pause: its share price of now becomes
+    /// its peak. Protocol authority.
+    pub fn house_rearm(ctx: Context<HouseRearm>) -> Result<()> {
+        house::house_rearm_handler(ctx)
+    }
+
     // ── Listing a coin ───────────────────────────────────────────────────────
 
     /// Put an anchor on the list a coin may be listed on, or take it off.

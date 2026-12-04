@@ -10,7 +10,7 @@ import { createKeeper, watch } from "../src/index.mjs";
 import { geckoPrices, geckoRouted } from "../src/gecko.mjs";
 import {
   rushToCreate, parseRushSeries, roundSpan, txFee, decodeLadderBrief, decodePostedSlice, LADDER_BRIEF_SLICE, POSTED_SLICE,
-  postedMaxAge, createStats, RUSH_DEPOSIT_DEFAULT,
+  postedMaxAge, createStats, RUSH_DEPOSIT_DEFAULT, potState, potLine, potPausedNote, parseRushHouse,
 } from "../src/rush.mjs";
 
 const key = () => Keypair.generate().publicKey;
@@ -25,6 +25,7 @@ const silenced = async (fn) => {
 const DISC = {
   settle: [124, 60, 106, 236], open: [88, 129, 233, 84], void: [210, 181, 54, 242], create: [165, 10, 127, 30],
   claimLp: [173, 17, 30, 112], close: [20, 102, 63, 170], sweep: [85, 148, 67, 229],
+  houseStart: [56, 166, 149, 86], collectRound: [57, 8, 141, 241], houseCollect: [221, 204, 176, 83],
 };
 const kindOf = (ix) => {
   if (!ix.programId.equals(SOOTH_CORE_PROGRAM_ID)) return null;
@@ -72,7 +73,7 @@ test("RUSH_SERIES, fees, slices", () => {
 });
 
 /** A chain of mocks around one rush series. `log` records every write, in order. */
-function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, now = T0 + 30n, rush = true, hermes } = {}) {
+function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, now = T0 + 30n, rush = true, hermes, rushHouse = false, notify, houses = [] } = {}) {
   const payer = Keypair.generate(), S = key();
   const log = [], posted = new Set(), scans = { positions: 0, ladderReads: 0 };
   const mint = { owner: TOKEN_2022_PROGRAM_ID, data: Object.assign(new Uint8Array(82), { 44: 9 }) };
@@ -87,17 +88,18 @@ function world({ s = series(), ladders = {}, extra = new Map(), sdkOver = {}, no
   const all = Object.values(ladders).flat();
   for (const l of all) { l.series ??= S; l.quoteMint ??= s.quoteMint; accounts.set(l.pubkey.toBase58(), { data: l }); }
   const sdk = {
-    ...stook, decodeLadder: (d) => d, decodeSeries: (d) => d, decodeProtocolConfig: (d) => d, decodeLadderPosition: (d) => d, decodeLadderBrief: (d) => d,
+    ...stook, decodeLadder: (d) => d, decodeSeries: (d) => d, decodeProtocolConfig: (d) => d, decodeLadderPosition: (d) => d, decodeLadderBrief: (d) => d, decodeHouse: (d) => d,
     classifyMint: () => ({ transferFee: undefined }), maxGrossFor: (seed) => seed, ...sdkOver,
   };
   const keeper = createKeeper({
-    payer, sdk, rush: rush ? new Set([S.toBase58()]) : new Set(), priority: 1_000, nowSecs: () => now,
+    payer, sdk, rush: rush ? new Set([S.toBase58()]) : new Set(), rushHouse, notify, priority: 1_000, nowSecs: () => now,
     connection: { async getAccountInfo(k) { if (all.some((l) => l.pubkey.equals(k))) scans.ladderReads++; return accounts.get(k.toBase58()) ?? null; } },
     scanner: {
       async getProgramAccounts(_p, { filters }) {
         for (const status of ["seeding", "open", "settled", "void"]) {
           if (JSON.stringify(filters) === JSON.stringify(stook.ladderFilters(status))) return (ladders[status] ?? []).map((l) => ({ pubkey: l.pubkey, account: { data: l } }));
         }
+        if (JSON.stringify(filters) === JSON.stringify(stook.houseFilters())) return houses.map((h) => ({ pubkey: h.pubkey, account: { data: h } }));
         const pos = all.find((l) => JSON.stringify(filters) === JSON.stringify(stook.positionFilters(l.pubkey)));
         if (pos) { scans.positions++; return (pos.positions ?? []).map((p) => ({ pubkey: key(), account: { data: p } })); }
         return [];
@@ -266,4 +268,144 @@ test("the day's counts: lost and locked SOL", () => {
   assert.match(st.line(), /posted 1 \(1 extra\)/);
   t += 86_400_000;
   assert.match(st.line(), /opens 0 on time, 0 late .* locked 0\.0000 \(since start 0\.6000\)/);
+});
+
+// ── the shared pot (RUSH_HOUSE=1) ────────────────────────────────────────────
+
+const UNIT9 = 10n ** 9n; // the mock coin has 9 decimals
+/** A pot of `value` whole tokens, `live` rounds out at 1% each, at its peak. */
+function pot(S, { value = 100_000n, live = 4, peakOff = 0n, queued = false, now = T0 - 300n } = {}) {
+  const inRound = (value * UNIT9 * BigInt(live)) / 100n, assets = value * UNIT9 - inRound, totalShares = value * UNIT9 * 1_000_000n;
+  const peak = stook.sharePrice(value * UNIT9, totalShares);
+  return {
+    series: S, quoteMint: null, vault: key(), round: live ? key() : null, rentPayer: key(), assets, inRound,
+    pendingDeposits: queued ? UNIT9 : 0n, claimable: 0n, totalShares, pendingWithdrawShares: 0n, epoch: 3, generation: 0, lastIndex: 0,
+    feeEma: 0n, opensAfter: 0n, liveRounds: live, peakPrice: peak + (peak * peakOff) / 100n, drainedDay: stook.drainDay(now),
+  };
+}
+function potWorld(over = {}, potOver = {}) {
+  const w0 = world({ now: T0 - 300n, rushHouse: true, ...over });
+  const h = pot(w0.S, potOver);
+  w0.accounts.set(stook.deriveHouse(w0.S).toBase58(), { data: h });
+  return { ...w0, h };
+}
+
+test("RUSH_HOUSE=1: a 15-minute round is started from the pot, 1% of it, with no deposit of ours", async () => {
+  assert.equal(parseRushHouse("1"), true);
+  assert.equal(parseRushHouse(""), false);
+  const started = [], created = [];
+  const w = potWorld({ sdkOver: { houseStartIx: (r, c, i) => { started.push({ r, c, i }); return stook.houseStartIx(r, c, i); }, createLadderIx: (a) => { created.push(a); return stook.createLadderIx(a); } } });
+  assert.equal(await silenced(() => w.keeper.pass()), 0);
+  const k = stook.indexAtOrBefore(series(), T0);
+  assert.equal(created.length, 0, "no deposit of ours");
+  assert.equal(started.length, 1);
+  assert.equal(started[0].i, k + 4);
+  assert.ok(started[0].r.house.equals(stook.deriveHouse(w.S)) && started[0].r.series.equals(w.S) && started[0].c.equals(w.payer.publicKey));
+  assert.deepEqual(w.log, ["send houseStart"]);
+  assert.equal(w.keeper.stats.today().created, 1);
+  // The health line shows the pot.
+  assert.match(w.keeper.line(), /; pot: 100,000 ZCAT, 4 live \(4,000 in rounds\), peak 0\.0%, ok$/);
+});
+
+test("a round the pot may not start is skipped, logged once, and not a failure; a pause is told once", async () => {
+  const notes = [];
+  // 25% under its peak: paused.
+  const w = potWorld({ notify: (t) => notes.push(t) }, { peakOff: 34n });
+  const lines = [];
+  const { log } = console;
+  console.log = (...a) => lines.push(a.join(" "));
+  try {
+    assert.equal(await w.keeper.pass(), 0);
+    assert.equal(await w.keeper.pass(), 0);
+  } finally { console.log = log; }
+  assert.deepEqual(w.log, [], "nothing sent");
+  assert.equal(lines.filter((l) => l.includes("pot skips it (paused")).length, 1, "logged once");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /Cone pot is paused/);
+  assert.ok(!notes[0].includes("\u2014"), "no em dash");
+  assert.match(w.keeper.line(), /PAUSED, rearm needed/);
+  // The drain window and the live cap are skips too.
+  const full = potWorld({}, { live: 8 });
+  assert.equal(await silenced(() => full.keeper.pass()), 0);
+  assert.deepEqual(full.log, []);
+});
+
+test("a series with no pot yet keeps our deposit; a round that exists is left as it is (the cutover)", async () => {
+  const created = [];
+  const w = world({ now: T0 - 300n, rushHouse: true, sdkOver: { createLadderIx: (a) => { created.push(a); return stook.createLadderIx(a); } } });
+  assert.equal(await silenced(() => w.keeper.pass()), 0);
+  assert.equal(created.length, 1, "no pot: our deposit");
+  const k = stook.indexAtOrBefore(series(), T0);
+  const p = potWorld();
+  p.accounts.set(stook.deriveLadderPda({ series: p.S, index: k + 4 }).toBase58(), { data: new Uint8Array(1) });
+  assert.equal(await silenced(() => p.keeper.pass()), 0);
+  assert.deepEqual(p.log, [], "an own-vault round from before the pot finishes as it is");
+});
+
+test("a pot's round is booked home to the pot right after it settles, then closed", async () => {
+  const T = T0;
+  const settling = round({ status: "open", opensAt: T - 3600n, locksAt: T - 150n, settlesAt: T, openTranches: 1, sharedVault: true });
+  const w = potWorld({ ladders: { open: [settling] }, now: T + 30n }, { live: 5, queued: true });
+  settling.creator = w.payer.publicKey;
+  const house = stook.deriveHouse(w.S);
+  // A pot's round keeps its money in the pot's vault, signed for by the house.
+  settling.vault = stook.deriveHouseVault(house);
+  settling.authorityBump = PublicKey.findProgramAddressSync([Buffer.from("house"), w.S.toBuffer()], SOOTH_CORE_PROGRAM_ID)[1];
+  w.accounts.set(stook.deriveLadderTranche(settling.pubkey, house, 0).toBase58(), { data: new Uint8Array(1) });
+  assert.equal(await silenced(() => w.keeper.pass()), 0);
+  assert.deepEqual(w.log, ["post settle +account", "send collectRound", "send close"]);
+  // Our own deposit is not claimed: the round has none.
+  assert.ok(!w.log.includes("send claimLp"));
+});
+
+test("the daily house loop leaves a pot alone", async () => {
+  const S = key();
+  // Idle (no live round), so only its series says it is a pot.
+  const h = { ...pot(S, { live: 0 }), pubkey: key() };
+  const w = world({ houses: [h], extra: new Map([[h.pubkey.toBase58(), { data: h }], [S.toBase58(), { data: series() }]]) });
+  assert.equal(await silenced(() => w.keeper.pass()), 0);
+  assert.deepEqual(w.log, []);
+});
+
+test("a pot still in a round it began as a daily house: the daily loop collects it, then starts nothing", async () => {
+  const T = T0;
+  // A round of another series that opens now, so the pass runs the house loop.
+  const opening = round({ status: "seeding", opensAt: T, locksAt: T + 3450n, settlesAt: T + 3600n, series: key() });
+  const houses = [];
+  const w = world({ rush: false, ladders: { seeding: [opening] }, houses });
+  const old = round({ status: "settled", opensAt: T - 86_400n, locksAt: T - 600n, settlesAt: T - 300n });
+  const s = w.accounts.get(w.S.toBase58()).data;
+  const h = { ...pot(w.S, { live: 0 }), round: old.pubkey, quoteMint: s.quoteMint, pubkey: key() };
+  houses.push(h);
+  w.accounts.set(h.pubkey.toBase58(), { data: h });
+  w.accounts.set(old.pubkey.toBase58(), { data: old });
+  await silenced(() => w.keeper.pass());
+  assert.ok(w.log.includes("send houseCollect"), w.log.join(", "));
+  assert.ok(!w.log.includes("send houseStart"), "a pot's rounds are started by the 15-minute code");
+});
+
+test("a pot round not settled an hour after its close is told once; on devnet it voids after two hours", async () => {
+  const notes = [];
+  const stuck = round({ status: "open", opensAt: T0 - 7_200n, locksAt: T0 - 3_750n, settlesAt: T0 - 3_600n, sharedVault: true });
+  const w = world({ rush: false, ladders: { open: [stuck] }, notify: async (t) => { notes.push(t); }, now: T0 + 30n });
+  await silenced(() => w.keeper.pass());
+  await silenced(() => w.keeper.pass());
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(notes.filter((t) => /not settled/.test(t)).length, 1, notes.join(" | "));
+  assert.equal(stook.nextStep(stuck, T0 + 3_600n), "void", "two hours after the close");
+  assert.equal(stook.nextStep(stuck, T0 + 3_600n, true), "settle", "a mainnet build waits a week");
+  assert.equal(stook.nextStep({ ...stuck, sharedVault: false }, T0 + 3_600n), "settle", "an own-vault round waits a week");
+});
+
+test("the pot's health segment and its pause note", () => {
+  const h = pot(key(), { value: 98_400n, live: 5 });
+  const st = potState(stook, { ...h, inRound: 4_920n * UNIT9, assets: (98_400n - 4_920n) * UNIT9 });
+  assert.equal(potLine(st, 9, "ZCAT"), "pot: 98,400 ZCAT, 5 live (4,920 in rounds), peak 0.0%, ok");
+  const down = potState(stook, { ...h, peakPrice: (h.peakPrice * 1016n) / 1000n });
+  assert.match(potLine(down, 9), /^pot: 98,400, 5 live \(4,920 in rounds\), peak -1\.[56]%, ok$/);
+  const paused = potState(stook, { ...h, peakPrice: h.peakPrice * 2n, pendingDeposits: 1n });
+  assert.equal(paused.paused, true);
+  assert.match(potLine(paused, 9, "ZCAT"), /PAUSED, rearm needed, queue waits for the drain$/);
+  assert.match(potPausedNote(paused, 9, "ZCAT"), /50\.0% under its peak/);
 });

@@ -74,6 +74,18 @@ pub fn round_span(period_secs: u32) -> i64 {
     (ROUND_PERIODS * period_secs as i64).min(ROUND_SECS)
 }
 
+/// How long after its close an opened round with no proof voids: a week,
+/// or `POT_VOID_FALLBACK_SECS` for a house round shorter than a day on a
+/// devnet build (a multi house's round). One stuck round holds up the whole
+/// pot's drain, so it may not wait a week.
+pub fn void_wait(l: &Ladder) -> i64 {
+    if !cfg!(feature = "mainnet") && l.shared_vault() && l.settles_at - l.opens_at < ROUND_SECS {
+        crate::state::house::POT_VOID_FALLBACK_SECS
+    } else {
+        VOID_FALLBACK_SECS
+    }
+}
+
 /// Below a day, a series' own-vault rounds thin toward the lock as house
 /// rounds do (`depth_at`), and take deposits only before they open.
 pub fn thins_for(period_secs: u32) -> bool {
@@ -1154,7 +1166,7 @@ pub struct LadderVoid<'info> {
 ///   close (the first at or after it) is more than 30 s late, too unsure,
 ///   or on another exponent. While a valid update exists, only settling is
 ///   possible, so a losing trader can never void a round that could settle;
-/// - one that opened, with no proof, `VOID_FALLBACK_SECS` after its close.
+/// - one that opened, with no proof, `void_wait` after its close.
 pub fn void_handler(ctx: Context<LadderVoid>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let mut l = ctx.accounts.ladder.load_mut()?;
@@ -1174,7 +1186,7 @@ pub fn void_handler(ctx: Context<LadderVoid>) -> Result<()> {
                 require!(!settleable, SoothCoreError::LadderStillSettleable);
                 true
             }
-            None => now >= l.settles_at + VOID_FALLBACK_SECS,
+            None => now >= l.settles_at + void_wait(&l),
         };
     require!(never_opened || never_settled, SoothCoreError::LadderNotVoidable);
 
@@ -2073,6 +2085,16 @@ mod tests {
         assert_eq!(round_span(21_600), ROUND_SECS, "never more than a day");
         assert_eq!(round_span(86_400), ROUND_SECS);
         assert!(thins_for(900) && thins_for(3_600) && thins_for(60));
+        // A stuck pot round waits hours, not a week; nothing else changes.
+        let mut l = <Ladder as bytemuck::Zeroable>::zeroed();
+        l.opens_at = 0;
+        l.settles_at = 3_600;
+        assert_eq!(void_wait(&l), VOID_FALLBACK_SECS, "own vault: a week");
+        l.vault_mode = VAULT_SHARED;
+        let pot = if cfg!(feature = "mainnet") { VOID_FALLBACK_SECS } else { crate::state::house::POT_VOID_FALLBACK_SECS };
+        assert_eq!(void_wait(&l), pot);
+        l.settles_at = ROUND_SECS;
+        assert_eq!(void_wait(&l), VOID_FALLBACK_SECS, "a daily house round: a week");
         assert!(!thins_for(0) && !thins_for(86_400), "daily rounds keep their depth");
 
         // A fifteen-minute series funded well ahead: round i opens exactly at

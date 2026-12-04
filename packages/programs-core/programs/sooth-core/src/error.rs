@@ -129,4 +129,10 @@ pub enum SoothCoreError {
     SeriesNotSeedable,
     #[msg("A posted price may be closed only once it is too old to post again")]
     PostedTooYoung,
+    #[msg("This pot lost a fifth of its value from its peak: no new rounds until the protocol rearms it")]
+    HousePaused,
+    #[msg("This house funds several rounds at once: collect each with house_collect_round")]
+    HouseMultiOnly,
+    #[msg("The pot drains once a day: no round may close in the hour after the drain, nor start before the pot has drained")]
+    HouseInDrain,
 }

@@ -250,6 +250,8 @@ function daysOf(coin, from, to) {
 // background, and each answer ranks from the last scoring.
 // The usage counts are taken from the same read.
 let scored = null, scoredAt = 0, stats = null;
+/** Our own wallets for the board; a bad LEDGER_OPERATORS only costs the marks (the stats say why). */
+const operatorsOrNone = () => { try { return loadOperators(); } catch { return new Map(); } };
 function rescore() {
   const t = Date.now();
   const walletRows = store.walletRows();
@@ -265,7 +267,7 @@ function board(coin, days, limit, week) {
   const head = store.getKv("head"), bf = store.getKv("backfill");
   const w = week === null ? null : weekOf(week, scoredAt);
   const span = w ? { since: w.from, until: w.to } : { since: days ? scoredAt - days * 86_400 : SEASON.from };
-  return { ...rankBoard(scored, { bots: loadBots(), coin, limit, ...span }), days, week: w, season: coin === ALL ? SEASON.name : undefined, scoredAt, indexed: { through: head?.time ?? null, complete: !!bf?.done } };
+  return { ...rankBoard(scored, { bots: loadBots(), operators: operatorsOrNone(), coin, limit, ...span }), days, week: w, season: coin === ALL ? SEASON.name : undefined, scoredAt, indexed: { through: head?.time ?? null, complete: !!bf?.done } };
 }
 
 const server = http.createServer((req, res) => {
