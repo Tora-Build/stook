@@ -1,12 +1,7 @@
-// Box Rush, the pure part: rounds in, a grid of boxes out. No React, no
-// fetches, no relative imports, so `node src/lib/rushGrid.check.ts` can run it.
-//
-// Columns are rounds (soonest close on the left). Rows are absolute price
-// bands around the live price, the same for every column. Each round has its
-// own p0 and band width, so a box takes the round's bins whose middle price
-// falls inside the box's price range. The two outer rows are open ended
-// (above / below), so every bin of a round lands in exactly one box and a
-// column's chances add up to 1.
+// The 15-minute rounds, the pure part: a round as the page reads it, its bins
+// in dollars, a spend quoted without a wallet, and made-up rounds for
+// ?mock=1. No React, no fetches, no relative imports, so
+// `node src/lib/rushGrid.check.ts` can run it.
 import { stook } from "@sooth/sdk-solana";
 
 const BINS = stook.BINS;
@@ -31,35 +26,6 @@ export interface RushRound {
   settledBin: number | null;
 }
 
-export interface RowBand {
-  /** Bottom edge in dollars; -Infinity on the bottom row. */
-  lo: number;
-  /** Top edge in dollars; Infinity on the top row. */
-  hi: number;
-}
-
-export interface Box {
-  /** The round's bins inside the box, or null when no bin falls in it. */
-  bins: [number, number] | null;
-  /** The call that pays one share on each of those bins. */
-  shape: stook.Shape | null;
-  /** The round's chance that it closes in this box. */
-  chance: number;
-  /** 0..1: this box's chance against the column's most likely box. */
-  heat: number;
-}
-
-export interface RushGrid {
-  /** Top row first. */
-  rows: RowBand[];
-  /** Dollar height of an inner row. */
-  width: number;
-  /** cells[row][col], top row first, columns as given. */
-  cells: Box[][];
-  /** Where the live price sits, 0 at the top of the grid and 1 at the bottom; null off the inner rows. */
-  liveAt: number | null;
-}
-
 /** The round's middle price of bin `i` in dollars. Tails sit just past the edges. */
 export function binMid(r: Pick<RushRound, "p0" | "stepBps">, i: number): number {
   const s = r.stepBps / 10_000, k = i - BINS / 2;
@@ -76,14 +42,6 @@ export function binsRange(r: Pick<RushRound, "p0" | "stepBps">, a: number, b: nu
   return [lo, hi];
 }
 
-/** The smallest 1, 2, 2.5 or 5 × 10ⁿ at or above v. */
-export function niceCeil(v: number): number {
-  if (!(v > 0) || !Number.isFinite(v)) return 1;
-  const e = 10 ** Math.floor(Math.log10(v));
-  for (const m of [1, 2, 2.5, 5, 10]) if (m * e >= v * (1 - 1e-9)) return m * e;
-  return 10 * e;
-}
-
 /** A round's spread in dollars: the standard deviation of its curve. */
 export function spreadUsd(r: RushRound): number {
   let m = 0, v = 0;
@@ -91,59 +49,6 @@ export function spreadUsd(r: RushRound): number {
   for (let i = 0; i < BINS; i++) v += (i - m) ** 2 * (r.probs[i] ?? 0);
   return Math.sqrt(v) * (r.stepBps / 10_000) * r.p0;
 }
-
-const live = (r: RushRound) => r.p0 > 0 && r.stepBps > 0 && r.probs.length === BINS;
-
-/**
- * The grid. `rows` counts every row, the two open-ended ones included (at
- * least 3). The inner rows cover about ±2 spreads of the widest round, in a
- * round dollar step no narrower than any round's band, so every inner box
- * holds at least one bin. Row edges sit on multiples of the step, so the
- * boxes stay put while the price moves inside a row.
- */
-export function buildRushGrid(o: { rounds: RushRound[]; price: number; rows?: number; width?: number }): RushGrid {
-  const N = Math.max(3, o.rows ?? 9), inner = N - 2;
-  const ready = o.rounds.filter(live);
-  let width = o.width ?? 0;
-  if (!(width > 0)) {
-    const spread = Math.max(0, ...ready.map(spreadUsd));
-    // The widest band in view, measured where the grid ends: bands grow with price.
-    const band = Math.max(0, ...ready.map((r) => r.p0 * (Math.exp(r.stepBps / 10_000) - 1) * Math.exp((r.stepBps / 10_000) * inner)));
-    width = niceCeil(Math.max((4 * spread) / inner, band * 1.02, o.price * 1e-4));
-  }
-  const base = Math.floor(o.price / width) * width - Math.floor(inner / 2) * width;
-  // Bottom to top first, then flipped so the top row comes first.
-  const up: RowBand[] = [{ lo: -Infinity, hi: base }];
-  for (let k = 0; k < inner; k++) up.push({ lo: base + k * width, hi: base + (k + 1) * width });
-  up.push({ lo: base + inner * width, hi: Infinity });
-  const rows = up.slice().reverse();
-
-  const cells: Box[][] = rows.map(() => []);
-  for (const r of o.rounds) {
-    const col: Box[] = rows.map((band) => {
-      if (!live(r)) return { bins: null, shape: null, chance: 0, heat: 0 };
-      let a = -1, b = -1;
-      for (let i = 0; i < BINS; i++) { const m = binMid(r, i); if (m >= band.lo && m < band.hi) { if (a < 0) a = i; b = i; } }
-      if (a < 0) return { bins: null, shape: null, chance: 0, heat: 0 };
-      let p = 0;
-      for (let i = a; i <= b; i++) p += r.probs[i] ?? 0;
-      return { bins: [a, b] as [number, number], shape: stook.band(a, b), chance: p, heat: 0 };
-    });
-    const top = Math.max(1e-12, ...col.map((c) => c.chance));
-    col.forEach((c, k) => { c.heat = c.chance / top; cells[k]!.push(c); });
-  }
-  const lo = base, hi = base + inner * width;
-  const liveAt = o.price >= lo && o.price < hi ? (1 + (hi - o.price) / width) / N : null;
-  return { rows, width, cells, liveAt };
-}
-
-/** The row whose box holds bin `bin` of column `col`, or -1. */
-export function rowOfBin(g: RushGrid, col: number, bin: number): number {
-  return g.cells.findIndex((row) => { const b = row[col]?.bins; return !!b && bin >= b[0] && bin <= b[1]; });
-}
-
-/** Whether a held call overlaps the box. */
-export const touches = (box: Box, s: stook.Shape) => !!box.bins && s.lo <= box.bins[1] && s.hi >= box.bins[0];
 
 // ── a spend, quoted without a wallet (mock mode, checks) ────────────────────
 

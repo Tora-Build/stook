@@ -1,17 +1,18 @@
 // The Cone in practice mode (dev builds only): made-up rounds from the same
-// smooth fake ZEC as Box Rush, a fast clock, made-up ghosts, and a finished
+// smooth fake ZEC as the 15-minute rounds, a fast clock, made-up ghosts, and a finished
 // line to show the reveal.
 //   ?mock=1   practice
 //   ?mock=2   practice, results stay on screen
 //   ?mock=3   fast clock: 1 minute = 1 second
 //   ?mock=result / ?mock=perfect   a finished line, played back
 //   ?mock=soon / ?mock=loading   the warming-up and loading states
-import type { RushCol, RushData } from "../../hooks/useRush";
+import type { HeldCall, RushCol, RushData } from "../../hooks/useRush";
 import { buildCone } from "../../lib/cone";
 import { MOCK_USD, mockPrice, mockRound, quoteSpend, spreadUsd, type RushRound } from "../../lib/rushGrid";
 import { bandFor, snapPrice } from "./pathApi";
 import type { Pt } from "./engine";
 import type { GhostLine, PlacedLine } from "./model";
+import type { SavedLine } from "./yours";
 
 export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading";
 
@@ -104,4 +105,33 @@ export function mockFinished(now: number, perfect: boolean): { line: PlacedLine;
     line: { id: `mock-done-${idx[0]}`, placedAt, start, sure: 0.7, legs, cone, sigs: [], collected: false },
     truth: mockHistory(placedAt - 900, idx[3]! * 900 + 30, 10),
   };
+}
+
+/**
+ * Practice "Your lines", fixed at page load: an older line with a void, a
+ * hit, a miss and one point still open; a fresh line over the next four
+ * closes; and one 15-minute call that is not part of a line.
+ */
+export function mockYours(now: number): { saved: SavedLine[]; held: Record<string, HeldCall[]>; voids: string[] } {
+  const past = Math.floor(now / 900), held: Record<string, HeldCall[]> = {};
+  const usd1 = BigInt(Math.round(1 / MOCK_USD)) * 10n ** 9n;
+  const add = (i: number, placedAt: number, price: number, c: number, spend = usd1) => {
+    const r = mockRound(i, placedAt), b = bandFor(r, price, c), q = quoteSpend(r.quote, b.shape, spend, placedAt);
+    const key = `pos-${r.key}-${b.bins[0]}-${b.bins[1]}`;
+    (held[r.key] ??= []).push({ key, shape: b.shape, shares: q?.shares ?? 0n, paid: q?.cost ?? spend });
+    return { key: r.key, roundIndex: i, bins: b.bins, price: snapPrice(r, price), settlesAt: r.settlesAt };
+  };
+  // Placed before the round two closes ago locked: its rounds are past-2 .. past+1.
+  const aAt = (past - 2) * 900 - 900, aRounds = [past - 2, past - 1, past, past + 1];
+  const aLegs = aRounds.map((i, k) => {
+    const r = mockRound(i, aAt), close = mockPrice(i * 900), s = spreadUsd(r);
+    // k 1 hits (near the close), k 2 misses (far above), k 3 is still open.
+    const price = k === 1 ? close + 0.1 * s : k === 2 ? close + 2.8 * s : k === 3 ? mockPrice(now) + 0.2 * s : close;
+    return add(i, aAt, price, 0.7);
+  });
+  const bAt = now - 240, bRounds = [past + 1, past + 2, past + 3, past + 4];
+  const bLegs = bRounds.map((i, k) => add(i, bAt, mockPrice(bAt) * (1 + (k - 1) * 0.0015), 0.7, usd1 * 2n));
+  add(past + 3, now - 600, mockPrice(now) * 1.006, 0.35, usd1 * 5n);
+  const line = (id: string, placedAt: number, legs: SavedLine["legs"]): SavedLine => ({ id, wallet: "practice", placedAt, start: { t: placedAt, p: mockPrice(placedAt) }, sure: 0.7, sigs: [], legs });
+  return { saved: [line("mock-line-a", aAt, aLegs), line("mock-line-b", bAt, bLegs)], held, voids: [mockRound(past - 2, now).key] };
 }

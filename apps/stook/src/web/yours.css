@@ -380,3 +380,28 @@
   .yours-acts li > span:first-child { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .yours-skel i, .yours-tile-skel i, .yours-skel-line, .yours-art-coins { animation: none; } .yours-tile-link { transition: none; } }
+
+/* Your lines: the 15-minute calls from The Cone, one row per line. */
+.yours-lines { margin: 0 0 32px; }
+.yours-lines-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.yours-lines-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.4px; }
+.yours-lines-intro { margin: 4px 0 16px; font-size: 14px; max-width: 60ch; }
+.yours-lines-list { display: grid; gap: 12px; }
+.yours-lines-list .fold-in { display: grid; gap: 12px; }
+.yours-lines-more { margin-top: 8px; }
+.yours-line { padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.yours-line-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.yours-line-top b { font-size: 16px; }
+.yours-line-status { font-size: 13px; font-weight: 700; color: var(--ink2); white-space: nowrap; }
+.yours-line-legs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.yours-leg { display: flex; align-items: center; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text2); min-width: 0; }
+.yours-leg i { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line2); }
+.yours-leg-live i { border-color: var(--now); background: var(--now-soft); }
+.yours-leg-waiting i { border-color: var(--ink3); }
+.yours-leg-hit i { border-color: var(--up); background: var(--up); }
+.yours-leg-miss i { border-color: var(--line2); background: var(--line2); }
+.yours-leg-void i { border-color: var(--ink3); border-style: dashed; }
+.yours-leg-gone { opacity: 0.55; }
+.yours-line-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+.yours-line-acts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+@media (min-width: 1024px) { .yours-lines-list, .yours-lines-list .fold-in { grid-template-columns: repeat(3, minmax(0, 1fr)); } .yours-lines-list .fold { grid-column: 1 / -1; } }

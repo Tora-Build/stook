@@ -1,4 +1,4 @@
-// Box Rush: ZCAT's 15-minute series. It settles on ZEC's CoinGecko price,
+// The Cone's rounds: ZCAT's 15-minute series. It settles on ZEC's CoinGecko price,
 // posted on chain (`coingecko:zcash`). A round trades for about an hour, and
 // a new one opens every 15 minutes, so four rounds take calls at once. The
 // daily tables (lib/coins) are not touched: this is a second series on the
@@ -12,16 +12,9 @@ export const RUSH = {
   coin: "ZCAT",
   /** The CoinGecko coin the rounds settle on. */
   coinId: "zcash",
-  /** What the price is called on the page. */
-  anchor: "ZEC",
-  dp: 2,
   periodSecs: 900,
-  /** Closes shown at once. */
+  /** Rounds taking calls at once. */
   columns: 4,
-  /** How long a settled column stays to show its result. */
-  resultSecs: 8,
-  /** Spends offered in the sheet, in dollars. */
-  spends: [1, 5, 20] as const,
 } as const;
 
 export const rushCoin: Coin = COINS.find((c) => c.symbol === RUSH.coin)!;

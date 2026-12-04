@@ -1,4 +1,4 @@
-// Box Rush on LiteSVM: a fifteen-minute series on posted CoinGecko prices.
+// The 15-minute rounds on LiteSVM: a fifteen-minute series on posted CoinGecko prices.
 // Each round trades an hour, so four overlap; a round funded ahead opens at
 // the close of the round four before it, on that close's posted price, so
 // one account settles one round and opens the next. Short rounds thin toward
@@ -21,7 +21,7 @@ const FEED = L.postedFeedId("zcash"), UNIT = 1_000_000n, P0 = 88_000_000_000n, P
 // A whole quarter hour, far enough past the warm-up.
 const T = 1_780_598_700n;
 
-describe("Box Rush: a fifteen-minute series", () => {
+describe("The Cone: a fifteen-minute series", () => {
   it("overlaps four hour-long rounds, chains a settle and an open on one posted price, and closes the price after eight days", async () => {
     const svm = new LiteSVM().withSigverify(false);
     svm.addProgramFromFile(PROGRAM.toBase58() as any, SO);

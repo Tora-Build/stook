@@ -275,6 +275,66 @@
   .cone-seg { background: var(--bg2); }
 }
 
+/* ── your lines ────────────────────────────────────────────────────────── */
+.cone-lines { padding: 16px; border-radius: 16px; }
+.cone-lines-top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cone-lines-top h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.cone-lines-n { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; background: var(--now-soft); color: var(--now); font-size: 12px; font-weight: 800; }
+.cone-lines .cone-dim { line-height: 1.4; }
+.cone-yl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cone-yl { border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); overflow: hidden; transition: border-color .2s; }
+.cone-yl.on { border-color: color-mix(in srgb, var(--now) 60%, var(--line)); }
+.cone-yl-head { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; background: transparent; color: var(--text); font-family: var(--sans); text-align: left; cursor: pointer; }
+.cone-yl-head:hover { background: color-mix(in srgb, var(--now) 6%, transparent); }
+.cone-yl-head:focus-visible { outline: 2px solid var(--now); outline-offset: -2px; }
+.cone-yl-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cone-yl-name b, .cone-yl-sum b { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cone-yl-name small, .cone-yl-sum small { font-size: 11px; font-weight: 600; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cone-yl.on .cone-yl-name small { color: var(--now); }
+.cone-yl-sum { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.cone-spark { flex: none; overflow: visible; }
+.cone-spark path { fill: none; stroke: var(--you); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; opacity: .8; }
+.cone-spark line.b { stroke: var(--you); stroke-width: 3; stroke-linecap: round; opacity: .22; }
+.cone-spark circle { fill: var(--card); stroke: var(--you); stroke-width: 1.5; }
+.cone-spark circle.start { fill: var(--text); stroke: none; }
+.cone-spark circle.hit { fill: var(--hit); stroke: var(--hit); }
+.cone-spark circle.miss { stroke: var(--miss); }
+.cone-spark circle.void { stroke: var(--ink3); stroke-dasharray: 2 1.5; }
+.cone-spark circle.locked, .cone-spark circle.waiting { fill: color-mix(in srgb, var(--you) 35%, var(--card)); }
+
+.cone-yl-pts { list-style: none; margin: 0; padding: 0 10px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.cone-yp { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto 52px; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line); }
+.cone-yp:last-child { border-bottom: 0; }
+.cone-yp-t { font-size: 12px; font-weight: 800; color: var(--ink2); }
+.cone-yp-r { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cone-yp-range { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cone-yp-r em { font-style: normal; font-size: 11px; font-weight: 700; color: var(--ink3); }
+.cone-yp.s-open .cone-yp-r em { color: var(--now); }
+.cone-yp.s-hit .cone-yp-r em { color: var(--up); }
+.cone-yp.s-miss .cone-yp-r em { color: var(--down); }
+.cone-yp.s-waiting .cone-yp-r em, .cone-yp.s-locked .cone-yp-r em { color: var(--gold-text); }
+.cone-yp-v { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
+.cone-yp-v b { font-size: 13px; font-weight: 800; }
+.cone-yp-v b.up { color: var(--up); } .cone-yp-v b.down { color: var(--down); }
+.cone-yp-v small { font-size: 10.5px; font-weight: 600; color: var(--ink3); white-space: nowrap; }
+.cone-yp-sell { height: 32px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 8px; background: var(--card); color: var(--text); font: 700 12px var(--sans); cursor: pointer; white-space: nowrap; }
+.cone-yp-sell:hover:not(:disabled) { border-color: var(--now); color: var(--now); }
+.cone-yp-sell:disabled { opacity: .4; cursor: not-allowed; }
+.cone-yp-sell.armed, .cone-yl-acts .btn.armed { border-color: var(--down); color: var(--down); background: var(--down-soft); }
+.cone-yp-sell-gap { width: 1px; }
+.cone-yl-total { margin: 0; padding: 8px 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.cone-yl-total b { color: var(--text); font-weight: 800; margin-left: 4px; }
+.cone-yl-acts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 10px 10px; }
+.cone-yl-acts .btn { flex: 1 1 auto; height: 40px; padding: 0 12px; font-size: 13px; }
+@media (max-width: 370px) { .cone-yp { grid-template-columns: 34px minmax(0, 1fr) auto 46px; gap: 6px; } .cone-spark { display: none; } }
+
+/* The dock before a line: a quiet prompt, not a dead button. */
+.cone-dock-empty { display: none; margin: 0 0 10px; flex-direction: column; gap: 2px; }
+.cone-dock-empty b { font-size: 16px; font-weight: 800; }
+.cone-dock-empty span { font-size: 13px; color: var(--ink2); }
+.cone-go.idle:disabled { background: transparent; color: var(--ink2); border: 1px dashed var(--line2); box-shadow: none; opacity: 1; cursor: default; }
+@media (min-width: 1024px) { .cone-dock-empty { display: flex; } .cone-go.idle:disabled { height: 44px; font-size: 14px; } }
+
 /* ── ghost race and how it works ──────────────────────────────────────── */
 .cone-ghosts, .cone-how { padding: 16px; border-radius: 16px; }
 .cone-ghosts h2, .cone-how h2 { margin: 0; font-size: 18px; font-weight: 800; }
@@ -295,7 +355,18 @@
 .cone-gscore { margin-left: auto; font-size: 13px; font-weight: 800; }
 .cone-race { height: 28px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 8px; background: transparent; color: var(--text); font: 700 11px var(--sans); cursor: pointer; white-space: nowrap; }
 .cone-race:hover { border-color: var(--now); color: var(--now); }
-.cone-how ol { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink2); }
+.cone-ghosts.compact { padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
+.cone-ghosts.compact h2 { font-size: 15px; }
+.cone-how { padding: 0; }
+.cone-how summary { list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 16px; cursor: pointer; }
+.cone-how summary::-webkit-details-marker { display: none; }
+.cone-how summary h2 { font-size: 15px; }
+.cone-how summary::after { content: "+"; font: 700 18px/1 var(--sans); color: var(--ink2); }
+.cone-how[open] summary::after { content: "−"; }
+.cone-how summary:focus-visible { outline: 2px solid var(--now); outline-offset: -2px; border-radius: 16px; }
+.cone-how[open] { padding-bottom: 16px; }
+.cone-how ol, .cone-how .cone-fine { margin-left: 16px; margin-right: 16px; }
+.cone-how ol { margin: 0 16px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--ink2); }
 .cone-fine { margin: 12px 0 0; font-size: 12px; color: var(--ink3); line-height: 1.5; }
 
 .cone-foot { margin-top: 20px; font-size: 12px; color: var(--ink3); }

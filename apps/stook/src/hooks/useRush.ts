@@ -1,4 +1,4 @@
-// Box Rush's data: the series, its last close and next four rounds, the live
+// The 15-minute rounds' data: the series, its last close and next four rounds, the live
 // ZEC price and your calls in those rounds. Or, with ?mock=1 in a dev build,
 // made-up rounds that move with the clock.
 import { useMemo } from "react";

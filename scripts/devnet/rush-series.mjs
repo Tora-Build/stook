@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Box Rush: make the 15-minute ZCAT series (protocol authority). Its feed is
+// The Cone: make the 15-minute ZCAT series (protocol authority). Its feed is
 // CoinGecko's zcash price. The keeper makes and funds its rounds when the
 // series key is in RUSH_SERIES (infra/ladder-crank).
 //

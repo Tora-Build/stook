@@ -130,7 +130,7 @@ export interface PathQuote {
 }
 
 /** The round's quoting terms: the live ladder, or the mock round's. */
-type Terms = QuoteRound & { thins?: boolean };
+export type Terms = QuoteRound & { thins?: boolean };
 const termsOf = (c: RushCol): Terms | null => c.ladder ?? c.mock ?? null;
 
 /**
@@ -265,6 +265,40 @@ export function linesFromHeld(cols: RushCol[]): HeldLine[] {
     out.push({ id: got.map((g) => g.h.key).join("+"), legs: got.map((g) => ({ roundIndex: g.roundIndex, shape: g.h.shape, shares: g.h.shares, paid: g.h.paid })) });
   }
   return out;
+}
+
+/** One held call to sell: its round's quoting terms and the shares held (positive). */
+export interface SellLeg { ladder: string; terms: Terms; shape: stook.Shape; shares: bigint }
+export interface SellQuote {
+  ladder: string; shape: stook.Shape;
+  /** Negative: a sale, as tradeLadderIx takes it. */
+  shares: bigint;
+  /** What lands in the wallet at the quote, the trade fee and the coin's transfer fee taken. */
+  get: bigint;
+  /** The least the sale may land (Ticket's sell rule): minNetOf(total, [fee in force]), 0.5% under. */
+  limit: bigint;
+}
+export interface SellPlan { legs: SellQuote[]; get: bigint; limit: bigint; computeUnits: number }
+
+/**
+ * Quote selling every leg at `now`, in order, as one transaction runs them:
+ * two sales in the same round see the curve the first one left. A leg that
+ * cannot be quoted (nothing held, a closed curve) is left out. Pure.
+ */
+export function quoteSells(legs: SellLeg[], now: number, fee?: stook.TransferFee): SellPlan {
+  const t = BigInt(now), curves = new Map<string, stook.Curve>(), out: SellQuote[] = [];
+  for (const l of legs) {
+    if (l.shares <= 0n || l.terms.b <= 0n) continue;
+    const m = { curve: curves.get(l.ladder) ?? l.terms.curve, b: stook.depthAt(l.terms, t), feeBps: stook.feeBpsAt(l.terms, t), decimals: l.terms.decimals };
+    let q: stook.TradeQuote;
+    try { q = stook.quoteTrade(m, l.shape, -l.shares); } catch { continue; }
+    curves.set(l.ladder, q.curve);
+    out.push({ ladder: l.ladder, shape: l.shape, shares: -l.shares, get: stook.netOf(q.total, fee), limit: stook.minNetOf(q.total, [fee]) });
+  }
+  return {
+    legs: out, get: out.reduce((s, l) => s + l.get, 0n), limit: out.reduce((s, l) => s + l.limit, 0n),
+    computeUnits: pathComputeUnits(out.map((l) => l.shape)),
+  };
 }
 
 /** The compute to request for the path: each trade's estimate plus room for the account create, capped. */

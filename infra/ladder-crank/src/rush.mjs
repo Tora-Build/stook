@@ -1,4 +1,4 @@
-// Box Rush: short series (e.g. 15-minute ZCAT) whose rounds the keeper funds
+// The Cone's rounds: short series (e.g. 15-minute ZCAT) whose rounds the keeper funds
 // itself, with no house. Pure helpers, kept apart so the keeper's I/O in
 // index.mjs stays readable and the tests can check the arithmetic alone.
 //

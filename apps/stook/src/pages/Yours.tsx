@@ -24,6 +24,7 @@ import { HouseShelf } from "../components/yours/HouseShelf";
 import { Empty, FirstSteps, Invite, Skeleton, Trouble } from "../components/yours/Invite";
 import { useStakes } from "../components/yours/useStakes";
 import { PixelCall, PixelCoins } from "../components/yours/art";
+import { YourLines, groupLines, groupLive, groupReady, quickOf, quickSeries } from "../components/yours/Lines";
 import { addTo, symOf, value, type Pot } from "../components/yours/model";
 
 type Tab = "calls" | "collect" | "house" | "history";
@@ -70,6 +71,13 @@ export function Yours() {
   // and "Collect all" collects these, whatever the filters show.
   const finished = collectPlan(rounds);
   const running = rounds.filter((h) => !finished.includes(h));
+  // The 15-minute rounds (The Cone, 96 a day) stay out of the daily lists:
+  // they show as "Your lines", one row per line.
+  const isQuick = useMemo(() => quickOf(quickSeries()), []);
+  const daily = (h: (typeof rounds)[number]) => !isQuick(h);
+  const lineGroups = useMemo(() => (publicKey ? groupLines(rounds.filter(isQuick), acct, now) : []), [rounds, acct, now, isQuick, publicKey]);
+  const quickFinished = finished.filter(isQuick);
+  const liveLines = lineGroups.filter(groupLive), readyLines = lineGroups.filter((g) => groupReady(g, quickFinished));
 
   // The coin filter, for every tab but History (which has its own).
   // A pick that no longer matches anything held (all of it collected, or
@@ -81,7 +89,7 @@ export function Yours() {
   const pass = (sym: string) => coinF === "all" || sym === coinF;
 
   // Open calls: every line still at work, newest bell last.
-  const calls = running.flatMap((h) => {
+  const calls = running.filter(daily).flatMap((h) => {
     const c = coinByMint(h.ladder.quoteMint), v = value(h, now, c ? anchorOf(c).dp : 2);
     return v.lines.filter((x) => x.kind === "line").map((line) => ({ h, line, sym: c?.symbol ?? "tokens" }));
   }).sort((a, b) => order(a.h, now) - order(b.h, now));
@@ -111,12 +119,12 @@ export function Yours() {
       net = { pot, rounds: t.rounds, waiting: t.results?.unclaimed ?? 0 };
     }
     const bells = running.map((h) => Number(h.ladder.settlesAt)).filter((x) => x > now);
-    return { nextBell: calls.length && bells.length ? Math.min(...bells) : null, calls: calls.length, ready, readyRounds: finished.length, worth, paid, held: calls.filter((x) => x.line.value === null).length, house, stakes: stakes.length, net };
+    return { nextBell: (calls.length || liveLines.length) && bells.length ? Math.min(...bells) : null, calls: calls.length + liveLines.length, ready, readyRounds: finished.length, worth, paid, held: calls.filter((x) => x.line.value === null).length, house, stakes: stakes.length, net };
   })() : null;
 
   // Tabs, in the address (?tab=). With none picked, open where the money is.
   const picked = params.get("tab") as Tab | null;
-  const auto: Tab = finished.length ? "collect" : calls.length ? "calls" : stakes.length || running.some((h) => h.tranches.length) ? "house" : "calls";
+  const auto: Tab = finished.length ? "collect" : calls.length || liveLines.length ? "calls" : stakes.length || running.some((h) => h.tranches.length) ? "house" : "calls";
   const tab: Tab = picked && TABS.includes(picked) ? picked : auto;
   const setTab = (t: Tab) => {
     const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true });
@@ -129,9 +137,8 @@ export function Yours() {
   const qc = useQueryClient();
   const sendCollect = useSend("Collected"), sendRefund = useSend("Refunded");
   const [progress, setProgress] = useState<[number, number] | null>(null);
-  const collectAll = async () => {
+  const collectAll = async (plan: typeof finished = finished) => {
     if (!own || !wallet) return;
-    const plan = finished;
     for (let n = 0; n < plan.length; n++) {
       setProgress([n + 1, plan.length]);
       const h = plan[n]!, send = h.ladder.status === "void" ? sendRefund : sendCollect;
@@ -144,12 +151,16 @@ export function Yours() {
     setProgress(null);
   };
 
-  const slip = slipOf(finished.filter((h) => pass(symOf(h))), now, rates);
+  const dailyFinished = finished.filter(daily);
+  const slip = slipOf(dailyFinished.filter((h) => pass(symOf(h))), now, rates);
+  const quickSym = lineGroups.find((g) => g.legs.some((l) => l.h))?.legs.find((l) => l.h)?.h;
+  const linesShown = !quickSym || pass(symOf(quickSym));
+  const lines = (list: typeof lineGroups) => linesShown && <YourLines groups={list} finished={quickFinished} own={own} rate={quickSym ? rates[symOf(quickSym)] ?? null : null} busy={!!progress} onCollect={(plan) => void collectAll(plan)} />;
   const shownCalls = calls.filter((x) => pass(x.sym));
   const houseRounds = running.filter((h) => pass(symOf(h)));
   const houseStakes = stakes.filter((s) => pass(s.coin.symbol));
   const houseCount = stakes.length + running.filter((h) => h.tranches.length).length;
-  const count: Record<Tab, number | null> = { calls: calls.length, collect: finished.length, house: houseCount, history: totals.data?.rounds ?? null };
+  const count: Record<Tab, number | null> = { calls: calls.length + liveLines.length, collect: dailyFinished.length + readyLines.length, house: houseCount, history: totals.data?.rounds ?? null };
   const LABEL: Record<Tab, string> = { calls: "Open calls", collect: "Ready to collect", house: "In the house", history: "History" };
 
   const empty = publicKey && !holdings.isLoading && !holdings.isError && rounds.length === 0 && stakes.length === 0 && !stakesQ.isLoading;
@@ -181,12 +192,14 @@ export function Yours() {
             {tab !== "history" && !empty && !(tab === "house" && !houseCount) && <p className="yours-intro dim">{INTRO[tab]}</p>}
             {tab === "history" ? <History wallet={publicKey} own={own} onCollect={() => setTab("collect")} />
               : empty ? <FirstSteps />
-              : tab === "calls" ? (shownCalls.length
+              : tab === "calls" ? <>{lines(liveLines)}{shownCalls.length
                 ? <div className="yours-grid">{shownCalls.map((x) => <CallCard key={x.line.key} h={x.h} line={x.line} now={now} rate={rates[x.sym] ?? null} />)}</div>
-                : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls running" : `No $${coinF} calls running`} line="Pick a table and call where today's price closes. The closer you are, the more it pays." to="/#floor" cta="Pick a table" />)
-              : tab === "collect" ? (slip.length
-                ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll()} />
-                : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in rings its bell, what it pays waits here until you collect it." to="/#floor" cta={calls.length ? "See your open calls" : "Pick a table"} onGo={calls.length ? () => setTab("calls") : undefined} />)
+                : linesShown && liveLines.length ? null
+                : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls running" : `No $${coinF} calls running`} line="Pick a table and call where today's price closes. The closer you are, the more it pays." to="/#floor" cta="Pick a table" />}</>
+              : tab === "collect" ? <>{lines(readyLines)}{slip.length
+                ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(dailyFinished)} />
+                : linesShown && readyLines.length ? null
+                : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in rings its bell, what it pays waits here until you collect it." to="/#floor" cta={calls.length ? "See your open calls" : "Pick a table"} onGo={calls.length ? () => setTab("calls") : undefined} />}</>
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}
 
             {own && <TelegramBell wallet={acct} />}

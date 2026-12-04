@@ -1,13 +1,13 @@
 // The Cone: the crowd's forecast for ZEC over the next hour, drawn as a fan
 // from the four open 15-minute rounds. Swipe one line through it; one
 // signature places four calls, one per close. Each point pays on its own.
-// Same rounds, fees and payouts as Box Rush: only the way in is new.
+// Same 15-minute rounds, fees and payouts as before: only the way in is new.
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import "../web/cone.css";
-import { useRush, type RushData } from "../hooks/useRush";
-import { useSeries } from "../hooks/useChain";
+import { useRush, type HeldCall, type RushData } from "../hooks/useRush";
+import { useHoldings, useSeries } from "../hooks/useChain";
 import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
 import { rushSeries } from "../lib/rush";
 import { binMid, mockPrice, mockRound, type RushRound } from "../lib/rushGrid";
@@ -15,19 +15,21 @@ import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
 import type { ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, GhostDraw, Pt } from "../components/cone/engine";
-import { bandFor, cOf, snapPrice, SURE_C, quotePath, usdToBase, usePath, type PathPoint, type Sure, type SureName } from "../components/cone/pathApi";
-import { coneMock, makeClock, mockConeData, mockFinished, mockHistory } from "../components/cone/mock";
-import { bandMid, focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
+import { bandFor, cOf, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
+import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
+import { focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
 import { Bot, Dock, GhostRace, HowCone, Readout, ResultCard, type CellView, type DockProps } from "../components/cone/Parts";
 import { CollectButton } from "../components/cone/Collect";
 import { useGhosts } from "../components/cone/useGhosts";
+import { YourLines } from "../components/cone/Lines";
+import { placedOf, roundFromLadder, yourLines, type RoundHold, type SavedLine, type YourLine, type YourPoint } from "../components/cone/yours";
+import { stook } from "@sooth/sdk-solana";
 
 const EMPTY: DraftNode = { price: null, hollow: false, dropped: false };
 const HINT_KEY = "cone-hint-seen";
 const DRAFT_KEY = "cone-draft";
-/** Lines placed from this page, kept so a return visit rebuilds only those (not Box Rush calls). */
+/** Lines placed from this page, kept so a return visit rebuilds only those (not calls placed elsewhere). */
 const LINES_KEY = "cone-lines";
-interface SavedLine { id: string; wallet: string; placedAt: number; start: Pt; sure: number; sigs: string[]; legs: { key: string; roundIndex: number; bins: [number, number]; price: number; settlesAt: number }[] }
 const savedLines = (): SavedLine[] => { try { const v = JSON.parse(localStorage.getItem(LINES_KEY) ?? "[]") as SavedLine[]; return Array.isArray(v) ? v : []; } catch { return []; } };
 function saveLine(l: SavedLine, now: number) {
   // Keep two hours: a line lasts one.
@@ -39,6 +41,12 @@ const store = {
   set(k: string, v: string | null, local = false) { try { const s = local ? localStorage : sessionStorage; if (v === null) s.removeItem(k); else s.setItem(k, v); } catch { /* private mode */ } },
 };
 const usdShort = (v: number) => (Number.isInteger(v) ? `$${v}` : money(v));
+/** Practice calls held, by round key: a placed line, a sale and a collect change them. */
+type HeldBy = Record<string, HeldCall[]>;
+const addHeld = (by: HeldBy, round: string, c: HeldCall): HeldBy => {
+  const list = by[round] ?? [], was = list.find((x) => x.key === c.key);
+  return { ...by, [round]: was ? list.map((x) => (x === was ? { ...x, shares: x.shares + c.shares, paid: x.paid + c.paid } : x)) : [...list, c] };
+};
 /** The open gate rule: open, and at least 90 s before its lock. */
 const isOpen = (r: RushRound, now: number) => r.status === "open" && r.p0 > 0 && r.locksAt - now >= 90;
 const binOf = (r: RushRound, price: number) => Math.max(0, Math.min(63, Math.floor(Math.log(price / r.p0) / (r.stepBps / 10_000)) + 32));
@@ -66,7 +74,15 @@ export function Cone() {
   const clock = useMemo(() => makeClock(mock), [mock]);
   const now = useClock(clock, mock === 3 ? 250 : 1000);
   const live = useRush();
-  const data: RushData = useMemo(() => (practice ? mockConeData(now, mock) : live), [practice, now, mock, live]);
+  // Practice: made-up lines and calls of yours, so the panel has something to show.
+  const seed = useMemo(() => (practice ? mockYours(Math.floor(clock())) : null), [practice, clock]);
+  const [pHeld, setPHeld] = useState<HeldBy>(() => seed?.held ?? {});
+  const [pSaved, setPSaved] = useState<SavedLine[]>(() => seed?.saved ?? []);
+  const data: RushData = useMemo(() => {
+    if (!practice) return live;
+    const d = mockConeData(now, mock);
+    return { ...d, cols: d.cols.map((c) => ({ ...c, held: pHeld[c.round.key] ?? [] })) };
+  }, [practice, now, mock, live, pHeld]);
   const series = useSeries(practice ? null : rushSeries());
   const learned = mock === "soon" ? 12 : series.data?.observations ?? null;
 
@@ -87,7 +103,8 @@ export function Cone() {
   // Rounds seen, so a line can read its result after its round leaves the screen.
   const seenRounds = useRef(new Map<string, RushRound>());
   for (const c of data.cols) seenRounds.current.set(c.round.key, c.round);
-  const roundOf = useCallback((key: string, index: number): RushRound | null => (practice ? mockRound(index, now) : seenRounds.current.get(key) ?? null), [practice, now]);
+  const extraRounds = useRef(new Map<string, RushRound>());
+  const roundOf = useCallback((key: string, index: number): RushRound | null => extraRounds.current.get(key) ?? (practice ? mockRound(index, now) : seenRounds.current.get(key) ?? null), [practice, now]);
 
   // ── the four gates and the cone ────────────────────────────────────────────
   const cols = useMemo(() => data.cols.filter((c) => !c.past).slice(0, 4), [data.cols]);
@@ -126,7 +143,8 @@ export function Cone() {
   const [lines, setLines] = useState<PlacedLine[]>([]);
   const [drafting, setDrafting] = useState(true);
   const eng = useRef<ConeEngine | null>(null);
-  const wallet = useWallet().publicKey?.toBase58() ?? null;
+  const walletKey = useWallet().publicKey;
+  const wallet = walletKey?.toBase58() ?? null;
 
   const draftArr = useMemo(() => gates.map((g) => draftBy[g.roundIndex] ?? EMPTY), [gates, draftBy]);
   const hasDraft = drafting && draftArr.some((d) => d.price !== null);
@@ -185,31 +203,78 @@ export function Cone() {
     return out;
   }, [points, spendPerPoint, dropped, Math.floor(now / 5)]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── lines you placed ───────────────────────────────────────────────────────
-  const active = !drafting ? lines[lines.length - 1] ?? null : null;
+  // ── your lines: saved lines matched to the calls still held ──────────────
+  const holdings = useHoldings(practice ? null : walletKey ?? null);
+  const seriesKey = useMemo(() => (practice ? null : rushSeries()), [practice]);
+  const [savedTick, setSavedTick] = useState(0);
+  const saved = useMemo(() => (practice ? pSaved : wallet ? savedLines().filter((x) => x.wallet === wallet) : []), [practice, pSaved, wallet, savedTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const holds: RoundHold[] | null = useMemo(() => {
+    const out: RoundHold[] = data.cols.map((c) => ({ round: c.round, terms: c.ladder ?? c.mock ?? null, held: c.held }));
+    const seen = new Set(out.map((h) => h.round.key));
+    if (practice) {
+      for (const [key, held] of Object.entries(pHeld)) {
+        if (seen.has(key) || !held.length) continue;
+        const r = mockRound(Number(key.slice(5)), now);
+        out.push({ round: seed?.voids.includes(key) ? { ...r, status: "void", settledBin: null } : r, terms: null, held });
+      }
+    } else {
+      if (!wallet) return [];
+      if (!holdings.data) return null;
+      for (const h of holdings.data) {
+        const k = h.pubkey.toBase58();
+        if (seen.has(k) || !seriesKey || !h.ladder.series.equals(seriesKey)) continue;
+        const held = h.positions.filter((r) => r.position.shares > 0n).map((r) => ({ key: r.pubkey.toBase58(), shape: r.position.shape, shares: r.position.shares, paid: r.position.netPaid }));
+        if (held.length) out.push({ round: roundFromLadder(k, h.ladder), terms: null, held });
+      }
+    }
+    for (const h of out) extraRounds.current.set(h.round.key, h.round);
+    return out;
+  }, [data.cols, practice, pHeld, now, seed, wallet, holdings.data, seriesKey]);
+  const mine: YourLine[] | null = useMemo(() => (holds ? yourLines(saved, holds, now, practice ? undefined : data.transferFee) : null), [holds, saved, now, practice, data.transferFee]);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const focusLine = useMemo(() => {
+    if (!focusId) return null;
+    const own = lines.find((l) => l.id === focusId);
+    if (own) return own;
+    const m = mine?.find((l) => l.id === focusId);
+    return m ? placedOf(m, truthAt) : null;
+  }, [focusId, lines, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  const active = !drafting ? focusLine ?? lines[lines.length - 1] ?? null : null;
   const resultsOf = useCallback((l: PlacedLine): LegResult[] => l.legs.map((leg) => legResult(leg, roundOf(leg.key, leg.roundIndex), now, truthAt(leg.settlesAt), usdOf)), [roundOf, now, truthAt, usdOf]);
   const results = useMemo(() => (active ? resultsOf(active) : null), [active, resultsOf]);
   const score = useMemo(() => (active && results ? scoreLine(active, results) : null), [active, results]);
 
-  // Returning mid-hour: rebuild the lines this wallet placed here (saved at place time), from the calls still held
-  // on chain, with no entry animation. Box Rush calls are never read as a line.
+  // Returning mid-hour: the newest line still in play goes on the chart, with no entry animation.
   const rebuilt = useRef<string | null>(null);
   useEffect(() => {
-    if (practice || !wallet || rebuilt.current === wallet || data.state !== "ready" || lines.length || !price) return;
-    rebuilt.current = wallet;
-    const back = savedLines().filter((s) => s.wallet === wallet && Math.max(...s.legs.map((g) => g.settlesAt)) > now - 600).flatMap((s): PlacedLine[] => {
-      const legs = s.legs.flatMap((g) => {
-        const c = data.cols.find((x) => x.round.key === g.key);
-        const h = c?.held.find((x) => x.shape.h === 1 && x.shares > 0n && x.shape.lo === g.bins[0] && x.shape.hi === g.bins[1]);
-        if (!c || !h) return [];
-        const r = c.round, [a, b] = g.bins, b2 = bandFor(r, bandMid(r, a, b), 0.01);
-        return [{ roundIndex: r.index, key: r.key, settlesAt: r.settlesAt, locksAt: r.locksAt, price: g.price, bins: [a, b] as [number, number], lo: Number.isFinite(b2.lo) ? b2.lo : -Infinity, hi: Number.isFinite(b2.hi) ? b2.hi : Infinity, chance: 0, included: true, spend: h.paid, pays: h.shares * BigInt(h.shape.h), mult: h.paid > 0n ? Number(h.shares) / Number(h.paid) : 0 }];
-      });
-      return legs.length ? [{ id: `held-${s.id}`, placedAt: s.placedAt, start: s.start, sure: s.sure, legs, cone: null, sigs: s.sigs, collected: false, held: true }] : [];
-    });
-    if (!back.length) return;
-    setLines(back); setDrafting(false);
-  }, [practice, wallet, data.state, data.cols, lines.length, price, now]);
+    const who = practice ? "practice" : wallet;
+    if (!who || rebuilt.current === who || !mine || data.state !== "ready" || lines.length || !price) return;
+    rebuilt.current = who;
+    if (practice) return;
+    const want = new URLSearchParams(loc.search).get("line");
+    const back = (want && mine.find((l) => l.id === want)) || mine.find((l) => !l.single && l.settled < l.points.length);
+    if (back) { setFocusId(back.id); setDrafting(false); }
+  }, [practice, wallet, mine, data.state, lines.length, price, loc.search]);
+
+  // Selling from the panel. In practice the made-up calls shrink.
+  const onPracticeSold = useCallback((picks: SellPick[]) => setPHeld((by) => {
+    const next = { ...by };
+    for (const p of picks) next[p.ladder] = (next[p.ladder] ?? []).flatMap((c) => (c.shape.lo === p.shape.lo && c.shape.hi === p.shape.hi && c.shape.h === p.shape.h ? (c.shares - p.shares > 0n ? [{ ...c, shares: c.shares - p.shares, paid: (c.paid * (c.shares - p.shares)) / c.shares }] : []) : [c]));
+    return next;
+  }), []);
+  const seller = useLineSell(data, onPracticeSold);
+  const sellPoints = (l: YourLine, pts: YourPoint[]) => { void seller.sell(l.id, pts.map((x) => ({ ladder: x.ladder, shape: x.shape, shares: x.shares }))); };
+  const focusMine = (l: YourLine) => {
+    eng.current?.stopReplay(); setReplay(null);
+    setFocusId(l.id); setDrafting(false); setSelected(null);
+    document.querySelector(".cone-card")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+  };
+  const collectFor = (l: YourLine) => {
+    const done = l.points.filter((x) => x.owed !== null), keys = [...new Set(done.map((x) => x.ladder))];
+    const owed = done.reduce((a, x) => a + (x.owed ?? 0n), 0n), payUsd = usdOf(owed) ?? 0;
+    return <CollectButton keys={keys} payUsd={payUsd} practice={practice} done={false} empty="Clear settled points"
+      onDone={() => { if (practice) setPHeld((by) => Object.fromEntries(Object.entries(by).map(([k, v]) => [k, keys.includes(k) ? [] : v]))); setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, collected: true } : x))); }} />;
+  };
 
   // ?mock=result / ?mock=perfect: a finished line, played back on load.
   const finished = useMemo(() => (mock === "result" || mock === "perfect" ? mockFinished(now, mock === "perfect") : null), [mock]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -257,7 +322,8 @@ export function Cone() {
     return ghosts.slice(0, 5).map((g, k) => ({ pts: ghostPath(g, l.start, closes), lead: k === 0 }));
   }, [ghosts, truthAt]);
   const focus = useMemo(() => (active && results && score ? focusOf(active, results, score.perfect) : null), [active, results, score]);
-  const others = useMemo(() => lines.filter((l) => l !== active).slice(-3).map((l) => ({ start: l.start, pts: l.legs.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [lines, active]);
+  const others = useMemo(() => (mine ?? []).filter((l) => !l.single && l.start && l.id !== active?.id && `held-${l.id}` !== active?.id && l.settled === 0 && l.placedAt !== null && l.placedAt > now - 1800).slice(0, 3)
+    .map((l) => ({ start: l.start!, pts: l.points.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [mine, active]);
   const [sending, setSending] = useState(false);
   const state: EngineState = useMemo(() => ({
     now, price: warming ? price ?? 420 : price, cone, history, gates, drafting, placed: focus, others,
@@ -301,13 +367,20 @@ export function Cone() {
       included: l.included && r.placed.includes(l.roundIndex), spend: l.spend, pays: l.pays, mult: l.mult,
     }));
     const id = r.sigs[0] ?? `line-${now}`;
-    if (!practice && wallet) saveLine({ id, wallet, placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt })) }, now);
+    const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt })) };
+    if (!practice && wallet) { saveLine(keep, now); setSavedTick((n) => n + 1); }
+    if (practice) {
+      setPSaved((ss) => [...ss, keep]);
+      setPHeld((by) => quoteAt.legs.filter((l) => l.included && r.placed.includes(l.roundIndex)).reduce((b, l) => addHeld(b, l.key, { key: `pos-${l.key}-${l.bins[0]}-${l.bins[1]}`, shape: stook.band(l.bins[0], l.bins[1]), shares: l.shares, paid: l.cost }), by));
+    }
+    setFocusId(null);
     setLines((ls) => [...ls, { id, placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), legs, cone: cone0, sigs: r.sigs, collected: false }]);
     setDrafting(false); setDraftBy({}); setSelected(null); setUndo(null);
     store.set(DRAFT_KEY, null);
   };
   placeRef.current = () => { void place(); };
-  const drawAnother = () => { setDrafting(true); pushDraft({}, "jump"); setReplay(null); eng.current?.stopReplay(); };
+  // A draft left when a line was shown comes back.
+  const drawAnother = () => { setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); setReplay(null); eng.current?.stopReplay(); };
   const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const watch = (withGhosts: boolean) => {
     if (!active || !results || !score) return;
@@ -391,7 +464,7 @@ export function Cone() {
     : gates.map((g, i) => {
         const d = draftArr[i], c = cols[i]!;
         if (!g.probs) return { t: g.t, kind: "soon", range: null, chance: null, mult: null, result: null, countdown: null };
-        if (!d || d.price === null) return { t: g.t, kind: "empty", range: null, chance: null, mult: null, result: null, countdown: null };
+        if (!d || d.price === null) return { t: g.t, kind: g.state === "open" ? "empty" : "closing", range: null, chance: null, mult: null, result: null, countdown: null };
         const leg = q?.legs.find((l) => l.roundIndex === g.roundIndex);
         const b = leg ?? bandFor(c.round, d.price, sure);
         const out = g.state !== "open" || (leg && !leg.included && leg.why !== "too-small");
@@ -402,7 +475,7 @@ export function Cone() {
   const dockMode: DockProps["mode"] = active ? (score?.done ? "result" : "placed") : hasDraft ? "draft" : "empty";
   const sponsoredT = q?.sponsoredLeg != null ? q.legs.find((l) => l.roundIndex === q.sponsoredLeg)?.settlesAt : undefined;
   let button: DockProps["button"];
-  if (dockMode === "empty") button = { text: "Draw a line first", disabled: true };
+  if (dockMode === "empty") button = { text: "Draw on the chart to start", disabled: true };
   else if (dockMode === "placed" || dockMode === "result") button = { text: "Draw another line", disabled: false, onClick: drawAnother };
   else if (!path.connected) button = { text: "Connect to place", disabled: false, connect: true };
   else if (path.stage === "wallet") button = { text: "Check your wallet…", disabled: true };
@@ -424,7 +497,8 @@ export function Cone() {
 
   // ── top rail ───────────────────────────────────────────────────────────────
   const railGate = warming ? null : active ? (nextLeg >= 0 ? { t: active.legs[nextLeg]!.settlesAt, lock: active.legs[nextLeg]!.locksAt } : null)
-    : (() => { const g = gates.find((x) => x.probs && x.locksAt - now >= 0); return g ? { t: g.t, lock: g.locksAt } : null; })();
+    // While drawing, the rail names the first gate that still takes a point (90 s or more to its lock).
+    : (() => { const g = gates.find((x) => x.probs && x.state === "open") ?? gates.find((x) => x.probs && x.locksAt - now >= 0); return g ? { t: g.t, lock: g.locksAt } : null; })();
   const railLocked = railGate ? now >= railGate.lock : false;
 
   const youRace = active && results && score ? { hits: results.slice(0, replay ? replay.step : 4).filter((r) => r.state === "hit").length, marks: results.map((r) => (r.state === "hit" || r.state === "miss" || r.state === "void" || r.state === "out" ? r.state : null)) } : null;
@@ -491,6 +565,8 @@ export function Cone() {
         </div>
 
         <aside className="cone-side">
+          <YourLines lines={mine} focused={!drafting ? (focusId ?? (active ? active.id.replace(/^held-/, "") : null)) : null} usd={usdOf} busy={seller.busy}
+            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} />
           <div className="cone-ticket">
             <Dock mode={dockMode} sure={typeof sure === "number" ? "custom" : sure} sureMult={sureMult} onSure={setSure}
               spend={spend} spendMode={spendMode} onSpend={setSpend} onSpendMode={setSpendMode}
@@ -503,7 +579,7 @@ export function Cone() {
 
       <footer className="cone-foot">
         <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects ZEC. <i className="k-cyan" />Cyan: your line. <i className="k-cream" />Cream: the real price.</p>
-        <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a> · <Link to={practice ? `/rush${loc.search.replace(/mock=[^&]+/, "mock=1")}` : "/rush"}>See the numbers in Box Rush</Link></p>
+        <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
       </footer>
       <SampleCount onSamples={setSamples} />
     </div>

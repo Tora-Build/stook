@@ -65,6 +65,10 @@ interface Colors { taxi: string; text: string; ink2: string; ink3: string; now: 
 const SVGNS = "http://www.w3.org/2000/svg";
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const lerp = (a: number, b: number, w: number) => a + (b - a) * w;
+/** A gate takes a point only while it is open: priced, and 90 s or more before its lock. */
+const drawable = (g: EngineGate | undefined) => !!g && !!g.probs && g.p0 > 0 && g.state === "open";
+/** The last gate sits this far left of the price axis, so its violin shows whole. */
+const EDGE = 24;
 
 /** A number that moves toward its target over a set time. */
 class Tw {
@@ -101,6 +105,8 @@ export class ConeEngine {
   private yLo = new Tw(0); private yHi = new Tw(1); private yr: YRange | null = null; private yTarget: YRange | null = null; private yHoldUntil = 0;
   private headP = new Tw(0);
   private xFrozen = new Tw(0);
+  /** The last gate's time: the right edge of the live view. It glides when a round closes and a new one joins. */
+  private lastGate = new Tw(0);
   private frozenWin: [number, number] = [0, 1];
   private coneFrom: Float64Array | null = null; private coneTo: Float64Array | null = null; private coneT: Float64Array | null = null; private coneTFrom: Float64Array | null = null;
   private coneTw = new Tw(1); private coneMeta: Cone | null = null; private coneSig = "";
@@ -234,6 +240,11 @@ export class ConeEngine {
     }
     // The x window: sliding with the clock, or frozen on a placed line.
     if (s.window) this.frozenWin = s.window;
+    const lastT = s.gates.length ? Math.max(...s.gates.map((g) => g.t)) : 0;
+    if (lastT > 0 && lastT !== this.lastGate.to) {
+      if (this.lastGate.to === 0 || this.reduced) this.lastGate = new Tw(lastT);
+      else this.lastGate.set(lastT, 600, easeIO, t);
+    }
     this.xFrozen.set(frozen ? 1 : 0, this.reduced || !prev ? 0 : 450, easeIO, t);
     // A line just placed: the dashes draw out, the rings stamp.
     if (s.placed && s.placed.id !== this.lastPlacedId) {
@@ -299,11 +310,13 @@ export class ConeEngine {
   private get ph() { return this.H - this.timeH; }
   private nowT() { return this.hooks.clock(); }
   private xMap(): { t0: number; k: number } {
-    if (this.rp) { const [a, b] = this.rp.win; return { t0: a, k: (this.pw - 12) / Math.max(60, b - a) }; }
+    if (this.rp) { const [a, b] = this.rp.win; return { t0: a, k: (this.pw - EDGE) / Math.max(60, b - a) }; }
     const now = this.nowT(), w = this.xFrozen.get(performance.now());
-    const slide = { t0: now - 900, k: (this.pw - 12) / 4500 };
+    // The live view: 15 minutes of the past, then up to the last gate, which sits EDGE px from the axis.
+    const end = this.lastGate.get(performance.now()) || now + 3600;
+    const slide = { t0: now - 900, k: (this.pw - EDGE) / Math.max(1800, end - (now - 900)) };
     if (w <= 0) return slide;
-    const [a, b] = this.frozenWin, fr = { t0: a, k: (this.pw - 12) / Math.max(60, b - a) };
+    const [a, b] = this.frozenWin, fr = { t0: a, k: (this.pw - EDGE) / Math.max(60, b - a) };
     return { t0: lerp(slide.t0, fr.t0, w), k: lerp(slide.k, fr.k, w) };
   }
   private X(t: number, m = this.xMap()) { return (t - m.t0) * m.k; }
@@ -365,7 +378,7 @@ export class ConeEngine {
   /** True while anything still moves. */
   private busy(t: number): boolean {
     if (this.g || this.rp && !this.rp.still || this.confetti || this.morph) return true;
-    if (this.coneTw.active(t) || this.headP.active(t) || this.yLo.active(t) || this.yHi.active(t) || this.xFrozen.active(t) || this.solid.active(t)) return true;
+    if (this.coneTw.active(t) || this.lastGate.active(t) || this.headP.active(t) || this.yLo.active(t) || this.yHi.active(t) || this.xFrozen.active(t) || this.solid.active(t)) return true;
     if (this.revealAt >= 0 && t - this.revealAt < 1100) return true;
     if (this.yTarget !== this.yr && !this.g) return true;
     return this.dpos.some((d) => d.y.active(t) || d.lo.active(t) || d.hi.active(t) || d.pop.active(t) || (d.stamp.dur > 0 && t - d.stamp.t0 < d.stamp.dur));
@@ -417,7 +430,7 @@ export class ConeEngine {
       for (const g of gates) {
         const a = this.X(g.locksAt, m), b = this.X(g.t, m);
         if (b < 0 || a > pw) continue;
-        c.globalAlpha = g.state === "locked" || g.state === "closing" || now >= g.locksAt ? 1 : 0.55;
+        c.globalAlpha = g.state === "open" && now < g.locksAt ? 0.55 : 1;
         c.fillRect(a, 0, Math.max(1, b - a), ph);
       }
       c.globalAlpha = 1;
@@ -452,7 +465,7 @@ export class ConeEngine {
           for (const [y, w] of pts) c.lineTo(x + w, y);
           for (let i = pts.length - 1; i >= 0; i--) c.lineTo(x - pts[i]![1], pts[i]![0]);
           c.closePath();
-          c.fillStyle = col.taxi; c.globalAlpha = (s.dim ? 0.3 : 1) * 0.24 * reveal; c.fill(); c.globalAlpha = 1;
+          c.fillStyle = col.taxi; c.globalAlpha = (s.dim ? 0.3 : 1) * (g.state === "open" ? 0.24 : 0.12) * reveal; c.fill(); c.globalAlpha = 1;
         }
         const settling = g.state === "closing";
         c.strokeStyle = settling ? col.taxi : col.ink3;
@@ -517,7 +530,7 @@ export class ConeEngine {
 
   private drawOutline(m: { t0: number; k: number }, now: number) {
     const c = this.ctx, s = this.st!, p = s.price ?? (this.yLo.v + this.yHi.v) / 2;
-    const xn = this.X(now, m), xe = this.pw - 12, spread = (this.ph - 16) * 0.32;
+    const xn = this.X(now, m), xe = this.pw - EDGE, spread = (this.ph - 16) * 0.32;
     c.strokeStyle = this.col.ink3; c.globalAlpha = 0.5; c.setLineDash([4, 4]); c.lineWidth = 1;
     c.beginPath(); c.moveTo(xn, this.Y(p));
     for (let i = 0; i <= 24; i++) { const w = i / 24; c.lineTo(lerp(xn, xe, w), this.Y(p) - spread * Math.sqrt(w)); }
@@ -924,7 +937,7 @@ export class ConeEngine {
       const prev = g.ink[g.ink.length - 1]!;
       g.ink.push([q.x, clamp(q.y, 0, this.ph)]);
       s.gates.forEach((gate, i) => {
-        if (!gate.probs || gate.p0 <= 0) return;
+        if (!drawable(gate)) return;
         const x = this.X(gate.t, m);
         if ((prev[0] - x) * (q.x - x) > 0 || prev[0] === q.x) return;
         const y = lerp(prev[1], clamp(q.y, 0, this.ph), (x - prev[0]) / (q.x - prev[0]));
@@ -961,12 +974,12 @@ export class ConeEngine {
     }
     // A stroke: fill the gates it did not reach, then morph the ink into the spline.
     const s = this.st!;
-    const set = this.draft.map((d, i) => (d.price !== null && s.gates[i]?.probs ? i : -1)).filter((i) => i >= 0);
+    const set = this.draft.map((d, i) => (d.price !== null && drawable(s.gates[i]) ? i : -1)).filter((i) => i >= 0);
     if (!set.length) { this.draft = g.before; this.kick(); return; }
     const m = this.xMap(), lastY = g.ink[g.ink.length - 1]![1], startP = this.headP.v || (s.price ?? 0);
     const first = set[0]!;
     s.gates.forEach((gate, i) => {
-      if (this.draft[i]!.price !== null || !gate.probs || gate.p0 <= 0) return;
+      if (this.draft[i]!.price !== null || !drawable(gate)) return;
       let price: number;
       if (i < first) { const w = (gate.t - this.nowT()) / Math.max(1, s.gates[first]!.t - this.nowT()); price = this.hooks.snap(i, lerp(startP, this.draft[first]!.price!, w)); }
       else price = this.snapY(i, lastY, true);

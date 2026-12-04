@@ -110,6 +110,28 @@ ok(p.usdToBase(1, { usd: null, decimals: 9 }) === null, "no usd, no amount");
   ok(p.linesFromHeld(cols as any).length === 0, "no calls, no lines");
 }
 
+// ── selling a line: several sales in one transaction ───────────────────────
+{
+  const q = p.quotePath(cols as any, points, one, "pretty", { now });
+  const legs = q.legs.filter((l) => l.included).map((l) => ({ ladder: l.key, terms: cols.find((c) => c.round.key === l.key)!.mock!, shape: l.shape, shares: l.shares }));
+  const later = now + 60;
+  const plan = p.quoteSells(legs, later);
+  ok(plan.legs.length === 4, "sell all: one sale per held point");
+  ok(plan.legs.every((l, k) => l.shares === -legs[k]!.shares && l.shares < 0n), "sell all: shares are negative, the whole holding");
+  ok(plan.legs.every((l) => l.limit > 0n && l.limit <= l.get && l.limit * 10_000n >= l.get * 9_949n), "sell all: each limit sits 0.5% under what lands");
+  ok(plan.get === plan.legs.reduce((s, l) => s + l.get, 0n) && plan.limit === plan.legs.reduce((s, l) => s + l.limit, 0n), "sell all: sums");
+  ok(plan.legs.every((l, k) => l.get < q.legs.filter((x) => x.included)[k]!.cost), "sell all: a quick sale returns less than it cost (fees)");
+  ok(plan.computeUnits === p.pathComputeUnits(legs.map((l) => l.shape)), "sell all: compute is the trades' sum plus room");
+  // Two sales in one round: the second sees the curve the first left, so it gets less than alone.
+  const twice = p.quoteSells([legs[0]!, legs[0]!], later), alone = p.quoteSells([legs[0]!], later);
+  ok(twice.legs.length === 2 && twice.legs[1]!.get < alone.legs[0]!.get && twice.legs[0]!.get === alone.legs[0]!.get, "sell all: sales in one round chain the curve");
+  // A transfer fee: what lands and the limit are both net of it.
+  const fee = { bps: 100, maxFee: 10n ** 18n } as any;
+  const withFee = p.quoteSells([legs[0]!], later, fee);
+  ok(withFee.legs[0]!.get < alone.legs[0]!.get && withFee.legs[0]!.limit <= withFee.legs[0]!.get, "sell all: the coin's transfer fee is taken");
+  ok(p.quoteSells([{ ...legs[0]!, shares: 0n }], later).legs.length === 0, "sell all: nothing held, nothing sold");
+}
+
 // ── a send whose fate is not known is followed to its end ───────────────────
 {
   class Unsure extends Error {}

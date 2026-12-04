@@ -17,12 +17,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PublicKey, SendTransactionError, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { ataOf, ensureAta, explain, sendBuilt, Unconfirmed } from "../lib/chain";
-import { followToEnd, moved as movedLegs, pathComputeUnits, quotePath, type LegQuote, type PathPoint, type PathQuote, type Sure } from "../lib/path";
+import { followToEnd, moved as movedLegs, pathComputeUnits, quotePath, quoteSells, type LegQuote, type PathPoint, type PathQuote, type SellLeg, type Sure } from "../lib/path";
 import { sponsorCoin, useCallSend, useSponsorOffer } from "../lib/sponsor";
 import { declined } from "../lib/sponsorOrder";
 import { toUsd } from "../lib/usd";
 import type { RushData } from "./useRush";
-import { useBalance } from "./useChain";
+import { useBalance, useSend } from "./useChain";
 
 export type PathStage = "idle" | "wallet" | "sending" | "placed" | "error";
 /** roundIndex lists. */
@@ -213,6 +213,51 @@ export function usePath(p: {
 }
 
 export type PathOrder = ReturnType<typeof usePath>;
+
+/** A held call to sell, by its round's key. */
+export interface SellPick { ladder: string; shape: stook.Shape; shares: bigint }
+
+/**
+ * Sell held calls of a line now: one sale, or every open point in one
+ * transaction (several tradeLadderIx with negative shares, each with the
+ * sell limit Ticket uses, withHeap and the trades' summed compute). Quoted
+ * again at the moment of sending, from the rounds as last read. When the
+ * sales do not fit one packet they go as two transactions.
+ */
+export function useLineSell(data: RushData, onPracticeSold?: (picks: SellPick[]) => void) {
+  const wallet = useWallet();
+  const send = useSend("Sold");
+  const mock = data.mock !== 0;
+  const [busy, setBusy] = useState<string | null>(null);
+  const latest = useRef(data); latest.current = data;
+  const sell = useCallback(async (id: string, picks: SellPick[]): Promise<boolean> => {
+    if (busy || !picks.length) return false;
+    const d = latest.current, now = mock ? d.now : nowSecs();
+    const colOf = (k: string) => d.cols.find((c) => c.round.key === k && !c.past);
+    const legs: SellLeg[] = picks.flatMap((p) => { const c = colOf(p.ladder), terms = c?.ladder ?? c?.mock; return c && terms && now < c.round.locksAt ? [{ ladder: p.ladder, terms, shape: p.shape, shares: p.shares }] : []; });
+    const plan = quoteSells(legs, now, mock ? undefined : d.transferFee);
+    if (!plan.legs.length) return false;
+    setBusy(id);
+    try {
+      if (mock) { await sleep(MOCK_MS); onPracticeSold?.(plan.legs.map((l) => ({ ladder: l.ladder, shape: l.shape, shares: -l.shares }))); return true; }
+      const owner = wallet.publicKey;
+      const refs = d.cols.find((c) => c.refs)?.refs;
+      if (!owner || !refs) return false;
+      const mint = refs.quoteMint, tp = refs.tokenProgram, userToken = ataOf(mint, owner, tp);
+      const ixOf = (l: (typeof plan.legs)[number]) => stook.tradeLadderIx(colOf(l.ladder)!.refs!, { user: owner, userToken, shape: l.shape, shares: l.shares, limit: l.limit });
+      const ready = plan.legs.filter((l) => colOf(l.ladder)?.refs);
+      const all = [ensureAta(mint, owner, tp), ...ready.map(ixOf)];
+      const half = Math.ceil(ready.length / 2);
+      const groups = fits(owner, all) ? [ready] : [ready.slice(0, half), ready.slice(half)];
+      for (const g of groups) {
+        if (!g.length) continue;
+        await send.mutateAsync({ ixs: [ensureAta(mint, owner, tp), ...g.map(ixOf)], computeUnits: pathComputeUnits(g.map((l) => l.shape)) });
+      }
+      return true;
+    } catch { return false; /* the toast says why */ } finally { setBusy(null); }
+  }, [busy, mock, wallet.publicKey, send, onPracticeSold]);
+  return { sell, busy };
+}
 
 /** Does one transaction with these instructions fit the packet, as send() builds it? */
 function fits(owner: PublicKey, ixs: TransactionInstruction[]): boolean {

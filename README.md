@@ -17,6 +17,28 @@ closing at 4 PM New York:
 | [ZCAT](https://stookstreet.xyz/call/ZCAT) | where ZEC closes | ZCAT test coins | CoinGecko, `zcash` |
 | [SI](https://stookstreet.xyz/call/SI) (Super Inu, paired with Nvidia xStock) | where NVDAx closes | SI test coins | CoinGecko, `nvidia-xstock` |
 
+### The Cone: the 15-minute game
+
+[The Cone](https://stookstreet.xyz/cone) runs on ZCAT's second series: a
+ZEC round closes every 15 minutes, and four rounds take calls at once.
+
+- **What you see.** The ZEC price, and a cone of where the market thinks it
+  goes in the next hour. The darker the gold, the more money says it lands there.
+- **One swipe.** Draw a line through the cone. It crosses the next four closes.
+  Narrow points pay more, wide points hit more often.
+- **One signature.** The four points are four calls in four rounds, placed
+  together in one transaction.
+- **Four calls, a score out of 4.** Each point pays on its own. Hit 2 of 4 and
+  you collect for 2.
+- **Ghost race.** Watch your line again next to the lines other players drew
+  for the same hour.
+
+A 15-minute round thins its depth as the close nears, like L·√(T−t), so late
+calls move the price more. That idea comes from the
+[pm-AMM paper by Paradigm](https://www.paradigm.xyz/2024/11/pm-amm). The keeper
+funds each round and gets its rent back after the round settles
+(`infra/ladder-crank/src/rush.mjs`).
+
 Program: [`55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353`](https://explorer.solana.com/address/55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353?cluster=devnet)
 
 ## How it works

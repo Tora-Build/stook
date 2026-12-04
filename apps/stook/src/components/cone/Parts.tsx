@@ -23,7 +23,7 @@ export function Bot({ text }: { text: string }) {
 
 export interface CellView {
   t: number;
-  kind: "empty" | "draft" | "out" | "open" | "locked" | "settling" | "late" | "hit" | "miss" | "void" | "soon";
+  kind: "empty" | "closing" | "draft" | "out" | "open" | "locked" | "settling" | "late" | "hit" | "miss" | "void" | "soon";
   range: string | null;
   chance: number | null;
   mult: number | null;
@@ -56,12 +56,13 @@ export function Readout(p: { cells: CellView[]; selected: number | null; onSelec
   );
 }
 
-const glyph = (k: CellView["kind"]) => k === "hit" ? <i className="g up" aria-hidden="true">✓</i> : k === "miss" ? <i className="g down" aria-hidden="true">✕</i> : k === "locked" || k === "out" ? <svg className="g" viewBox="-5 -6 10 11" width="10" height="11" aria-hidden="true"><path d="M-3.5-0.5h7v5h-7zM-2-0.5v-2a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg> : null;
+const glyph = (k: CellView["kind"]) => k === "hit" ? <i className="g up" aria-hidden="true">✓</i> : k === "miss" ? <i className="g down" aria-hidden="true">✕</i> : k === "locked" || k === "out" || k === "closing" ? <svg className="g" viewBox="-5 -6 10 11" width="10" height="11" aria-hidden="true"><path d="M-3.5-0.5h7v5h-7zM-2-0.5v-2a2 2 0 0 1 4 0v2" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg> : null;
 
 function cellLabel(c: CellView): string {
   if (c.kind === "hit" && c.result?.closed) return `Hit. Closed ${money(c.result.closed)}.`;
   if (c.kind === "miss" && c.result?.closed) return `Miss. Closed ${money(c.result.closed)}.`;
   if (c.kind === "out") return "Locked. Not placed.";
+  if (c.kind === "closing") return "Closing. Too late to draw here.";
   if (c.kind === "void") return "Void. Spend back.";
   return c.range ? `${c.range}. ${c.chance !== null ? `${Math.round(c.chance * 100)}% chance.` : ""}` : "No point yet.";
 }
@@ -77,6 +78,7 @@ function cellRows(c: CellView): { tag: ReactNode; mid: ReactNode; foot: ReactNod
     case "void": return { tag: <em>Void</em>, mid: "no result", foot: <small>spend back</small> };
     case "empty": return { tag: null, mid: <span className="dim">draw here</span>, foot: null };
     case "soon": return { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
+    case "closing": return { tag: null, mid: <span className="dim">closing</span>, foot: <small>too late to draw</small> };
     case "draft": return { tag: <em className="roll" key={String(c.chance)}>{c.chance !== null ? `${Math.round(c.chance * 100)}%` : ""}</em>, mid: c.range, foot: c.mult ? <span className="roll" key={c.mult.toFixed(1)}>pays {multText(c.mult)}</span> : " ", cls: "up" };
     default: return { tag: <em className={c.kind === "late" ? "down" : ""}>{c.kind === "open" ? "Placed" : c.kind === "locked" ? "Locked" : c.kind === "late" ? "Late" : "Settling"}</em>, mid: c.range, foot: c.countdown ?? " " };
   }
@@ -159,9 +161,10 @@ export function Dock(p: DockProps) {
         </>}
       </div>
       <div className="cone-dock-bar">
+        {p.mode === "empty" && <p className="cone-dock-empty"><b>New line</b><span>Swipe from the white dot, through the gold cone.</span></p>}
         {p.note && <p className="cone-note">{p.note}</p>}
         {p.button.connect ? <div className="cone-connect"><ConnectWallet>{p.button.text}</ConnectWallet></div>
-          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" ? "btn-ghost" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
+          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" ? "btn-ghost" : ""} ${p.mode === "empty" ? "idle" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
       </div>
     </div>
   );
@@ -211,12 +214,17 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
     last.current = now;
   });
   const leader = rows.find((r) => !r.you)?.id;
+  if (p.ghosts !== null && !list.length) return (
+    <section className="cone-ghosts card compact" aria-labelledby="cone-ghosts-t">
+      <h2 id="cone-ghosts-t">Ghost Race</h2>
+      <p className="cone-dim">No other lines this hour yet. Yours sets the pace.</p>
+    </section>
+  );
   return (
     <section className="cone-ghosts card" aria-labelledby="cone-ghosts-t">
       <h2 id="cone-ghosts-t">Ghost Race</h2>
       <p className="cone-sub">{p.practice ? "Practice ghosts. Made-up lines." : "The best lines of the past hour, racing yours."}</p>
       {p.ghosts === null ? <p className="cone-dim">Reading the lines…</p>
-        : !list.length ? <p className="cone-dim">No other lines this hour yet. Yours sets the pace.</p>
         : <ol className="cone-ghost-list" ref={box}>
             {rows.map((r) => (
               <li key={r.id} data-id={r.id} className={`${r.you ? "you" : ""} ${r.id === leader && p.racing ? "lead" : ""}`}>
@@ -238,16 +246,16 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
 
 export function HowCone() {
   return (
-    <section className="cone-how card" aria-labelledby="cone-how-t">
-      <h2 id="cone-how-t">How The Cone works</h2>
+    <details className="cone-how card">
+      <summary><h2>How it works</h2></summary>
       <ol>
         <li>Read the cone. It is the crowd's forecast for ZEC. The darker gold is where most money says the price will be.</li>
         <li>Draw one line. It crosses four points: the next four quarter-hour closes.</li>
         <li>Pick how sure you are. Narrow points pay more. Wide points hit more. One signature places all four.</li>
         <li>Each point pays on its own. Hit 2 of 4 and you collect for 2. Hit all 4 for a perfect line.</li>
       </ol>
-      <p className="cone-fine">You pay in ZCAT. Each point is its own call in its own round. Calls lock 2.5 min before each close. Rounds settle on the CoinGecko price of ZEC posted on chain. Between the closes the cone is drawn smooth. Only the four points pay.</p>
-    </section>
+      <p className="cone-fine">You pay in ZCAT. Each point is its own call in its own round. A gate stops taking new points 90 s before its lock, and calls lock 2.5 min before each close. You can sell an open point any time before its lock. Rounds settle on the CoinGecko price of ZEC posted on chain. Between the closes the cone is drawn smooth. Only the four points pay.</p>
+    </details>
   );
 }
 

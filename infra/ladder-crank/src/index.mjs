@@ -37,10 +37,10 @@
 //   HISTORY_RPC_URL      RPC for that history (getSignaturesForAddress,
 //                        getTransaction); default LEDGER_RPC_URL, then RPC_URL
 //   SCAN_RPC_URL, WS_URL default to devnet's public endpoints: set both on mainnet
-//   RUSH_SERIES          Box Rush: series keys (comma separated) whose rounds the keeper
+//   RUSH_SERIES          15-minute rounds: series keys (comma separated) whose rounds the keeper
 //                        makes and funds itself, with no house (src/rush.mjs). Others
 //                        keep their house flow.
-//   RUSH_DEPOSIT         the keeper's deposit per Box Rush round, in whole tokens (default 1000)
+//   RUSH_DEPOSIT         the keeper's deposit per 15-minute round, in whole tokens (default 1000)
 
 import { appendFileSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -254,7 +254,7 @@ export function roundNote(step, pubkey, ladder, parsed, extra = "", periodSecs =
 
 export function createKeeper({
   connection, scanner, payer, sendTx, postAndConsume, hermes: fetchUpdate = hermes, history: fetchPast = fetchUpdate, plan = false, sdk = stook, notify = () => {},
-  // Box Rush (src/rush.mjs): series whose rounds the keeper makes and funds.
+  // The 15-minute rounds (src/rush.mjs): series whose rounds the keeper makes and funds.
   rush = new Set(), rushDeposit = RUSH_DEPOSIT_DEFAULT,
   // One CoinGecko request for many closes (gecko.mjs `prefetch`); a no-op elsewhere.
   prefetch = async () => 0,
@@ -308,7 +308,7 @@ export function createKeeper({
   };
 
   const isRush = (ladder) => rush.has(ladder.series.toBase58());
-  // The order of a pass. At a Box Rush close, the settle of round i and the
+  // The order of a pass. At a 15-minute close, the settle of round i and the
   // open of round i+4 read the same price: the settle posts it, the open
   // reuses it, in this pass, before anything slower. Then voids, then the
   // houses (home from a finished round and into the next before it opens),
@@ -523,7 +523,7 @@ export function createKeeper({
       return a && !frozen(a) ? ata : null;
     };
     let open = l.openPositions, tranches = l.openTranches;
-    // Our own deposit (a Box Rush round's only one): claimed now, not after
+    // Our own deposit (a 15-minute round's only one): claimed now, not after
     // the grace, so its tranche's rent and the round's come back fast.
     if (tranches > 0 && mine(l.creator) && !l.sharedVault && (await connection.getAccountInfo(stook.deriveLadderTranche(pubkey, payer.publicKey, 0)))) {
       const to = getAssociatedTokenAddressSync(l.quoteMint, payer.publicKey, false, mint.owner);
@@ -642,7 +642,7 @@ export function createKeeper({
     }
   }
 
-  // Box Rush: for each series in RUSH_SERIES, make the rounds that open in 10
+  // 15-minute rounds: for each series in RUSH_SERIES, make the rounds that open in 10
   // to 2 minutes, funded by our own deposit (ladder_create). Made that early,
   // a round opens exactly on a close, so its open shares that close's price
   // with a settle. A series still warming up gets none: it could not open.
@@ -944,7 +944,7 @@ export async function main(argv = process.argv.slice(2)) {
     rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), priority: PRIORITY,
     prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
   });
-  if (rush.size) console.log("box rush:", [...rush].map((k) => k.slice(0, 8)).join(", "), `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
+  if (rush.size) console.log("15-minute rounds:", [...rush].map((k) => k.slice(0, 8)).join(", "), `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
   console.log(new Date().toISOString(), "oracle:", ORACLE_SOURCE === "push" ? "Pyth push feeds on chain" : `Hermes at ${HERMES}`, "· past closes:", fromHistory ? "chain history" : "the same");
 
   if (mode.watch) {

@@ -1,4 +1,4 @@
-// Box Rush: rounds made ahead, settle and open on one posted price, our
+// The 15-minute rounds: made ahead, settle and open on one posted price, our
 // deposit claimed and the round closed at once, old price accounts closed,
 // one CoinGecko request per learn pass, and the day's counts.
 import { test } from "node:test";
