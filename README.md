@@ -51,7 +51,7 @@ Program: [`55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353`](https://explorer.solan
 
 A posted price is accepted only in the devnet build.
 
-## Call links and the bell
+## Sharing, a free first call, and the bell
 
 Share a link in any chat. The person who opens it lands on today's round.
 
@@ -119,32 +119,6 @@ two are for display and never settle a round. Data by
 - **Prices are accounts.** Posted prices, Pyth updates and Raydium's pool
   history are all read by the program on chain.
 
-## Built before 1 December, built since
-
-The last commit before December is `17c8fd1` (2026-11-20).
-Everything after it is the hackathon work:
-
-```bash
-git log --oneline 17c8fd1..main
-git diff --stat 17c8fd1 main
-```
-
-**Before:** the program (LMSR ladder, house, series, Pyth and Raydium
-settlement), the SDK, the app (tower, ticket, Yours, board), the keeper, the
-ledger and season board, the tape, the RPC proxy, the simulated wallets, and
-the private Telegram control bot.
-
-**Since 1 December:**
-
-- Call links: the actions Worker, the call and collect transactions, the
-  `/call/:symbol` page, a LiteSVM test that lands one.
-- A sponsored first call, with limits held in a Durable Object.
-- The Telegram bell: follow a wallet, hear at the close, collect.
-- CoinGecko prices on chain: `post_price` and `posted_oracle.rs`, the SDK
-  builders, the keeper's source, and the site's data routes.
-- Two tables on those prices: ZCAT on ZEC and SI on NVDAx.
-- `/stats`, so people are counted apart from simulated wallets.
-
 ## Try it in a minute
 
 1. Open https://stookstreet.xyz/call/ZCAT with a Solana wallet set to devnet.
@@ -171,7 +145,7 @@ the program.
 ```bash
 pnpm install && pnpm -F @sooth/sdk-solana build
 
-# call links and the sponsored call, the bell, the count, the keeper
+# the call API and the sponsored call, the bell, the counts, the keeper
 (cd infra/actions && pnpm test)
 (cd infra/sim && node --test test/*.test.mjs)
 (cd infra/ledger && pnpm test)
