@@ -3,8 +3,9 @@
 // Every 15 to 30 s (random), it looks at the open rounds of ODDS_SERIES. It
 // works out fair odds for each band from the live price (a lognormal with the
 // series' learned variance, `fairOdds` in infra/sim/src/arb.mjs), picks the
-// round whose crowd odds are furthest from fair, reads it fresh, and makes at
-// most one small trade: it sells a held line the crowd prices too high, else
+// rounds whose crowd odds are furthest from fair, reads the first fresh, and
+// makes at most one small trade (when that round has none worth making, it
+// tries the next, up to ODDS_TRY_ROUNDS): it sells a held line the crowd prices too high, else
 // it buys the band the crowd prices too low. It trades only when the gain at
 // fair odds beats the trade fee, the coin's transfer fee and a margin, and
 // only inside its budgets. Its trades come from its own wallet (ODDS_KEYPAIR),
@@ -35,24 +36,28 @@
 //   ODDS_STATE              its state file (default ~/stook-odds-state.json)
 //   ODDS_MARGIN             0.02: the edge over fees a band needs before it trades
 //   ODDS_DEPTH_FRAC         0.02: the most one trade spends, as a share of the round's depth now
-//   ODDS_MAX_ROUND          200: the most it spends in one round, whole tokens
-//   ODDS_MAX_DAY            2000: the most it spends in a UTC day, whole tokens (each coin)
-//   ODDS_MAX_TRADES_DAY     150: trades per UTC day
+//   ODDS_MAX_ROUND          200: the most it has out in one round, whole tokens (buys less sales)
+//   ODDS_MAX_DAY            2000: the most it has out in a UTC day, whole tokens (each coin):
+//                           what it spent that day less what came back (sales and payouts)
+//   ODDS_MAX_TRADES_DAY     600: trades per UTC day
+//   ODDS_TRY_ROUNDS         3: rounds it reads in one tick before it gives up
 //   ODDS_MIN_EDGE_FRAC      0.005: the least gain at fair odds, as a share of the trade
-//   ODDS_MIN_EDGE_TOKENS    0.1: the least gain at fair odds, whole tokens
-//   ODDS_STOP_SECS          300: no trades this close to a short round's lock
+//   ODDS_MIN_EDGE_TOKENS    0.02: the least gain at fair odds, whole tokens
+//   ODDS_STOP_SECS          90: no trades this close to a short round's lock
 //   ODDS_STOP_SECS_DAILY    1800: the same for a daily round
 //   ODDS_MAX_PRICE_AGE      90: seconds; an older price is skipped
 //   ODDS_SOL_DAY            0.02: SOL spent on fees in a UTC day before it stops for the day
 //   ODDS_MIN_SOL            0.05: below this SOL in the wallet it stops trading
 //   ODDS_LINES_ROUND        4: separate lines it may hold in one round (each locks rent)
 //   ODDS_TICK_MIN_SECS      15, ODDS_TICK_MAX_SECS 30: the timer
+//
+// Devnet only: on mainnet (FULL_VERIFICATION=1) the bot stays off.
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Keypair as Keys, PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { crowdOdds, fairOdds, planArbBuy, planArbSell } from "../../sim/src/arb.mjs";
+import { buyBelow, crowdOdds, fairOdds, planArbBuy, planArbSell, sellAbove } from "../../sim/src/arb.mjs";
 import { txFee } from "./rush.mjs";
 
 const num = (v, d) => (v === undefined || v === "" ? d : Number(v));
@@ -69,10 +74,11 @@ export function oddsConfig(env = process.env) {
     depthFrac: num(env.ODDS_DEPTH_FRAC, 0.02),
     maxRound: num(env.ODDS_MAX_ROUND, 200),
     maxDay: num(env.ODDS_MAX_DAY, 2000),
-    maxTradesDay: num(env.ODDS_MAX_TRADES_DAY, 150),
+    maxTradesDay: num(env.ODDS_MAX_TRADES_DAY, 600),
+    tryRounds: num(env.ODDS_TRY_ROUNDS, 3),
     minEdgeFrac: num(env.ODDS_MIN_EDGE_FRAC, 0.005),
-    minEdgeTokens: num(env.ODDS_MIN_EDGE_TOKENS, 0.1),
-    stopSecs: num(env.ODDS_STOP_SECS, 300),
+    minEdgeTokens: num(env.ODDS_MIN_EDGE_TOKENS, 0.02),
+    stopSecs: num(env.ODDS_STOP_SECS, 90),
     stopSecsDaily: num(env.ODDS_STOP_SECS_DAILY, 1800),
     maxPriceAge: num(env.ODDS_MAX_PRICE_AGE, 90),
     solDay: num(env.ODDS_SOL_DAY, 0.02),
@@ -86,7 +92,7 @@ export function oddsConfig(env = process.env) {
     minFair: 0.005,
     maxWidth: 3,
   };
-  for (const k of ["margin", "depthFrac", "maxRound", "maxDay", "maxTradesDay", "minEdgeFrac", "minEdgeTokens", "stopSecs", "stopSecsDaily", "maxPriceAge", "solDay", "minSol", "linesPerRound", "tickMinSecs", "tickMaxSecs"]) {
+  for (const k of ["margin", "depthFrac", "maxRound", "maxDay", "maxTradesDay", "tryRounds", "minEdgeFrac", "minEdgeTokens", "stopSecs", "stopSecsDaily", "maxPriceAge", "solDay", "minSol", "linesPerRound", "tickMinSecs", "tickMaxSecs"]) {
     if (!Number.isFinite(cfg[k]) || cfg[k] < 0) throw new Error(`odds: ${k} must be a number 0 or more`);
   }
   if (cfg.tickMaxSecs < cfg.tickMinSecs) throw new Error("odds: ODDS_TICK_MAX_SECS is under ODDS_TICK_MIN_SECS");
@@ -121,15 +127,18 @@ export function tradeable(sdk, l, s, now, cfg) {
  * How far a round's crowd is from fair, counting only what the bot can act
  * on: bands the crowd prices under fair (it may buy them, when `canBuy`),
  * and bands of its own lines the crowd prices over fair (it may sell them).
- * The largest |log(crowd / fair)| over bands with some fair odds.
+ * The largest |log(crowd / fair)| over bands with some fair odds, counting
+ * only bands under `buyBelow` (or a held one over `sellAbove`) times fair.
  * `held[i]` is true when the bot holds a line over band i.
  */
-export function mispricing(fair, crowd, minFair = 0.005, { held = null, canBuy = true } = {}) {
+export function mispricing(fair, crowd, minFair = 0.005, { held = null, canBuy = true, buyBelow = 1, sellAbove = 1 } = {}) {
   let worst = 0;
   for (let i = 0; i < fair.length; i++) {
     if (!(fair[i] >= minFair) || !(crowd[i] > 0)) continue;
     const under = crowd[i] < fair[i];
     if (under ? !canBuy : !held?.[i]) continue;
+    // Only a band past the fees and the margin can be traded.
+    if (under ? crowd[i] >= fair[i] * buyBelow : crowd[i] <= fair[i] * sellAbove) continue;
     worst = Math.max(worst, Math.abs(Math.log(crowd[i] / fair[i])));
   }
   return worst;
@@ -155,6 +164,13 @@ export function budgetFor(sdk, l, now, { cfg, spentRound, spentDay, balance }) {
     (balance * 98n) / 100n,
   ));
 }
+
+/**
+ * What the bot has out in a coin today, base units: what it spent less what
+ * came back (sales and payouts), never under 0. A bot that sells and collects
+ * keeps trading; one that only loses stops at ODDS_MAX_DAY.
+ */
+export const dayOut = (t, mint) => pos((t.spent[mint] ?? 0n) - (t.back[mint] ?? 0n));
 
 /** A plan's gain at fair odds, base units: what the shares are worth less what they cost (a buy), or what the sale pays less their worth. */
 export const edgeOf = (p) => (p.side === "buy" ? p.worth - p.pays : p.gets - p.worth);
@@ -378,6 +394,9 @@ export function createOdds({
       if (line) { line.shares -= pend.shares; line.cost -= part; if (line.shares <= 0n) delete state.lines[lk]; }
       add(t.back, pend.mint, pend.gets);
       add(t.realized, pend.mint, pend.gets - part);
+      // A sale frees room in the round's limit: the bot can follow the price.
+      const r = state.rounds[roundKey];
+      if (r) r.spent = pos(r.spent - pend.gets);
       balances.tokens[pend.mint] = (balances.tokens[pend.mint] ?? 0n) + pend.gets;
     }
   }
@@ -417,6 +436,9 @@ export function createOdds({
   async function tradeOnce() {
     // Balances not read yet (the startup read failed): read them now.
     if (balances.sol === null) await readBalances();
+    // Sends with no clear answer: settled first, in every round, so a buy that
+    // did not land gives its spend back even when its round is not picked again.
+    for (const k of [...unsure].slice(0, 4)) await resync(k);
     const halt = stopped();
     if (halt) return { skip: halt };
     const now = nowSecs();
@@ -428,8 +450,9 @@ export function createOdds({
       if (!livePrice.has(feed)) livePrice.set(feed, await prices(feed));
       return livePrice.get(feed);
     };
-    let best = null, stale = 0;
-    const dayLeft = (mint, decimals) => units(cfg.maxDay, decimals) - (rollDay().spent[mint] ?? 0n) > 0n;
+    let stale = 0;
+    const ranked = [];
+    const dayLeft = (mint, decimals) => units(cfg.maxDay, decimals) - dayOut(rollDay(), mint) > 0n;
     for (const { pubkey, ladder: l } of all) {
       const s = await seriesOf(l.series);
       if (!tradeable(sdk, l, s, now, cfg)) continue;
@@ -443,11 +466,26 @@ export function createOdds({
       const fair = fairOdds(l, live, sdk.seriesVariance(s), Number(l.settlesAt - now), cfg.minFairSecs);
       if (!fair) continue;
       const held = fair.map((_, i) => lines.some((x) => sdk.level(x.shape, i) > 0));
-      const score = mispricing(fair, crowdOdds(l.curve), cfg.minFair, { held, canBuy });
-      if (score > 0 && (!best || score > best.score)) best = { pubkey, s, live, score };
+      // Only bands past the fee now and the margin count (the coin's transfer fee is left to the plan).
+      const fee = sdk.feeBpsAt(l, now) / 10_000;
+      const score = mispricing(fair, crowdOdds(l.curve), cfg.minFair, { held, canBuy, buyBelow: buyBelow(fee, cfg.margin), sellAbove: sellAbove(fee, cfg.margin) });
+      if (score > 0) ranked.push({ pubkey, s, live, score });
     }
-    if (!best) return { skip: stale ? `no fresh price (older than ${cfg.maxPriceAge}s)` : "no round to trade" };
+    if (!ranked.length) return { skip: stale ? `no fresh price (older than ${cfg.maxPriceAge}s)` : "no round to trade" };
+    ranked.sort((a, b) => b.score - a.score);
 
+    // The best rounds in turn, each read fresh, until one has a trade worth making.
+    let why = "no round to trade";
+    for (const best of ranked.slice(0, Math.max(1, cfg.tryRounds))) {
+      const r = await tradeRound(best, now);
+      if (!r.skip) return r;
+      why = r.skip;
+    }
+    return { skip: why };
+  }
+
+  /** One round of the ranking, read fresh: its one trade, or why none. */
+  async function tradeRound(best, now) {
     // The chosen round, read fresh. A round it cannot read, it does not trade.
     const key = best.pubkey.toBase58();
     if (unsure.has(key)) await resync(key);
@@ -464,7 +502,7 @@ export function createOdds({
     const mine = Object.values(state.lines).filter((x) => x.ladder === key);
     const held = mine.map((x) => ({ shape: x.shape, shares: x.shares }));
     const t = rollDay();
-    const budget = budgetFor(sdk, l, now, { cfg, spentRound: state.rounds[key]?.spent ?? 0n, spentDay: t.spent[mint] ?? 0n, balance: balances.tokens[mint] ?? 0n });
+    const budget = budgetFor(sdk, l, now, { cfg, spentRound: state.rounds[key]?.spent ?? 0n, spentDay: dayOut(t, mint), balance: balances.tokens[mint] ?? 0n });
     const allow = (shape) => mine.some((x) => lineKey(key, x.shape) === lineKey(key, shape)) || mine.length < cfg.linesPerRound;
     const { plan, why } = planTrade(sdk, l, fair, { now, feeBps, transferFee: c.transferFee, held, budget, cfg, allow });
     // Each line's value at fair odds, for the health line.
@@ -598,12 +636,14 @@ export function oddsPrices({ gecko, pools, push }) {
  * The keeper's one call (index.mjs `main`, watch mode only): read the
  * settings, load the bot's own wallet, and start its timer in the
  * background. Returns the bot (for its health segment), or null when it is
- * off or cannot start. Never throws: the keeper runs on without it.
+ * off, on mainnet, or cannot start. Never throws: the keeper runs on without it.
  */
-export function startOdds({ connection, scanner, payer, sdk, gecko, pools, push, priority = 0, programId, rounds = null, env = process.env, log = console.log, readKey = (path) => readFileSync(path, "utf8"), Keypair = Keys, send }) {
+export function startOdds({ connection, scanner, payer, sdk, gecko, pools, push, priority = 0, programId, rounds = null, env = process.env, log = console.log, readKey = (path) => readFileSync(path, "utf8"), Keypair = Keys, send, mainnet = false }) {
   let cfg;
   try { cfg = oddsConfig(env); } catch (e) { log("odds: off,", e.message); return null; }
   if (!cfg.on) return null;
+  // Devnet only: on mainnet the house does not trade its own rounds.
+  if (mainnet) { log("odds: off, not run on mainnet"); return null; }
   let wallet;
   try { wallet = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readKey(cfg.keypair)))); } catch { log(`odds: off, no wallet at ODDS_KEYPAIR (${cfg.keypair})`); return null; }
   // Its own wallet only: its trades and its PnL stay apart from the keeper's.

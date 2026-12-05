@@ -36,8 +36,8 @@ export function floorsEntry(coin: Coin, r: StreetRound | undefined, now: number)
   const title = closesAt ? `Floors: ${closeDay(closesAt, now)} ${closeHour(closesAt)} close` : "Floors: the 4 PM close";
   const to = r?.round ? `/m/${r.round.pubkey.toBase58()}` : `${coinPath(coin)}#days`;
   const state = phase === "live" ? `${clock(Number(l!.locksAt) - now)} left to call`
-    : phase === "locked" ? `Calls closed. Bell at ${hm(l!.settlesAt)}`
-    : phase === "opening" ? `Opens ${hm(l!.opensAt)}`
+    : phase === "locked" ? `Calls closed. Bell at ${hm(l!.settlesAt)} NY`
+    : phase === "opening" ? `Opens ${hm(l!.opensAt)} NY`
     : phase === "settled" ? "Landed. See where"
     : phase === "void" ? "No round today"
     : r?.series ? "Next round soon" : "Not open yet";
@@ -50,7 +50,7 @@ export function coneEntry(symbol: string, now: number): Entry | null {
   if (!t) return null;
   const o = coneOpen(t, now);
   const title = "The Cone: the next hour";
-  if (!o.open) return { to: conePath(t), title, state: `Opens ${o.label}`, live: false };
+  if (!o.open) return { to: conePath(t), title, state: `Opens ${o.label} NY`, live: false };
   if (coneDrain(now)) return { to: conePath(t), title, state: "Daily reset", live: false };
   return { to: conePath(t), title, state: `Next result in ${mmss(RUSH.periodSecs - (now % RUSH.periodSecs))}`, live: true };
 }

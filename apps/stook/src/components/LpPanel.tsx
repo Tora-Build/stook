@@ -146,7 +146,7 @@ export function LpPanel(p: Props) {
             </div>
           )}
           {depth && deposit && rising && <Notice tone="warn" title="Transfer fee rising">The coin's issuer has set its transfer fee to rise to {next!.bps / 100}%. If that happens before this goes through, it fails and nothing moves.</Notice>}
-          {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this needs {fmtCompact(gross!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> in the header.</> : null}</Notice>}
+          {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this needs {fmtCompact(gross!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> at the top of the page, or in More on a phone.</> : null}</Notice>}
           <button className="primary" disabled={publicKey ? !depth || join.isPending || short : false} onClick={() => (publicKey ? submit() : modal.setVisible(true))}>
             {!publicKey ? "Connect a wallet" : join.isPending ? "Sending…" : `Deposit ${deposit ? coinText(deposit, dec, p.quoteSymbol) : `0 ${p.quoteSymbol}`}`}
           </button>

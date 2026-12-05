@@ -122,7 +122,7 @@ export const comboMoved = (a: ComboPathQuote, b: ComboPathQuote) => b.multWad * 
 export const comboMinPayout = (q: Pick<ComboPathQuote, "payout">) => (q.payout * 97n) / 100n;
 
 /** One short sentence for why a combo will not go, or null. `money` formats base units. */
-export function comboWhyText(q: Pick<ComboPathQuote, "refusal" | "cappedBy" | "maxStake">, money: (u: bigint) => string): string | null {
+export function comboWhyText(q: Pick<ComboPathQuote, "refusal" | "cappedBy" | "maxStake"> & { room?: bigint | null }, money: (u: bigint) => string): string | null {
   switch (q.refusal) {
     case null: return null;
     case "few": return "A combo needs at least 2 open points.";
@@ -133,6 +133,8 @@ export function comboWhyText(q: Pick<ComboPathQuote, "refusal" | "cappedBy" | "m
     case "ComboNotWorth": return "This line pays too little as a combo.";
     case "ComboTooBig":
       if (q.cappedBy === "one" && q.maxStake && q.maxStake > 0n) return `That stake is too big for one combo. Try up to ${money(q.maxStake)}.`;
+      // A pot with no room left names no amount: "Try up to 0.00" helps no one.
+      if (q.room != null && q.room <= 0n) return "The pot is full for combos right now.";
       return q.maxStake && q.maxStake > 0n ? `The pot is full for combos right now. Try up to ${money(q.maxStake)}.` : "The pot is full for combos right now.";
     case "MathOverflow": return "That amount is too big. Try less.";
     case "ComboBadLegs": return "These points cannot make a combo.";

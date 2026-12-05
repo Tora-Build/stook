@@ -37,6 +37,7 @@ export function HouseShelf({ stakes, rounds, now, own, rates }: { stakes: Stake[
 function StakeCard({ s, own, rate }: { s: Stake; own: boolean; rate: number | null }) {
   const { publicKey } = useWallet();
   const { coin, h, mine } = s;
+  const cone = s.kind === "cone";
   const info = useMint(own ? s.h.quoteMint : null).data;
   const claim = useSend("Claimed");
   const dec = coin.decimals, sym = coin.symbol;
@@ -54,21 +55,21 @@ function StakeCard({ s, own, rate }: { s: Stake; own: boolean; rate: number | nu
     <article className="card yours-stake">
       <header className="yours-call-head">
         <span className="yours-logos" aria-hidden="true"><img className="yours-logo-a" src={coin.logo} alt="" /></span>
-        <div className="yours-call-id"><b>The {sym} house</b><span className="dimmer">{busy ? "Working today's round" : "Waiting for the next round"}</span></div>
+        <div className="yours-call-id"><b>{cone ? `The ${sym} Cone pot` : `The ${sym} house`}</b><span className="dimmer">{cone ? (busy ? "Working the 15-minute rounds" : "Waiting for the next round") : busy ? "Working today's round" : "Waiting for the next round"}</span></div>
         <span className="yours-stage yours-stage-house">Stake</span>
       </header>
       <div className="yours-stake-v">{money(mine.value)}</div>
-      <div className="dimmer yours-stake-s">{rate !== null && <span>{coinText(mine.value, dec, sym)}</span>}<span>{share > 0 && share < 0.1 ? "under 0.1%" : `${share.toFixed(1)}%`} of the house</span>{busy && <span>at what went in</span>}</div>
+      <div className="dimmer yours-stake-s">{rate !== null && <span>{coinText(mine.value, dec, sym)}</span>}<span>{share > 0 && share < 0.1 ? "under 0.1%" : `${share.toFixed(1)}%`} of the {cone ? "pot" : "house"}</span>{busy && <span>at what went in</span>}</div>
       {(mine.queuedDeposit > 0n || mine.queuedShares > 0n || mine.claimable > 0n) && <dl className="yours-rows">
-        {mine.queuedDeposit > 0n && <div><dt>Joins after the round</dt><dd>{coinText(mine.queuedDeposit, dec, sym)}</dd></div>}
-        {mine.queuedShares > 0n && <div><dt>Leaves after the round</dt><dd>{mine.shares > 0n ? `${Math.min(100, Math.round((Number(mine.queuedShares) / Number(mine.shares)) * 100))}% of your stake` : "Your queued withdrawal"}</dd></div>}
+        {mine.queuedDeposit > 0n && <div><dt>{cone ? "Joins at 00:00 UTC" : "Joins after the round"}</dt><dd>{coinText(mine.queuedDeposit, dec, sym)}</dd></div>}
+        {mine.queuedShares > 0n && <div><dt>{cone ? "Leaves at 00:00 UTC" : "Leaves after the round"}</dt><dd>{mine.shares > 0n ? `${Math.min(100, Math.round((Number(mine.queuedShares) / Number(mine.shares)) * 100))}% of your stake` : "Your queued withdrawal"}</dd></div>}
         {mine.claimable > 0n && <div><dt>Ready to claim</dt><dd className="up">{coinText(mine.claimable, dec, sym)}</dd></div>}
       </dl>}
       <footer className="yours-call-foot">
         {own && canClaim
           ? <button type="button" className="u-btn2 yours-u-sm" disabled={!info || claim.isPending} onClick={doClaim}>{claim.isPending ? "Claiming…" : mine.claimable > 0n ? `Claim ${money(mine.claimable)}` : "Claim your withdrawal"}</button>
           : <span className="dimmer yours-clock-word">Keeps 90% of every fee</span>}
-        <Link className="u-btn2 yours-u-sm" to={`${coinPath(coin)}#house`}>Add or withdraw</Link>
+        <Link className="u-btn2 yours-u-sm" to={`${coinPath(coin)}${cone ? "?pot=cone" : ""}#house`}>Add or withdraw</Link>
       </footer>
     </article>
   );

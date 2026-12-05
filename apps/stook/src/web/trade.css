@@ -186,6 +186,8 @@
 .tk-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
 .tk-head h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.3px; }
 .tk-tabs button { height: 28px; font-size: 13px; padding: 0 12px; }
+/* A finger needs 44 px: the Call/House switch grows on a touch screen. */
+@media (pointer: coarse) { .tk-tabs button { height: 44px; padding: 0 16px; font-size: 14px; } }
 .tk-body { display: flex; flex-direction: column; gap: 16px; }
 .tk-kind { display: flex; flex-direction: column; gap: 12px; }
 .tk-seg { display: flex; width: 100%; }

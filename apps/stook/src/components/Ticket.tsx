@@ -202,7 +202,7 @@ function Buy(p: Props & { held?: boolean }) {
           </dl>
         </details>}
         {s && q && rising && <Notice tone="warn" title="Transfer fee rising">The coin's issuer has set its transfer fee to rise to {next!.bps / 100}%. If that happens before this goes through, it fails and nothing moves.</Notice>}
-        {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this can cost up to {fmtCompact(limit!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> in the header.</> : null}</Notice>}
+        {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this can cost up to {fmtCompact(limit!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> at the top of the page, or in More on a phone.</> : null}</Notice>}
       </>}
       <button className="btn btn-block tk-go" data-coach="place" disabled={connected ? !ready : !p.tradeable} onClick={() => (connected ? o.submit() : modal.setVisible(true))}>
         {!p.tradeable ? closedLabel(l, p.now) : !connected ? "Connect a wallet" : !p.shape ? "Pick a price first" : send.isPending ? "Sending…" : `${p.held || existing ? "Add to call" : "Place call"}${pays !== null ? ` · ${say.big(pays)}` : ""}`}

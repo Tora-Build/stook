@@ -18,7 +18,7 @@ import { PublicKey, SendTransactionError, Transaction, type TransactionInstructi
 import { stook } from "@sooth/sdk-solana";
 import { ataOf, ensureAta, explain, sendBuilt, Unconfirmed } from "../lib/chain";
 import { comboMinPayout, comboMoved, comboWhyText, quoteCombo, type ComboCtx, type ComboPathQuote } from "../lib/comboPath";
-import { followToEnd, moved as movedLegs, pathComputeUnits, quotePath, quoteSells, type LegQuote, type PathPoint, type PathQuote, type SellLeg, type Sure } from "../lib/path";
+import { coinText, fewText, followToEnd, moved as movedLegs, pathComputeUnits, quotePath, quoteSells, type LegQuote, type PathPoint, type PathQuote, type SellLeg, type Sure } from "../lib/path";
 import { sponsorCoin, useCallSend, useSponsorOffer } from "../lib/sponsor";
 import { declined } from "../lib/sponsorOrder";
 import { toUsd } from "../lib/usd";
@@ -26,8 +26,8 @@ import type { RushData } from "./useRush";
 import { useBalance, useSend } from "./useChain";
 
 export type PathStage = "idle" | "wallet" | "sending" | "placed" | "error";
-/** roundIndex lists. */
-export interface PathSendResult { sigs: string[]; placed: number[]; missed: number[] }
+/** roundIndex lists, and the quote the trades went at (taken again at send time: its shares are what was bought). */
+export interface PathSendResult { sigs: string[]; placed: number[]; missed: number[]; quote: PathQuote }
 /** A combo sent: its signature, its account's address, and the quote it went at. */
 export interface ComboSendResult { sig: string; combo: string; quote: ComboPathQuote }
 export type PathErrorKind = "moved" | "declined" | "network" | "unsure" | "short" | "few" | "partial" | "other";
@@ -158,7 +158,7 @@ export function usePath(p: {
     try {
       // Quote again at the clock the trades land on. A leg now under 90 s to its lock drops out (why "soon").
       const fresh = quotePath(q.data.cols, q.points, q.spendPerPoint, q.sure, { now: mock ? q.data.now : nowSecs(), transferFee: q.data.transferFee, dropped: q.dropped, total: q.total ?? null });
-      if (fresh.open < 2) return fail({ kind: "few", text: PATH_TEXT.few });
+      if (fresh.open < 2) return fail({ kind: "few", text: fewText(fresh) });
       const fell = movedLegs(seen, fresh);
       if (fell.length && !accept.current) return fail({ kind: "moved", text: PATH_TEXT.moved, legs: fell });
       accept.current = false;
@@ -171,10 +171,12 @@ export function usePath(p: {
         await sleep(MOCK_MS);
         setStage("placed");
         if (lost.length) setErr({ kind: "partial", text: partialText(legs.length, legs.length + lost.length), legs: lost });
-        return { sigs: legs.map((l) => `mock-${l.roundIndex}-${Date.now().toString(36)}`), placed: legs.map((l) => l.roundIndex), missed: lost };
+        return { sigs: legs.map((l) => `mock-${l.roundIndex}-${Date.now().toString(36)}`), placed: legs.map((l) => l.roundIndex), missed: lost, quote: fresh };
       }
 
-      if (!owner || !wallet.signTransaction || !mint || !tokenProgram) return fail({ kind: "other", text: "Connect a wallet to place your line." });
+      if (!owner || !wallet.signTransaction) return fail({ kind: "other", text: "Connect a wallet to place your line." });
+      // A wallet is in, but the coin's details are still on their way: say so, not "connect a wallet".
+      if (!mint || !tokenProgram) return fail({ kind: "other", text: "Still loading. Try again in a moment." });
       const freeLeg = seen.sponsoredLeg !== null && legs[0]?.roundIndex === seen.sponsoredLeg ? legs[0]! : null;
       const paid = freeLeg ? legs.slice(1) : legs;
       if (balance.data !== undefined && balance.data < paid.reduce((s, l) => s + l.limit, 0n)) return fail({ kind: "short", text: PATH_TEXT.short });
@@ -222,13 +224,13 @@ export function usePath(p: {
           const all = [...missed, ...lost];
           setErr({ kind: "partial", text: partialText(placed.length, placed.length + all.length), legs: all });
           setStage("error");
-          return { sigs, placed, missed: all };
+          return { sigs, placed, missed: all, quote: fresh };
         }
       }
       void qc.invalidateQueries();
       if (lost.length) { setErr({ kind: "partial", text: partialText(placed.length, placed.length + lost.length), legs: lost }); setStage("error"); }
       else setStage("placed");
-      return { sigs, placed, missed: lost };
+      return { sigs, placed, missed: lost, quote: fresh };
     } finally {
       busy.current = false;
     }
@@ -250,7 +252,7 @@ export function usePath(p: {
     try {
       const fresh = quoteCombo(q.data.cols, q.points, q.combo.stake, q.sure, { now: mock ? q.data.now : nowSecs(), transferFee: q.data.transferFee, dropped: q.dropped, ctx: q.combo.ctx });
       if (fresh.n < 2) return fail({ kind: "few", text: "A combo needs at least 2 open points." });
-      if (fresh.refusal) return fail({ kind: "other", text: comboWhyText(fresh, (u) => `${u}`) ?? "Refresh and try again." });
+      if (fresh.refusal) return fail({ kind: "other", text: comboWhyText(fresh, (u) => coinText(u, q.data, q.coin)) ?? "Refresh and try again." });
       if ((comboMoved(seen, fresh) || seen.key !== fresh.key) && !accept.current) return fail({ kind: "moved", text: PATH_TEXT.moved });
       accept.current = false;
 

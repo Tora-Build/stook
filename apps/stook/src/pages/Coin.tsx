@@ -93,6 +93,13 @@ function CoinPage({ coin }: { coin: CoinT }) {
     window.addEventListener("hashchange", go);
     return () => window.removeEventListener("hashchange", go);
   }, []);
+  // #house (from Yours and Earn): the house card loads after the chain read, so wait for it, up to 3 s.
+  useEffect(() => {
+    if (location.hash !== "#house") return;
+    let n = 0;
+    const t = setInterval(() => { const el = document.getElementById("house"); if (el || ++n > 30) { clearInterval(t); el?.scrollIntoView({ block: "start" }); } }, 100);
+    return () => clearInterval(t);
+  }, []);
   const pickDay = useCallback(() => {
     setDaysOpen(true);
     requestAnimationFrame(() => document.getElementById("days")?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));

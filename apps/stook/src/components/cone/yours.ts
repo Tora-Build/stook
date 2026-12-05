@@ -79,7 +79,8 @@ const point = (h: RoundHold, c: HeldCall, price: number | null, now: number, fee
   const [lo, hi] = r.p0 > 0 ? binsRange(r, c.shape.lo, c.shape.hi) : [NaN, NaN];
   const pays = stook.netOf(c.shares * BigInt(c.shape.h), fee);
   const value = state === "open" && h.terms ? quoteSells([{ ladder: r.key, terms: h.terms, shape: c.shape, shares: c.shares }], now, fee).legs[0]?.get ?? null : null;
-  const owed = state === "hit" ? pays : state === "miss" ? 0n : state === "void" ? c.paid : null;
+  // A void gives back about what was paid in; the coin takes its fee on the way out, as on a hit.
+  const owed = state === "hit" ? pays : state === "miss" ? 0n : state === "void" ? stook.netOf(c.paid, fee) : null;
   return {
     ladder: r.key, pos: c.key, roundIndex: r.index, settlesAt: r.settlesAt, locksAt: r.locksAt, shape: c.shape, shares: c.shares, paid: c.paid,
     price: price ?? (r.p0 > 0 ? bandMid(r, c.shape.lo, c.shape.hi) : 0), lo, hi, state, value, pays, owed,

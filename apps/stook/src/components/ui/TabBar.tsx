@@ -6,6 +6,9 @@ import { Link, useLocation } from "react-router-dom";
 import { Sheet } from "./Sheet";
 import { useTheme } from "../Theme";
 import { SHOW_LISTED } from "../../lib/coins";
+import { FAUCET_AUTHORITY_BYTES } from "../../lib/config";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { Faucet } from "../Faucet";
 import { IcChevron, IcCone, IcEarn, IcExternal, IcHelp, IcMoon, IcMore, IcPlay, IcPlusCircle, IcSun, IcTelegram, IcTrophy, IcWallet, IcX } from "./icons";
 
 
@@ -21,6 +24,7 @@ export function TabBar() {
   const { pathname } = useLocation();
   const [more, setMore] = useState(false);
   const { name, toggle } = useTheme();
+  const connected = !!useWallet().publicKey;
   useEffect(() => setMore(false), [pathname]);
   const at = tabOf(pathname);
   const tab = (id: typeof at, to: string, label: string, icon: ReactNode) => (
@@ -62,6 +66,8 @@ export function TabBar() {
             {place("/how", <IcHelp />, "How it works", "Two minutes to learn")}
             {SHOW_LISTED && place("/list", <IcPlusCircle />, "List a coin", "Give your holders a table")}
           </div>
+          {/* The header hides the faucet on a phone: it lives here instead. */}
+          {FAUCET_AUTHORITY_BYTES && connected && <div className="u-card u-rows-out"><Faucet row /></div>}
           <div className="u-card u-rows-out">
             <button type="button" className="u-row u-more-row" role="switch" aria-checked={name === "night"} onClick={toggle}>
               <span className="u-row-ic">{name === "night" ? <IcMoon /> : <IcSun />}</span>

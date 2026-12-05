@@ -229,15 +229,27 @@ describe.each([["a classic SPL coin", false], ["a coin with a 1% transfer fee", 
     expect(exists(e, hv)).toBe(true);
     solvent();
 
+    // Before either books, the SDK books their stakes from the epoch record
+    // exactly as the program will on their next call.
+    const aliceBooked = L.stakeValue(hs(), stake(e.alice), ep), daveBooked = L.stakeValue(hs(), stake(e.dave), ep);
+    expect(aliceBooked.claimable).toBe(L.bookStake(hs(), stake(e.alice), ep).claimable);
+    expect(aliceBooked.queuedShares).toBe(0n);
+    expect(daveBooked.queuedDeposit).toBe(0n);
+    // Without the record the queue still shows as queued.
+    expect(L.stakeValue(hs(), stake(e.dave)).queuedDeposit).toBe(400n * UNIT);
+
     // Alice claims what her queued shares fetched; without the epoch record she cannot.
     await refused(e, L.houseClaimIx(H, e.alice.kp.publicKey, e.alice.token), e.alice.kp, "HouseEpochMissing");
     const a0 = balance(e, e.alice.token);
     await ok(e, L.houseClaimIx(H, e.alice.kp.publicKey, e.alice.token, epochOf(e.alice)), e.alice.kp);
     expect(balance(e, e.alice.token) - a0).toBe(net(paid));
+    expect(aliceBooked.claimable).toBe(paid);
+    expect(stake(e.alice).shares).toBe(aliceBooked.shares);
     // Dave's deposit was minted at the same price: worth what he put in, to the unit.
     await ok(e, L.houseClaimIx(H, e.dave.kp.publicKey, e.dave.token, epochOf(e.dave)), e.dave.kp);
     const dave = L.stakeValue(hs(), stake(e.dave));
     expect(400n * UNIT - dave.value).toBeLessThanOrEqual(1n);
+    expect(dave).toEqual(daveBooked);
     solvent();
 
     // ── Round B: sized to the fees; the rest waits in the vault; it voids ───
@@ -267,6 +279,36 @@ describe.each([["a classic SPL coin", false], ["a coin with a 1% transfer fee", 
     const bob = L.stakeValue(hs(), stake(e.bob));
     await ok(e, L.houseWithdrawIx(H, e.bob.kp.publicKey, e.bob.token, bob.shares), e.bob.kp);
     solvent();
+  });
+});
+
+describe("booking a stake as the program does", () => {
+  const H0 = new PublicKey(new Uint8Array(32).fill(7));
+  const house = (over: Partial<L.HouseAccount>): L.HouseAccount => ({
+    series: H0, quoteMint: H0, vault: H0, round: null, rentPayer: H0, assets: 0n, inRound: 0n, pendingDeposits: 0n, claimable: 0n,
+    totalShares: 0n, pendingWithdrawShares: 0n, epoch: 0, generation: 0, lastIndex: 0, feeEma: 0n, opensAfter: 0n, liveRounds: 0, peakPrice: 0n, drainedDay: 0, ...over,
+  });
+  const stake = (over: Partial<L.HouseStakeAccount>): L.HouseStakeAccount => ({
+    house: H0, owner: H0, shares: 0n, pendingWithdraw: 0n, pendingDeposit: 0n, claimable: 0n, pendingEpoch: 0, generation: 0, lockedUntil: 0n, ...over,
+  });
+  it("books an ended queue at its epoch's price, and a later wipe zeroes what it minted", () => {
+    const e: L.HouseEpochAccount = { house: H0, epoch: 3, assets: 2_000n, shares: 1_000n, wiped: false, generation: 0 };
+    const s = stake({ shares: 500n, pendingWithdraw: 200n, pendingDeposit: 100n, pendingEpoch: 3 });
+    const b = L.bookStake(house({ epoch: 4 }), s, e);
+    expect(b.claimable).toBe(L.assetsFor(200n, 2_000n, 1_000n));
+    expect(b.shares).toBe(300n + L.sharesFor(100n, 2_000n, 1_000n));
+    expect(b.pendingDeposit + b.pendingWithdraw).toBe(0n);
+    // A later round wiped the house: the deposit's shares are gone too; the withdrawal was paid before.
+    const later = L.stakeValue(house({ epoch: 6, generation: 1 }), s, e);
+    expect(later.shares).toBe(0n);
+    expect(later.queuedDeposit).toBe(0n);
+    expect(later.claimable).toBe(b.claimable);
+    // Its own epoch wiped: the withdrawal fetches nothing, the deposit starts the new generation.
+    const w = L.bookStake(house({ epoch: 4, generation: 1 }), s, { ...e, wiped: true, generation: 1 });
+    expect(w.claimable).toBe(0n);
+    expect(w.shares).toBe(L.sharesFor(100n, 0n, 0n));
+    // A record of another epoch is ignored: the entry stays queued.
+    expect(L.bookStake(house({ epoch: 4 }), s, { ...e, epoch: 2 }).pendingDeposit).toBe(100n);
   });
 });
 

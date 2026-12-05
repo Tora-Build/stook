@@ -34,10 +34,20 @@ export const raw = (price) => BigInt(Math.round(price * 10 ** -stook.POSTED_EXPO
 export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, get = fetch, now = () => Math.floor(Date.now() / 1000), log = console.log } = {}) {
   const base = key ? "https://pro-api.coingecko.com/api/v3" : "https://api.coingecko.com/api/v3";
   const cache = new Map();
+  // After a 429 every caller waits out one cooldown (Retry-After, else a
+  // minute) instead of asking again on the next pass: an open, a settle, the
+  // learn pass and the odds bot all ask, so retries would keep the limit hit.
+  let coolUntil = 0;
   async function ask(path, ttl) {
     const hit = cache.get(path);
     if (hit && hit.until > Date.now()) return hit.v;
+    if (coolUntil > Date.now()) throw new Error(`coingecko: 429, waiting ${Math.ceil((coolUntil - Date.now()) / 1000)}s`);
     const res = await get(base + path, { headers: { accept: "application/json", ...(key ? { "x-cg-pro-api-key": key } : {}) }, signal: AbortSignal.timeout(15_000) });
+    if (res.status === 429) {
+      const after = Number(res.headers?.get?.("retry-after"));
+      coolUntil = Date.now() + Math.min(300, after > 0 ? after : 60) * 1000;
+      log(`coingecko: 429, pausing requests ${Math.round((coolUntil - Date.now()) / 1000)}s`);
+    }
     if (!res.ok) throw new Error(`coingecko: ${res.status}`);
     const v = await res.json();
     if (cache.size > 200) cache.clear();

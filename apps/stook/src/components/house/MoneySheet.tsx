@@ -12,6 +12,9 @@ export type MoneyTab = "in" | "out";
 
 interface Props { pool: Pool; tab: MoneyTab; open: boolean; onTab: (t: MoneyTab) => void; onClose: () => void }
 
+/** Base units as digits the input reads back exactly: never "1e-7", never a float's tail. */
+const plain = (u: bigint, dec: number) => { const t = u.toString().padStart(dec + 1, "0"); const i = t.slice(0, t.length - dec), f = t.slice(t.length - dec).replace(/0+$/, ""); return f ? `${i}.${f}` : i; };
+
 const IN_PCTS = [25, 50, 100] as const;
 const OUT_PCTS = [25, 50, 75, 100] as const;
 
@@ -31,7 +34,7 @@ export function MoneySheet({ pool, tab, open, onTab, onClose }: Props) {
   const gross = amount ? pool.grossFor(amount) : null;
   const short = pool.balance !== undefined && gross !== null && pool.balance < gross;
   const tiny = amount !== null && pool.minDeposit !== null && amount < pool.minDeposit;
-  const asText = (v: bigint, u: "usd" | "coin") => (u === "usd" && rate !== null ? (Math.floor(toUsd(v, dec, rate) * 100) / 100).toString() : (Number(v) / 10 ** dec).toString());
+  const asText = (v: bigint, u: "usd" | "coin") => (u === "usd" && rate !== null ? (Math.floor(toUsd(v, dec, rate) * 100) / 100).toString() : plain(v, dec));
   const fromPct = (pct: number) => { const n = pool.fromWallet(pct); if (n === null) return; setPick(pct); setDone(null); setText(asText(n, unit)); };
   const swapUnit = () => {
     if (rate === null) return;
@@ -83,7 +86,7 @@ export function MoneySheet({ pool, tab, open, onTab, onClose }: Props) {
             {gross !== null && amount !== null && gross > amount && pool.fee && <Line k={`You send, with the ${(pool.fee.bps / 100).toFixed(0)}% transfer fee`} v={pool.coin(gross)} />}
             {tiny && pool.minDeposit !== null && <Line k="Least you can deposit" v={pool.coin(pool.minDeposit)} tone="down" />}
           </div>
-          {short && <p className="u-cap hm-warn" role="alert">Not enough {symbol}.{isDevnet ? " Get test coins with Faucet in the header." : ""}</p>}
+          {short && <p className="u-cap hm-warn" role="alert">Not enough {symbol}.{isDevnet ? " Get test coins at the top of the page, or in More on a phone." : ""}</p>}
           <p className="u-cap">The house can lose. Deposit only what you can lose.</p>
         </> : <>
           {free <= 0n ? <p className="u-body hm-none">{m && m.leaving > 0n ? `All of your money leaves ${after}.` : "Nothing to withdraw yet."}</p> : <>

@@ -163,5 +163,24 @@ ok(p.usdToBase(1, { usd: null, decimals: 9 }) === null, "no usd, no amount");
   ok(p.biggestBet({ ...terms, b: 0n }, shape, now) === null, "no depth, no bet");
 }
 
+// ── under 2 points: the sentence fits the cause ─────────────────────────────
+{
+  const leg = (why: P.LegWhy) => ({ why }) as P.LegQuote;
+  ok(/Spend more/.test(p.fewText({ open: 0, legs: [leg("too-small"), leg("too-small")] })), "too small everywhere: asks for more money, not a wait");
+  ok(/Only 1 point can be placed/.test(p.fewText({ open: 1, legs: [leg(null), leg("too-small")] })), "one too small: says 1 can be placed");
+  ok(p.fewText({ open: 1, legs: [leg(null), leg("locked")] }) === "Only 1 point is still open. Wait for the next round to open.", "one open, one locked: wait");
+  ok(!/Only 1/.test(p.fewText({ open: 0, legs: [leg("locked")] })), "none open: never says 1");
+  const all = [p.fewText({ open: 0, legs: [] }), p.fewText({ open: 1, legs: [] }), p.fewText({ open: 0, legs: [leg("too-small")] }), p.fewText({ open: 1, legs: [leg("too-small")] })];
+  ok(all.every((t) => !/—|\$[A-Z]/.test(t) && /\.$/.test(t)), "plain sentences, no em dash, no cashtag");
+}
+
+// ── coinText: never raw base units ──────────────────────────────────────────
+{
+  ok(p.coinText(2_500_000_000n, { usd: 2, decimals: 9 }) === "$5.00", "dollars when the price is known");
+  ok(p.coinText(1_234_567_890_000n, { usd: 1, decimals: 9 }) === "$1,234.57", "big amounts get commas");
+  ok(p.coinText(1_250_000_000n, { usd: null, decimals: 9 }, "ZCAT") === "1.25 ZCAT", "coins when the price is not known");
+  ok(!/\d{6,}/.test(p.coinText(123_456_789_012n, { usd: null, decimals: 9 })), "no long raw number");
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log("all good");

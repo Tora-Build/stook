@@ -19,7 +19,7 @@ import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
 import type { ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, GhostDraw, Pt } from "../components/cone/engine";
-import { bandFor, cOf, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
+import { bandFor, cOf, fewText, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
 import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
 import { focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
 import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type BetMode, type CallRow, type CellView, type ComboView, type DockProps } from "../components/cone/Parts";
@@ -56,7 +56,7 @@ const store = {
   get(k: string): string | null { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string | null, local = false) { try { const s = local ? localStorage : sessionStorage; if (v === null) s.removeItem(k); else s.setItem(k, v); } catch { /* private mode */ } },
 };
-const usdShort = (v: number) => (Number.isInteger(v) ? `$${v}` : money(v));
+const usdShort = (v: number) => (Number.isInteger(v) ? `$${v.toLocaleString("en-US")}` : money(v));
 /** Practice calls held, by round key: a placed line, a sale and a collect change them. */
 type HeldBy = Record<string, HeldCall[]>;
 const addHeld = (by: HeldBy, round: string, c: HeldCall): HeldBy => {
@@ -317,7 +317,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     const out = { sure: null, pretty: null, unsure: null } as Record<SureName, number | null>;
     if (!points) return out;
     for (const s of ["sure", "pretty", "unsure"] as const) {
-      const pq = quotePath(data.cols, points, spendPerPoint, s, { now: data.now, dropped });
+      // The same terms as the line's own quote, the coin's fee too, so "about 3.2x" matches the cells.
+      const pq = quotePath(data.cols, points, spendPerPoint, s, { now: data.now, transferFee: data.transferFee, dropped });
       const inc = pq.legs.filter((l) => l.included && l.mult > 0);
       out[s] = inc.length ? inc.reduce((a, l) => a + l.mult, 0) / inc.length : null;
     }
@@ -610,17 +611,19 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       setSavedTick((n) => n + 1);
       return;
     }
+    // The trades went at the quote taken again at send time: its shares, cost and pay are what was bought.
+    const sent = (l: (typeof quoteAt.legs)[number]) => r.quote.legs.find((x) => x.roundIndex === l.roundIndex && x.included) ?? l;
     const legs = quoteAt.legs.map((l) => ({
       roundIndex: l.roundIndex, key: l.key, settlesAt: l.settlesAt, locksAt: l.locksAt, price: draftBy[l.roundIndex]?.price ?? (l.lo + l.hi) / 2, bins: l.bins, lo: l.lo, hi: l.hi, chance: l.chance,
-      included: l.included && r.placed.includes(l.roundIndex), spend: l.spend, pays: l.pays, mult: l.mult,
+      included: l.included && r.placed.includes(l.roundIndex), spend: sent(l).spend, pays: sent(l).pays, mult: sent(l).mult,
     }));
     const id = r.sigs[0] ?? `line-${now}`;
-    const sharesBy = new Map(quoteAt.legs.map((l) => [l.roundIndex, l.shares.toString()]));
+    const sharesBy = new Map(quoteAt.legs.map((l) => [l.roundIndex, sent(l).shares.toString()]));
     const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt, shares: sharesBy.get(l.roundIndex) })) };
     if (!practice && wallet) { saveLine(keep, now, pendingId); setSavedTick((n) => n + 1); }
     if (practice) {
       setPSaved((ss) => [...ss, keep]);
-      setPHeld((by) => quoteAt.legs.filter((l) => l.included && r.placed.includes(l.roundIndex)).reduce((b, l) => addHeld(b, l.key, { key: `pos-${l.key}-${l.bins[0]}-${l.bins[1]}`, shape: stook.band(l.bins[0], l.bins[1]), shares: l.shares, paid: l.cost }), by));
+      setPHeld((by) => quoteAt.legs.filter((l) => l.included && r.placed.includes(l.roundIndex)).reduce((b, l) => addHeld(b, l.key, { key: `pos-${l.key}-${l.bins[0]}-${l.bins[1]}`, shape: stook.band(l.bins[0], l.bins[1]), shares: sent(l).shares, paid: sent(l).cost }), by));
     }
     setFocusId(null);
     setLines((ls) => [...ls, { id, placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), legs, cone: cone0, sigs: r.sigs, collected: false }]);
@@ -757,6 +760,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   // ── dock ───────────────────────────────────────────────────────────────────
   const dockMode: DockProps["mode"] = active ? (score?.done ? "result" : "placed") : hasDraft ? "draft" : "empty";
   const sponsoredT = q?.sponsoredLeg != null ? q.legs.find((l) => l.roundIndex === q.sponsoredLeg)?.settlesAt : undefined;
+  const payUsd = included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd;
   let button: DockProps["button"];
   if (dockMode === "empty") button = { text: warming && reason ? (reason.kind === "closed" ? reason.short : reason.title) : "Draw on the chart to start", disabled: true };
   else if (dockMode === "placed" || dockMode === "result") button = { text: "Draw another line", disabled: false, onClick: drawAnother };
@@ -770,14 +774,13 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       : path.short ? { text: `Not enough ${table.sym}`, disabled: true }
       : { text: `Place combo · ${pay !== null ? money(pay) : usdShort(spend)}`, disabled: !!cq.refusal || (!practice && data.usd === null), onClick: () => void place() };
   }
-  else if (q && q.open < 2) button = { text: "Only 1 point is still open. Wait for the next round to open.", disabled: true };
+  else if (q && q.open < 2) button = { text: fewText(q), disabled: true };
   else if (path.short) button = { text: `Not enough ${table.sym}`, disabled: true };
-  else if (practice) button = { text: `Place my line · ${usdShort(spendUsd)}`, disabled: !q || q.open < 2, onClick: () => void place() };
-  else button = { text: `Place my line · ${usdShort(included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd)}`, disabled: !q || q.open < 2 || data.usd === null, onClick: () => void place() };
+  // The button names what the line really takes: when a round is too small for the amount, that is less than asked (practice too).
+  else button = { text: `Place my line · ${usdShort(payUsd)}`, disabled: !q || q.open < 2 || (!practice && data.usd === null), onClick: () => void place() };
   const note = path.error && path.error.kind !== "moved" && path.error.kind !== "few" ? path.error.text
     : dockMode === "draft" && path.sponsored && sponsoredT ? `Your first call is on us. It covers the ${hm(sponsoredT)} point.` : null;
   const summary = comboMode ? (cq && cq.n >= 2 ? `Combo of ${cq.n} · pays about ${multText(cq.mult)}` : "Combo") : q && included.length ? `${included.length} calls · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"}` : null;
-  const payUsd = included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd;
   // Combo mode: what it pays after the coin's fee, or why the pot will not take it.
   const comboView: ComboView | null = comboMode && cq ? {
     head: comboHead ?? "A combo needs at least 2 open points.",

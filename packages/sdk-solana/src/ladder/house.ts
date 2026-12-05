@@ -220,12 +220,42 @@ export function startBlocked(h: HouseAccount, s: Pick<SeriesAccount, "periodSecs
 /** Everything behind the shares: in the vault and in the round, at what went in. */
 export const houseCapital = (h: Pick<HouseAccount, "assets" | "inRound">) => h.assets + h.inRound;
 
+/**
+ * A stake as the program will book it on its next call (`book` and
+ * `book_from_epoch` in `state::house`). A queued entry whose epoch has ended
+ * is booked at that epoch's price, but only when its record `e` is given
+ * (`epochFor` names it); without it the entry stays queued here. Shares a
+ * later round wiped count as zero.
+ */
+export function bookStake(h: HouseAccount, s: HouseStakeAccount, e?: HouseEpochAccount | null): HouseStakeAccount {
+  const out = { ...s };
+  const pending = (x: HouseStakeAccount) => x.pendingDeposit > 0n || x.pendingWithdraw > 0n;
+  if (pending(out) && out.pendingEpoch < h.epoch && e && e.epoch === out.pendingEpoch && e.house.equals(out.house)) {
+    const paid = e.wiped ? 0n : assetsFor(out.pendingWithdraw, e.assets, e.shares);
+    const minted = e.wiped ? sharesFor(out.pendingDeposit, 0n, 0n) : sharesFor(out.pendingDeposit, e.assets, e.shares);
+    out.shares = (e.wiped ? 0n : out.shares - out.pendingWithdraw) + minted;
+    out.claimable += paid;
+    out.pendingDeposit = 0n;
+    out.pendingWithdraw = 0n;
+    out.generation = e.generation;
+  }
+  if (out.generation !== h.generation && !pending(out)) {
+    out.shares = 0n;
+    out.generation = h.generation;
+  }
+  return out;
+}
+
 /** What a stake is worth now, booked as the program would book it. While the
  *  house is in a round, the part in it counts at what went in; the queued part
- *  is valued at the share price of the moment, not yet final. */
-export function stakeValue(h: HouseAccount, s: HouseStakeAccount) {
-  const shares = s.generation === h.generation ? s.shares : 0n;
-  return { shares, value: assetsFor(shares, houseCapital(h), h.totalShares), queuedDeposit: s.pendingDeposit, queuedShares: s.pendingWithdraw, claimable: s.claimable };
+ *  is valued at the share price of the moment, not yet final. Pass the epoch
+ *  record of an ended queue (`epochFor`) to see it booked: its withdrawal in
+ *  `claimable`, its deposit as shares. Without it, an ended queue still shows
+ *  as queued. */
+export function stakeValue(h: HouseAccount, s: HouseStakeAccount, e?: HouseEpochAccount | null) {
+  const b = bookStake(h, s, e);
+  const shares = b.generation === h.generation ? b.shares : 0n;
+  return { shares, value: assetsFor(shares, houseCapital(h), h.totalShares), queuedDeposit: b.pendingDeposit, queuedShares: b.pendingWithdraw, claimable: b.claimable };
 }
 
 /** The epoch record a stake's next call must bring, or `undefined`. */

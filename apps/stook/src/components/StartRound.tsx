@@ -99,7 +99,7 @@ export function StartRound({ coin, seriesKey, series, index, onClose }: { coin: 
           <div className="house-row dimmer"><span>Your cut</span><b className="up">90% of every fee</b></div>
         </div>}
         {!!seed && rising && <p className="house-note taxi">The issuer will raise the transfer fee to {next!.bps / 100}%. If that comes first, this fails and nothing moves.</p>}
-        {short && <p className="house-note down">Not enough {coin.symbol}: you hold {fmtCompact(balance.data!, dec)}, this needs {fmtCompact(gross!, dec)}.{isDevnet ? " Get test coins with Faucet in the header." : ""}</p>}
+        {short && <p className="house-note down">Not enough {coin.symbol}: you hold {fmtCompact(balance.data!, dec)}, this needs {fmtCompact(gross!, dec)}.{isDevnet ? " Get test coins at the top of the page, or in More on a phone." : ""}</p>}
         {!publicKey ? <button className="u-btn" onClick={() => modal.setVisible(true)}>Connect wallet</button>
           : <button className="u-btn" disabled={!seed || !mint.data || send.isPending || short} onClick={start}>
               {send.isPending ? "Funding..." : `Fund the round${seed ? ` with ${coinText(seed, dec, coin.symbol)}` : ""}`}

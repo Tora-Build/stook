@@ -19,7 +19,8 @@
 .house-price b { font-weight: 600; }
 .house-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
 .house-games-one { grid-template-columns: 1fr; }
-.house-game { min-width: 0; height: auto; min-height: 64px; padding: var(--s3) var(--s4); flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; white-space: normal; text-align: left; }
+/* .u-btn2.house-game: ui.css loads later and its .u-btn2 (nowrap, centered) would win a tie. */
+.u-btn2.house-game { min-width: 0; height: auto; min-height: 64px; padding: var(--s3) var(--s4); flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; white-space: normal; text-align: left; }
 :root[data-theme="day"] .house-game { box-shadow: inset 0 0 0 1px var(--line); }
 .house-game-k { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--text); }
 .house-game .u-cap { font-variant-numeric: tabular-nums; }
@@ -158,7 +159,7 @@ a.hc-cell:hover, button.hc-cell:not(:disabled):hover { background: var(--line); 
   .house { padding-top: var(--s6); }
   .house-col { gap: var(--s5); }
   .house-logos img { width: 48px; height: 48px; }
-  .house-game { min-height: 72px; padding: var(--s3) var(--s5); }
+  .u-btn2.house-game { min-height: 72px; padding: var(--s3) var(--s5); }
 }
 
 /* ── reduced motion: nothing turns or slides ──────────────────────────── */

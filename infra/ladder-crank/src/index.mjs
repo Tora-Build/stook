@@ -70,6 +70,7 @@ import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
 import { geckoPrices, geckoRouted } from "./gecko.mjs";
 import { startOdds } from "./odds.mjs";
+import { rateGate } from "./rpcgate.mjs";
 import {
   comboFilters, comboOutcome, comboSettleIx, decodeCombo, decodeComboBook, deriveComboBook, freshTokenAccount, isComboOpen, isDevnet, refusesPayment, withComboBook,
 } from "./combo.mjs";
@@ -1214,10 +1215,11 @@ export async function main(argv = process.argv.slice(2)) {
   // Reads and sends go through RPC_URL; confirmations subscribe over a
   // websocket, which an HTTP proxy cannot carry, so that stays on the public
   // endpoint.
-  const connection = new Connection(RPC_URL, { commitment: "confirmed", wsEndpoint: process.env.WS_URL ?? "wss://api.devnet.solana.com/" });
+  // Each endpoint has one 429 gate (rpcgate.mjs), shared by the passes and the odds bot.
+  const connection = new Connection(RPC_URL, { commitment: "confirmed", wsEndpoint: process.env.WS_URL ?? "wss://api.devnet.solana.com/", fetch: rateGate({ name: "rpc" }) });
   // Scanning for markets needs getProgramAccounts, which keyed free tiers refuse;
   // the public endpoint serves it fine at one scan per pass.
-  const scanner = new Connection(process.env.SCAN_RPC_URL ?? "https://api.devnet.solana.com", "confirmed");
+  const scanner = new Connection(process.env.SCAN_RPC_URL ?? "https://api.devnet.solana.com", { commitment: "confirmed", fetch: rateGate({ name: "scan rpc" }) });
   const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(KEYPAIR, "utf8"))));
   // Round notes to Telegram when the box has keys (~/stook-alerts.env).
   const { TG_BOT_TOKEN: tg, TG_CHAT_ID: chat } = process.env;
@@ -1250,7 +1252,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (mode.watch) {
     // The odds bot (src/odds.mjs): off unless ODDS=1. Its own timer and wallet; its errors never count here.
-    const odds = startOdds({ connection, scanner, payer, sdk: stook, gecko, pools, push: pushPrices(connection), priority: PRIORITY, programId: SOOTH_CORE_PROGRAM_ID, rounds: keeper.rounds });
+    const odds = startOdds({ connection, scanner, payer, sdk: stook, gecko, pools, push: pushPrices(connection), priority: PRIORITY, programId: SOOTH_CORE_PROGRAM_ID, rounds: keeper.rounds, mainnet: FULL });
     // The watchdog reads the health file's age; its text is the day's counts.
     await watch(keeper, { interval: INTERVAL, beat: () => writeFileSync(HEARTBEAT, String(Date.now())), healthy: () => writeFileSync(HEALTH, `${Date.now()}\n${keeper.line()}${odds ? ` · ${odds.line()}` : ""}\n`) });
   } else {

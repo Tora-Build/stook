@@ -191,14 +191,15 @@
 .cone-stepper { position: absolute; left: 12px; bottom: 28px; display: flex; gap: 8px; }
 
 /* ── bot ───────────────────────────────────────────────────────────────── */
-.cone-bot { flex: 0 0 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
+.cone-bot { flex: 0 0 auto; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-top: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
 .cone-bot-face { flex: none; }
 .cone-bot-face .b { fill: var(--taxi); }
 .cone-bot-face .e { fill: var(--on-taxi); }
-.cone-bot-t { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: cone-rise 160ms var(--ease-out) both; }
+/* Up to two lines: on a phone a one-line strip cut off the part that matters ("…at most about $2.10", "…back at 8:00 PM"). */
+.cone-bot-t { font-size: 13px; line-height: 16px; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; animation: cone-rise 160ms var(--ease-out) both; }
 @keyframes cone-rise { from { transform: translateY(4px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes cone-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (min-width: 1024px) { .cone-bot { flex-basis: 44px; } .cone-bot-t { font-size: 14px; } }
+@media (min-width: 1024px) { .cone-bot { min-height: 44px; } .cone-bot-t { font-size: 14px; line-height: 18px; } }
 
 /* ── gate readout ──────────────────────────────────────────────────────── */
 .cone-readout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }

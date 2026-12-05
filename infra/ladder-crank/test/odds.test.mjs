@@ -12,7 +12,7 @@ import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 
 const show = (x) => JSON.stringify(x, (_k, v) => (typeof v === "bigint" ? String(v) : v));
-import { createOdds, startOdds, oddsConfig, nextDelay, mispricing, budgetFor, fileStore, memoryStore, oddsPrices, isRateLimit, units } from "../src/odds.mjs";
+import { createOdds, startOdds, oddsConfig, nextDelay, mispricing, budgetFor, fileStore, memoryStore, oddsPrices, isRateLimit, units, dayOut } from "../src/odds.mjs";
 import { crowdOdds, fairOdds } from "../../sim/src/arb.mjs";
 
 const key = () => Keypair.generate().publicKey;
@@ -89,7 +89,7 @@ test("config: off by default, on with ODDS=1 and a series; bad numbers are refus
   const s = key().toBase58();
   const c = oddsConfig({ ODDS: "1", ODDS_SERIES: s });
   assert.equal(c.on, true);
-  assert.deepEqual([c.margin, c.depthFrac, c.maxTradesDay, c.minEdgeFrac, c.stopSecs, c.stopSecsDaily, c.maxPriceAge, c.solDay, c.minSol], [0.02, 0.02, 150, 0.005, 300, 1800, 90, 0.02, 0.05]);
+  assert.deepEqual([c.margin, c.depthFrac, c.maxTradesDay, c.tryRounds, c.minEdgeFrac, c.minEdgeTokens, c.stopSecs, c.stopSecsDaily, c.maxPriceAge, c.solDay, c.minSol], [0.02, 0.02, 600, 3, 0.005, 0.02, 90, 1800, 90, 0.02, 0.05]);
   assert.throws(() => oddsConfig({ ODDS: "1", ODDS_SERIES: s, ODDS_MARGIN: "x" }), /margin/);
   assert.throws(() => oddsConfig({ ODDS_SERIES: "nope" }));
 });
@@ -149,8 +149,8 @@ test("caps: the per-trade budget holds, the day's spend and trade count stop it,
   assert.match(r1.skip, /no budget|no band|no round to trade/);
 
   const b2 = bot(off, chain(off));
-  b2.state().today.trades = 150;
-  assert.match((await b2.tick()).skip, /stopped for the day: 150 trades/);
+  b2.state().today.trades = 600;
+  assert.match((await b2.tick()).skip, /stopped for the day: 600 trades/);
 
   const b3 = bot(off, chain(off));
   b3.state().today.solLamports = 20_000_000n;
@@ -173,7 +173,7 @@ test("the per-round limit: once spent, no more buys in that round", async () => 
 });
 
 test("no trades inside the stop window before the lock", async () => {
-  const off = fixture({ shift: 3, settleIn: 400 }); // lock in 250 s, under 300
+  const off = fixture({ shift: 3, settleIn: 220 }); // lock in 70 s, under 90
   const w = chain(off);
   const r = await bot(off, w).tick();
   assert.equal(r.skip, "no round to trade");
@@ -434,4 +434,91 @@ test("ranking: only what the bot can act on; a round out of budget with no lines
   const r = await b.tick();
   assert.ok(r.traded, show(r));
   assert.equal(r.traded.round, k2.toBase58());
+});
+
+// ── the Cone fix: the bot kept going quiet ("no round to trade") once its day
+// limit was spent, though its sales and payouts had brought the money back.
+
+test("the day's limit counts what is still out (spent less what came back), not every buy", async () => {
+  const off = fixture({ shift: 3 });
+  const mint = off.series.quoteMint.toBase58();
+  const cfg = cfgWith(off.series, { maxDay: 200 });
+  // As on the box: 1,317 bought in a day, with no sale or payout back: no buy.
+  const b0 = bot(off, chain(off), { cfg });
+  b0.state().today.spent[mint] = units(1317, 6);
+  const r0 = await b0.tick();
+  assert.equal(r0.skip, "no round to trade", show(r0));
+  // The same day with 1,250 come back from sales and payouts: 67 out, room for more.
+  const w1 = chain(off);
+  const b1 = bot(off, w1, { cfg });
+  Object.assign(b1.state().today, { spent: { [mint]: units(1317, 6) }, back: { [mint]: units(1250, 6) } });
+  assert.equal(dayOut(b1.state().today, mint), units(67, 6));
+  const r1 = await b1.tick();
+  assert.ok(r1.traded, show(r1));
+  assert.ok(r1.traded.size <= units(133, 6), "never past the limit: 200 less the 67 out");
+  // More back than spent is never a bigger limit than ODDS_MAX_DAY.
+  assert.equal(dayOut({ spent: { [mint]: 1n }, back: { [mint]: 5n } }, mint), 0n);
+});
+
+test("a sale frees room in the round's limit, so the bot can follow the price", async () => {
+  const off = fixture({ shift: -3 });
+  const w = chain(off);
+  const b = bot(off, w);
+  const rk = w.roundKey.toBase58(), shape = stook.band(26, 28);
+  b.state().lines[`${rk}:26:28:1`] = { ladder: rk, shape, shares: 50n * 10n ** 6n, cost: 10n * 10n ** 6n, mint: off.series.quoteMint.toBase58(), settlesAt: off.l.settlesAt, fair: null };
+  b.state().rounds[rk] = { spent: units(200, 6), settlesAt: off.l.settlesAt };
+  const r = await b.tick();
+  assert.equal(r.traded?.side, "sell", show(r));
+  assert.equal(b.state().rounds[rk].spent, units(200, 6) - r.traded.size);
+});
+
+test("when the most mispriced round has no trade, the next one is tried in the same tick", async () => {
+  const a = fixture({ shift: 6 }), c = fixture({ shift: 3 });
+  c.series = a.series; Object.assign(c.l, { series: a.series.pubkey, quoteMint: a.series.quoteMint, feedId: a.series.feedId, authorityBump: a.l.authorityBump });
+  const w = chain(a);
+  const k2 = key();
+  w.accounts.set(k2.toBase58(), { data: c.l });
+  w.accounts.delete(w.roundKey.toBase58()); // the best round cannot be read now
+  const b = createOdds({ connection: w.connection, scanner: w.scanner, wallet: Keypair.generate(), sdk, prices: w.prices, cfg: cfgWith(a.series), clock: () => T0, send: w.send, store: memoryStore(), rounds: () => [{ pubkey: w.roundKey, ladder: a.l }, { pubkey: k2, ladder: c.l }], log: () => {}, programId: key() });
+  const r = await b.tick();
+  assert.equal(r.traded?.round, k2.toBase58(), show(r));
+  // With ODDS_TRY_ROUNDS=1 it stops at the first.
+  const w1 = chain(a); w1.accounts.set(k2.toBase58(), { data: c.l }); w1.accounts.delete(w1.roundKey.toBase58());
+  const b1 = createOdds({ connection: w1.connection, scanner: w1.scanner, wallet: Keypair.generate(), sdk, prices: w1.prices, cfg: cfgWith(a.series, { tryRounds: 1 }), clock: () => T0, send: w1.send, store: memoryStore(), rounds: () => [{ pubkey: w1.roundKey, ladder: a.l }, { pubkey: k2, ladder: c.l }], log: () => {}, programId: key() });
+  assert.match((await b1.tick()).skip, /not readable/);
+});
+
+test("ranking: a band off by less than the fees and margin does not rank its round", () => {
+  const fair = [0.5, 0.5], crowd = [0.49, 0.51];
+  assert.ok(mispricing(fair, crowd) > 0, "plain: any gap counts");
+  assert.equal(mispricing(fair, crowd, 0.005, { buyBelow: 1 / 1.04, sellAbove: 1.04 }), 0, "inside the fees: nothing to do");
+  assert.ok(mispricing([0.5, 0.5], [0.3, 0.7], 0.005, { buyBelow: 1 / 1.04 }) > 0);
+});
+
+test("an unsure buy in a round no longer ranked still gets its spend back", async () => {
+  const off = fixture({ shift: 3 });
+  const w = chain({ ...off, failSends: 1 });
+  const wallet = Keypair.generate();
+  let list = [{ pubkey: w.roundKey, ladder: off.l }];
+  const b = createOdds({ connection: w.connection, scanner: w.scanner, wallet, sdk, prices: w.prices, cfg: cfgWith(off.series), clock: () => T0, send: w.send, store: memoryStore(), rounds: () => list, log: () => {}, programId: key() });
+  await b.init();
+  const mint = off.series.quoteMint.toBase58(), rk = w.roundKey.toBase58();
+  assert.ok((await b.tick()).error);
+  assert.ok(b.state().pending[rk]);
+  // The round drops off the list (it locked); the buy did not land.
+  list = [];
+  const r = await b.tick();
+  assert.equal(r.skip, "no round to trade");
+  assert.equal(b.state().pending[rk], undefined);
+  assert.equal(b.state().today.spent[mint] ?? 0n, 0n);
+});
+
+test("startOdds: off on mainnet", () => {
+  const off = fixture({ shift: 3 });
+  const w = chain(off);
+  const logs = [];
+  const own = Keypair.generate();
+  const o = startOdds({ connection: w.connection, scanner: w.scanner, payer: Keypair.generate(), sdk, push: async () => ({}), programId: key(), log: (...a) => logs.push(a.join(" ")), Keypair, send: w.send, mainnet: true, env: { ODDS: "1", ODDS_SERIES: off.series.pubkey.toBase58() }, readKey: () => JSON.stringify([...own.secretKey]) });
+  assert.equal(o, null);
+  assert.ok(logs.some((l) => /not run on mainnet/.test(l)));
 });

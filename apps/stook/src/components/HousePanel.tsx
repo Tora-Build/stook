@@ -110,7 +110,7 @@ export function HousePanel(p: Props) {
       </div>
       {fee && gross !== null && amount !== null && gross > amount && <span className="hint">You send {coin(gross)}: the coin's {(fee.bps / 100).toFixed(0)}% transfer fee comes on top, once.</span>}
       {busy && <span className="hint">The house is in today's round: your deposit joins at the bell. You can take it back until then.</span>}
-      {short && <Notice tone="stop" title={`Not enough ${p.symbol}`}>{isDevnet ? <>Get <b>test coins</b> with Faucet in the header.</> : <>Your wallet holds less than this deposit.</>}</Notice>}
+      {short && <Notice tone="stop" title={`Not enough ${p.symbol}`}>{isDevnet ? <>Get <b>test coins</b> at the top of the page, or in More on a phone.</> : <>Your wallet holds less than this deposit.</>}</Notice>}
       <button className="primary" disabled={!!publicKey && (!amount || short || deposit.isPending)}
         onClick={() => !publicKey ? setVisible(true) : ata && amount && deposit.mutate([ensureAta(p.mint, publicKey, info.tokenProgram), stook.houseDepositIx(refs, publicKey, ata, amount, epoch, stook.maxGrossFor(amount, [fee]))])}>
         {!publicKey ? "Connect a wallet" : deposit.isPending ? "Sending…" : `Deposit ${amount ? coin(amount) : `0 ${p.symbol}`}`}

@@ -122,6 +122,24 @@ test("the key goes in the header of the paid API only, and an error throws witho
   await assert.rejects(make({}, { ok: false }).price(ZEC, String(AT)), /coingecko: 429/);
 });
 
+test("after a 429 nobody asks again until the cooldown is over", async () => {
+  calls = [];
+  const logs = [];
+  let status = 429;
+  const get = async (url) => { calls.push({ url }); return { ok: status === 200, status, headers: { get: (h) => (h === "retry-after" ? "1" : null) }, json: async () => ({ prices: [[AT * 1e3, 880]] }) }; };
+  const g = geckoPrices(empty, { now: () => NOW, get, log: (m) => logs.push(m) });
+  await assert.rejects(g.price(ZEC, String(AT)), /coingecko: 429$/);
+  // A second close, an open and a settle: no request while cooling down.
+  await assert.rejects(g.price(ZEC, String(AT + 900)), /429, waiting/);
+  await assert.rejects(g.price(ZEC, String(AT)), /429, waiting/);
+  assert.equal(calls.length, 1);
+  assert.match(logs[0], /pausing requests 1s/);
+  status = 200;
+  await new Promise((r) => setTimeout(r, 1_050));
+  assert.equal((await g.price(ZEC, String(AT))).parsed.price.price, "88000000000");
+  assert.equal(calls.length, 2);
+});
+
 test("other feeds go where they went before", async () => {
   const f = geckoRouted(make({}), async () => "pyth");
   assert.equal(await f("/v2/updates/price/1", "ff".repeat(32)), "pyth");

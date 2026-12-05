@@ -199,7 +199,7 @@ export function Yours() {
                 : liveLines.some(linePass) ? null
                 : <TabEmpty art={<PixelCall size={56} />} title={coinF === "all" ? "No calls or lines running" : `No ${coinF} calls or lines running`} line="Call where today's price closes, or draw where it goes in the next hour." go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "or draw a line", to: "/cone" }} />}</>
               : tab === "collect" ? <>{lines(readyLines)}{slip.length
-                ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(dailyFinished)} />
+                ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(slip.map((x) => x.h))} />
                 : readyLines.some(linePass) ? null
                 : <TabEmpty art={<PixelCoins size={56} />} title="Nothing to collect" line="When a round you are in ends, what it pays waits here until you collect it." go={calls.length || liveLines.length ? { label: "See what is running", onGo: () => setTab("calls") } : { label: "Pick a floor", to: "/#floor" }} alt={calls.length || liveLines.length ? undefined : { label: "or draw a line", to: "/cone" }} />}</>
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}

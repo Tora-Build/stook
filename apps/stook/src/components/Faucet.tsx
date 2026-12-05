@@ -22,7 +22,8 @@ export function coinsForWorth(usd: number | undefined): number {
   return Math.max(1, Math.round(raw / scale) * scale);
 }
 
-export function Faucet() {
+/** `row`: the phone's More sheet, where the header has no room for the faucet. */
+export function Faucet({ row = false }: { row?: boolean } = {}) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const qc = useQueryClient();
@@ -50,16 +51,25 @@ export function Faucet() {
       void qc.invalidateQueries({ queryKey: ["balance"] });
     } catch (e) { toast.err(explain(e)); } finally { setBusy(false); }
   };
-  // A little pixel tap: devnet coins on demand.
-  return (
-    <button className="ss-pill ss-faucet" onClick={mint} disabled={busy} title={`Devnet faucet: about $1,000 each of ${COINS.map((c) => c.symbol).join(" and ")}, and test USDC`}>
-      {/* A stack of gold coins with a plus: free coins, here. */}
+  // A stack of gold coins with a plus: free coins, here.
+  const coins = (
       <svg viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden="true">
         <g fill="#b47416"><rect x="1" y="10" width="7" height="1"/><rect x="1" y="7" width="7" height="1"/><rect x="1" y="4" width="7" height="1"/></g>
         <g fill="#f0a83a"><rect x="1" y="8" width="7" height="2"/><rect x="1" y="5" width="7" height="2"/><rect x="2" y="3" width="5" height="1"/></g>
         <g fill="#ffe3a3"><rect x="2" y="5" width="2" height="1"/><rect x="2" y="8" width="2" height="1"/><rect x="3" y="3" width="2" height="1"/></g>
         <g fill="#5ef0a0"><rect x="9" y="0" width="1" height="3"/><rect x="8" y="1" width="3" height="1"/></g>
       </svg>
+  );
+  if (row) return (
+    <button type="button" className="u-row u-more-row" onClick={mint} disabled={busy}>
+      <span className="u-row-ic">{coins}</span>
+      <span className="u-row-main"><span className="u-row-t">{busy ? "Minting" : "Get test coins"}</span><span className="u-cap">Free on devnet, about $1,000 of each coin</span></span>
+    </button>
+  );
+  // A little pixel tap: devnet coins on demand.
+  return (
+    <button className="ss-pill ss-faucet" onClick={mint} disabled={busy} title={`Devnet faucet: about $1,000 each of ${COINS.map((c) => c.symbol).join(" and ")}, and test USDC`}>
+      {coins}
       <span>{busy ? "Minting" : "Test coins"}</span>
     </button>
   );

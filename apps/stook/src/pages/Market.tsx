@@ -223,7 +223,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
     out.push({ k: "House in this round", v: usd !== null ? fmtUsd(toUsd(l.depositTotal, l.decimals, usd)) : coinAmt(l.depositTotal), d: usd !== null ? coinAmt(l.depositTotal) : undefined });
     out.push({ k: "Traders in", v: usd !== null ? fmtUsd(toUsd(l.basisTotal, l.decimals, usd)) : coinAmt(l.basisTotal), d: usd !== null ? coinAmt(l.basisTotal) : undefined });
     out.push({ k: "House fees", v: usd !== null ? fmtUsd(toUsd(l.feesLp, l.decimals, usd)) : coinAmt(l.feesLp), d: "90% of fees", tone: l.feesLp > 0n ? "up" : undefined });
-    out.push({ k: "Each row", v: bandUsd !== null ? `$${bandUsd.toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : `${(stepBps / 100).toFixed(2)}%`, d: `${(stepBps / 100).toFixed(2)}% of the price${preview ? ", set at open" : ""}` });
+    out.push({ k: "Each floor", v: bandUsd !== null ? `$${bandUsd >= 1 ? bandUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : bandUsd.toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : `${(stepBps / 100).toFixed(2)}%`, d: `${(stepBps / 100).toFixed(2)}% of the price${preview ? ", set at open" : ""}` });
     out.push(Number(l.locksAt) < Number(l.settlesAt) ? { k: "Calls close", v: hm(l.locksAt), d: `Bell ${hm(l.settlesAt)}` } : { k: "Bell", v: hm(l.settlesAt), d: `${date}, New York` });
     return out;
   }, [openPrice, l.p0, l.p0Expo, l.opensAt, l.depositTotal, l.feesLp, l.basisTotal, l.decimals, l.locksAt, l.settlesAt, feed.dp, usd, bandUsd, stepBps, preview, quoteSymbol, date]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -187,6 +187,7 @@ for that coin's rounds, e.g. `RUSH_HOURS_SI=09:30-16:00`).
 
 Off by default. Turn it on with `ODDS=1` and `ODDS_SERIES` (series keys,
 comma separated). It runs inside the keeper process, on its own timer.
+Devnet only: with `FULL_VERIFICATION=1` (mainnet) it stays off.
 
 What it does, every 15 to 30 s (random):
 
@@ -198,24 +199,28 @@ What it does, every 15 to 30 s (random):
    lognormal around the price, with the series' learned variance, over the
    time left (at least 60 s). The maths is `fairOdds` in
    `infra/sim/src/arb.mjs`.
-3. It picks the round whose crowd odds are furthest from fair, counting only
-   what it can act on: bands priced under fair (if it still has budget in
-   that round), and its own lines priced over fair. It reads that round
-   again from the chain. If it cannot read the round, it does not trade.
+3. It ranks the rounds by how far their crowd odds are from fair. It counts
+   only what it can act on: bands priced under fair by more than the fee and
+   `ODDS_MARGIN` (if it still has budget), and its own lines priced over fair
+   by as much. It reads the top round again from the chain. If that round has
+   no trade worth making, it tries the next one, up to `ODDS_TRY_ROUNDS` (3)
+   rounds in one tick. If it cannot read a round, it does not trade it.
 4. It makes at most one trade. First it tries to sell a line it holds that
    the crowd prices too high. If there is none, it buys the band the crowd
    prices too low. Each band must beat the trade fee (at the current ramp),
    the coin's transfer fee and `ODDS_MARGIN`.
 5. It sends only when the gain at fair odds is at least `ODDS_MIN_EDGE_FRAC`
-   of the trade and at least `ODDS_MIN_EDGE_TOKENS`. The limit is set at the
+   of the trade and at least `ODDS_MIN_EDGE_TOKENS` (0.02). The limit is set at the
    quote, so a moved curve fails the trade, not the budget.
 
 Limits:
 
 - Size of one trade: `ODDS_DEPTH_FRAC` (2%) of the round's depth now.
-- Per round: `ODDS_MAX_ROUND` tokens. Per UTC day: `ODDS_MAX_DAY` tokens per
-  coin and `ODDS_MAX_TRADES_DAY` trades. Never more than the wallet holds.
-- No trades in the last `ODDS_STOP_SECS` (300) before a short round's lock,
+- Per round: `ODDS_MAX_ROUND` tokens out (buys less sales). Per UTC day:
+  `ODDS_MAX_DAY` tokens out per coin, that is what it spent that day less
+  what came back from sales and payouts, and `ODDS_MAX_TRADES_DAY` (600)
+  trades. Never more than the wallet holds.
+- No trades in the last `ODDS_STOP_SECS` (90) before a short round's lock,
   or the last `ODDS_STOP_SECS_DAILY` (1800) before a daily round's lock.
 - A price older than `ODDS_MAX_PRICE_AGE` (90 s) is not used.
 - It stops for the day after `ODDS_SOL_DAY` SOL of fees, and stops while the
@@ -246,8 +251,9 @@ ledger shows it as ours.
 Health: the bot adds one segment to the health line, for example
 `odds: 12 trades, spent 3,400, back 3,520 (+120 realized), open 800 cost / 830 fair, SOL 0.0007, 0 errors`.
 
-RPC: per tick one price read (CoinGecko answers are cached 20 s), one round
-read and at most one send. About 3 to 6 requests a minute.
+RPC: per tick one price read (CoinGecko answers are cached 20 s), one to
+`ODDS_TRY_ROUNDS` round reads and at most one send. About 3 to 12 requests a
+minute.
 
 ## Combos (`src/combo.mjs`)
 

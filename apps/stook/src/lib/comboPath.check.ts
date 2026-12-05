@@ -81,6 +81,7 @@ const stake = 100n * 10n ** 9n;
   const big = cp.quoteCombo(liveCols as any, pts, q.maxStake! + 1n, "pretty", { now, ctx, transferFee: fee });
   ok(big.refusal === "ComboTooBig", "one unit over the most refuses");
   ok(/Try up to/.test(cp.comboWhyText(big, (u) => `${u}`) ?? ""), "and names the most");
+  ok(cp.comboWhyText({ refusal: "ComboTooBig", cappedBy: "pot", maxStake: 1n, room: 0n }, (u) => `${u}`) === "The pot is full for combos right now.", "a pot with no room names no tiny amount");
   ok(cp.comboMinPayout(q) === (q.payout * 97n) / 100n, "signs for 3% under the quote");
   ok(!cp.comboMoved(q, q) && cp.comboMoved(q, { ...q, multWad: (q.multWad * 96n) / 100n }), "a 4% drop is a move");
 }

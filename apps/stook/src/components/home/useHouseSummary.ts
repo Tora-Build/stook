@@ -41,7 +41,10 @@ export function useHouseSummary(coin: Coin): HouseSummary {
   if (!h || !info) return { ready: false, error: read.isError, none: false, ...blank };
   const dec = info.decimals;
   const money = (v: bigint) => (rate !== null ? bigUsd(toUsd(v, dec, rate)) : `${fmtCompact(v, dec)} ${coin.symbol}`);
-  const worth = s ? stook.stakeValue(h, s).value : 0n;
+  // A deposit waiting for the bell is the wallet's money too: count it, so a
+  // fresh deposit does not read "None".
+  const stake = s ? stook.stakeValue(h, s) : null;
+  const worth = stake ? stake.value + stake.queuedDeposit + stake.claimable : 0n;
   return {
     ready: true, error: false, none: false,
     size: money(stook.houseCapital(h)),

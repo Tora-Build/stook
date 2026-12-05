@@ -190,6 +190,13 @@ export function usdToBase(usd: number, d: Pick<RushData, "usd" | "decimals">): b
   return usd > 0 ? BigInt(Math.floor((usd / d.usd) * 10 ** d.decimals)) : 0n;
 }
 
+/** Base units as people read them: dollars when the coin's price is known, else coins ("1.25 ZCAT"). Never raw base units. */
+export function coinText(u: bigint, d: Pick<RushData, "usd" | "decimals">, coin?: string): string {
+  const coins = Number(u) / 10 ** d.decimals;
+  if (d.usd !== null && d.usd > 0) return `$${(coins * d.usd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${coins.toFixed(2)}${coin ? ` ${coin}` : ""}`;
+}
+
 /** "total" mode: split evenly over the open legs. The remainder goes to the last open leg. */
 export function splitTotal(total: bigint, open: number): bigint[] {
   if (open <= 0) return [];
@@ -256,6 +263,16 @@ export function quotePath(cols: RushCol[], points: PathPoint[], spendPerPoint: b
     sponsoredLeg: o.sponsorFirst && inc[0] ? inc[0].roundIndex : null,
     key: inc.map((l) => `${l.key}:${l.shape.lo}-${l.shape.hi}-${l.shape.h}:${l.spend}`).join("|"),
   };
+}
+
+/**
+ * Why a line under 2 placeable points cannot go, in one plain sentence. A
+ * point left out as too small asks for more money, not for a wait.
+ */
+export function fewText(q: Pick<PathQuote, "open" | "legs">): string {
+  const small = q.legs.some((l) => l.why === "too-small");
+  if (small) return q.open === 0 ? "Too small to place. Spend more per point." : "Only 1 point can be placed. Spend more per point.";
+  return q.open === 0 ? "No point is open now. Wait for the next round to open." : "Only 1 point is still open. Wait for the next round to open.";
 }
 
 /** roundIndex where the multiple fell more than 3% from `a` to `b`, among legs included in both. */

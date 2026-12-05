@@ -142,7 +142,7 @@ export function TowerGuide(p: { step: number; go: (n: number) => void; bell: str
   const skip = <button className="sl-skip" onClick={done}>Skip</button>;
   if (p.step === 1) {
     find = () => one(".tc-sc");
-    text = `Each row is a price it could close at, at ${p.bell}. Pick one.`;
+    text = `Each floor is a price it could close at, at ${p.bell}. Pick one.`;
     foot = <><button className="sl-go" onClick={() => p.go(2)}>Next</button>{skip}</>;
   } else if (p.step === 2) {
     find = () => {
