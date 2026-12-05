@@ -297,6 +297,18 @@
 .cone-ps-total { margin: 16px 0 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink2); }
 .cone-ps-total b { color: var(--text); font-variant-numeric: tabular-nums; }
 .cone-ps-total small { font-size: 12px; color: var(--ink3); }
+/* The combo row (test coins only): the bonus on top of the line, or why it does not count. */
+.cone-ps-combo { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 2px; align-items: baseline; background: var(--card2); font-size: 13px; line-height: 1.4; }
+.cone-ps-combo-k { font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); }
+.cone-ps-combo.ok { background: var(--up-soft); }
+.cone-ps-combo.ok .cone-ps-combo-k, .cone-ps-combo.ok .cone-ps-combo-t { color: var(--up); font-weight: 700; }
+.cone-ps-combo.no .cone-ps-combo-t { color: var(--ink2); }
+.cone-ps-combo small { grid-column: 2; font-size: 12px; color: var(--ink3); }
+.cone-dock-combo { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--up); }
+.cone-combo { align-self: flex-start; display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 14px; font-size: 13px; font-weight: 700; background: var(--card2); color: var(--ink2); text-decoration: none; }
+.cone-combo.s-paid { background: var(--up-soft); color: var(--up); }
+a.cone-combo:hover { text-decoration: underline; }
+.cone-yl-combo { margin: 0; padding: 0 10px 8px; }
 :root .cone-ps-in input, :root[data-theme="day"] .cone-ps-in input, .cone-ps-in input:focus, .cone-ps-in input:focus-visible { background: transparent; border: 0; box-shadow: none; outline: none; color: var(--text); }
 .u-sheet-foot .cone-go { height: 52px; font-size: 17px; }
 /* the sheet has its own gold button: hide the dock's one under the backdrop */

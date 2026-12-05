@@ -3,8 +3,9 @@
 // device (the Cone's "cone-lines" note in local storage) shows as one row
 // with its four calls. Any other 15-minute call shows as a single point.
 // Each row links back to its table's Cone; a line opens there with ?line=<id>.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useWallet } from "@solana/wallet-adapter-react";
 import type { PublicKey } from "@solana/web3.js";
 import type { Holding } from "../../lib/chain";
 import { collectPlan } from "../../lib/collect";
@@ -13,6 +14,9 @@ import { CONE_TABLES, conePath, coneSeriesKeys, tableOfSeries } from "../../lib/
 import { coinText, fmtUsd, toUsd } from "../../lib/usd";
 import { nyWhen } from "../../lib/time";
 import { Fold } from "../Fold";
+import { useComboRows } from "../../hooks/useCombo";
+import { comboTag, type ComboRow } from "../../lib/combo";
+import { EXPLORER } from "../../lib/config";
 import { stageOf, value } from "./model";
 
 /** What the Cone keeps per placed line (pages/Cone.tsx, "cone-lines"). Only the fields read here. */
@@ -72,8 +76,12 @@ export function YourLines({ groups, finished, own, rateOf, busy, onCollect }: {
   groups: LineGroup[]; finished: Holding[]; own: boolean; rateOf: (h: Holding) => number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
 }) {
   const [more, setMore] = useState(false);
+  // Combo results (test coins only), matched to each line by its sig.
+  const wallet = useWallet().publicKey?.toBase58() ?? null;
+  const sigs = useMemo(() => groups.flatMap((g) => (g.id && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(g.id) ? [g.id] : [])), [groups]);
+  const combos = useComboRows(own ? wallet : null, sigs);
   if (!groups.length) return null;
-  const row = (g: LineGroup) => <LineRow key={g.id ?? g.legs[0]!.key} g={g} finished={finished} own={own} rateOf={rateOf} busy={busy} onCollect={onCollect} />;
+  const row = (g: LineGroup) => <LineRow key={g.id ?? g.legs[0]!.key} g={g} finished={finished} own={own} rateOf={rateOf} busy={busy} onCollect={onCollect} combo={g.id ? combos.get(g.id) ?? null : null} />;
   return (
     <section className="yours-lines" aria-labelledby="yours-lines-t">
       <div className="yours-lines-head">
@@ -90,8 +98,8 @@ export function YourLines({ groups, finished, own, rateOf, busy, onCollect }: {
   );
 }
 
-function LineRow({ g, finished, own, rateOf, busy, onCollect }: {
-  g: LineGroup; finished: Holding[]; own: boolean; rateOf: (h: Holding) => number | null; busy: boolean; onCollect: (plan: Holding[]) => void;
+function LineRow({ g, finished, own, rateOf, busy, onCollect, combo }: {
+  g: LineGroup; finished: Holding[]; own: boolean; rateOf: (h: Holding) => number | null; busy: boolean; onCollect: (plan: Holding[]) => void; combo: ComboRow | null;
 }) {
   const h0 = g.legs.find((l) => l.h)?.h ?? null;
   const dec = h0?.ladder.decimals ?? 9;
@@ -108,6 +116,7 @@ function LineRow({ g, finished, own, rateOf, busy, onCollect }: {
   const status = done
     ? (g.id ? `${hits} of ${g.legs.length} hit` : hits ? "Hit" : g.legs[0]!.state === "void" ? "Called off" : "Missed")
     : g.legs.some((l) => l.state === "live") ? "Live" : "Waiting for the close";
+  const tag = comboTag(combo, (u) => (rate !== null ? toUsd(u, dec, rate) : null));
   const t = table ?? CONE_TABLES[0]!;
   const to = conePath(t, g.id ? { line: g.id } : undefined);
   return (
@@ -126,7 +135,9 @@ function LineRow({ g, finished, own, rateOf, busy, onCollect }: {
         ))}
       </ol>
       <div className="yours-line-foot">
-        <span className="dim">{paid > 0n ? `Paid ${money(paid)}` : " "}{ready > 0n && <> · <b className="up">Pays {money(ready)}</b></>}</span>
+        <span className="dim">{paid > 0n ? `Paid ${money(paid)}` : " "}{ready > 0n && <> · <b className="up">Pays {money(ready)}</b></>}
+          {tag && <> · {tag.sig ? <a className={tag.state === "paid" ? "up" : ""} href={EXPLORER("tx", tag.sig)} target="_blank" rel="noreferrer">{tag.text}</a> : <b className={tag.state === "paid" ? "up" : ""}>{tag.text}</b>}</>}
+        </span>
         <span className="yours-line-acts">
           {own && plan.length > 0 && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onCollect(plan)}>{ready > 0n ? `Collect ${money(ready)}` : "Close out"}</button>}
           <Link to={to} className="yours-link">{g.id ? "See the line ›" : "Open The Cone ›"}</Link>

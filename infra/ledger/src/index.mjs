@@ -18,6 +18,8 @@
 //      LEDGER_USD_URL (https://stookstreet.xyz/usd: dollars per coin, for a
 //      line's size class on /lines; "off" to never ask)
 //      houses.json in LEDGER_DIR: each house's share value once a day (houses.mjs)
+//      COMBO=1 and COMBO_*: the combo bonus on Cone lines, devnet only (combo.mjs).
+//      The combo is the one part that sends: from its own wallet, COMBO_KEYPAIR.
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -33,6 +35,7 @@ import { isPubkey } from "./b58.mjs";
 import { hydrate } from "./hydrate.mjs";
 import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
 import { openHouses, seriesOf, snapshot } from "./houses.mjs";
+import { makeCombo } from "./combo.mjs";
 
 const env = process.env;
 const cfg = {
@@ -54,6 +57,10 @@ const rpc = makeRpc({ url: cfg.rpcUrl, rps: cfg.rps, log });
 const coins = coinBook(loadMints(env));
 const houses = openHouses(cfg.dir);
 const started = Date.now();
+// usdNow is set by the usd loop below; the combo reads it through this.
+const usdOfSeries = (s) => { const sf = store.series(s); const c = sf ? coins.coin(sf.quoteMint, sf.feedId) : null; const v = c ? Number(usdNow[c]) : NaN; return v > 0 ? v : null; };
+// loadOperators throws on a bad entry: the combo then stops, so a team wallet is never paid by mistake.
+const combo = makeCombo({ dir: cfg.dir, rpc, store, usdOf: usdOfSeries, operators: () => loadOperators(), bots: () => loadBots(), log });
 const state = { pollOkAt: 0, pollError: null, backfillError: null, skippedFailed: 0 };
 log(`ledger: ${store.kind} store in ${cfg.dir}, ${cfg.rps} req/s, program ${cfg.programId}`);
 
@@ -143,6 +150,7 @@ function health() {
     skippedFailed: state.skippedFailed,
     counts: store.counts(),
     houseRows: houses.count(),
+    combo: combo.health(),
     rpc: { ...st, perDayAtThisRate: Math.round((total / up) * 86_400) },
     uptime: Math.round(up),
   };
@@ -170,6 +178,20 @@ export function handle(req, res) {
     const house = u.searchParams.get("house") ?? "";
     if (!isPubkey(house)) return json(res, 400, { error: "house must be a base58 address" });
     return json(res, 200, { house, rows: houses.rowsFor(house) });
+  }
+  // /combo and /combo/status under the board's path too, as /lines.
+  const comboAsk = u.pathname === "/leaderboard" ? u.searchParams.get("combo") : null;
+  if (u.pathname === "/combo/status" || comboAsk === "status") {
+    const s = u.searchParams.get("series") ?? "";
+    if (!isPubkey(s)) return json(res, 400, { error: "series must be a base58 address" });
+    const w = u.searchParams.get("wallet");   // optional: also what is left of this wallet's daily cap
+    if (w !== null && !isPubkey(w)) return json(res, 400, { error: "wallet must be a base58 address" });
+    return json(res, 200, combo.status(s, w));
+  }
+  if (u.pathname === "/combo" || comboAsk === "1") {
+    const wallet = u.searchParams.get("wallet") ?? "";
+    if (!isPubkey(wallet)) return json(res, 400, { error: "wallet must be a base58 address" });
+    return json(res, 200, combo.forWallet(wallet));
   }
   if (u.pathname === "/days") {
     const coin = u.searchParams.get("coin") ?? "";
@@ -310,3 +332,6 @@ void loop("houses", async () => {
   const n = await snapshot({ book: houses, series: seriesOf(store.rounds()), rpc, programId: cfg.programId, now: Math.floor(Date.now() / 1000) });
   if (n) log(`ledger: house values for ${n} house${n === 1 ? "" : "s"}`);
 }, 60 * 60_000);
+// The combo bonus, once a minute. run() catches its own errors, and the loop
+// catches anything else, so the combo can never stop the ledger.
+void loop("combo", () => combo.run(), 60_000);

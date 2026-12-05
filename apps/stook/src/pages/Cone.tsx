@@ -21,7 +21,10 @@ import type { ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, Ghost
 import { bandFor, cOf, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
 import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
 import { focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
-import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type CallRow, type CellView, type DockProps } from "../components/cone/Parts";
+import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type CallRow, type CellView, type ComboResult, type ComboView, type DockProps } from "../components/cone/Parts";
+import { comboBonus, comboCheck, comboEstimate, comboLeftText, comboLine, comboTag, type ComboRow, type ComboStatus } from "../lib/combo";
+import { useComboRows, useComboStatus } from "../hooks/useCombo";
+import { EXPLORER } from "../lib/config";
 import { CollectButton } from "../components/cone/Collect";
 import { useGhosts } from "../components/cone/useGhosts";
 import { YourLines } from "../components/cone/Lines";
@@ -29,6 +32,10 @@ import { ConeTables, LEARN_CLOSES, useTableStatus, type TableStatus } from "../c
 import { placedOf, roundFromLadder, yourLines, type RoundHold, type SavedLine, type YourLine, type YourPoint } from "../components/cone/yours";
 import { stook } from "@sooth/sdk-solana";
 
+/** Practice combo rules: as the server would send them for ZCAT (20,000 a day, 5,000 a wallet, 9 decimals). */
+const MOCK_COMBO: ComboStatus = { enabled: true, day: "practice", cap: 20_000n * 10n ** 9n, used: 3_200n * 10n ** 9n, left: 16_800n * 10n ** 9n, pct4: 100, pct3: 20, minLegUsd: 1, maxChance: 0.6, walletCap: 5_000n * 10n ** 9n, walletLeft: 5_000n * 10n ** 9n };
+/** A line's id is its first sig: only a real sig can be matched to the ledger's line. */
+const isSig = (s: string) => /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(s);
 const EMPTY: DraftNode = { price: null, hollow: false, dropped: false };
 const HINT_KEY = "cone-hint-seen";
 /** A draft is kept per table. */
@@ -291,6 +298,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const resetRef = useRef(path.reset); resetRef.current = path.reset;
   const otherRef = useRef<(id: string) => void>(() => {});
   const usdOf = useCallback((u: bigint) => (data.usd !== null ? toUsd(u, data.decimals, data.usd) : null), [data.usd, data.decimals]);
+  // The combo (test coins only): today's rules for this series. Off, or no answer: every combo word stays hidden.
+  const liveCombo = useComboStatus(practice ? null : table.series?.toBase58() ?? null, wallet);
+  const combo = practice ? MOCK_COMBO : liveCombo;
   // What each "how sure" would pay on average, for the labels under the choices.
   const sureMult = useMemo(() => {
     const out = { sure: null, pretty: null, unsure: null } as Record<SureName, number | null>;
@@ -315,7 +325,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       for (const [key, held] of Object.entries(pHeld)) {
         if (seen.has(key) || !held.length) continue;
         const r = mockRound(Number(key.slice(5)), now);
-        out.push({ round: seed?.voids.includes(key) ? { ...r, status: "void", settledBin: null } : r, terms: null, held });
+        // The finished line (?mock=result, ?mock=perfect) shares a round with the practice void: keep that one settled there, so its result and combo read clean.
+        const voided = seed?.voids.includes(key) && mock !== "result" && mock !== "perfect";
+        out.push({ round: voided ? { ...r, status: "void", settledBin: null } : r, terms: null, held });
       }
     } else {
       if (!wallet) return [];
@@ -474,6 +486,23 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     return ghosts.slice(0, 5).map((g, k) => ({ pts: ghostPath(g, l.start, closes), lead: k === 0 }));
   }, [ghosts, truthAt]);
   const focus = useMemo(() => (active && results && score ? focusOf(active, results, score.perfect) : null), [active, results, score]);
+  // Combo rows for this wallet's lines, by the line's sig. Practice: the finished line is paid, as the ledger would.
+  const comboSigs = useMemo(() => [...new Set([...lines.map((l) => l.id), ...(mine ?? []).map((l) => l.id)])].filter(isSig), [lines, mine]);
+  const liveRows = useComboRows(practice || !combo ? null : wallet, comboSigs);
+  const comboOf = (id: string): ComboRow | null => {
+    if (!combo) return null;
+    if (!practice) return liveRows.get(id) ?? null;
+    if (!finished || id !== finished.line.id || !results || !score?.done || active?.id !== id) return null;
+    // A void point means no bonus, as on the ledger.
+    if (results.some((r) => r.state === "void" || r.state === "out")) return null;
+    const legs = finished.line.legs.map((l, i) => ({ cost: l.spend, pays: l.pays, hit: results[i]!.state === "hit" }));
+    const bonus = comboBonus(legs, combo);
+    return bonus > 0n ? { lineId: "practice", series: "practice", hits: score.hits, of: score.of, bonus, status: "paid" } : null;
+  };
+  const comboResult = (id: string): ComboResult | null => {
+    const t = comboTag(comboOf(id), usdOf);
+    return t ? { text: t.text, state: t.state, ...(t.sig ? { href: EXPLORER("tx", t.sig) } : {}) } : null;
+  };
   // Your other open lines show grey only in the live view. A line in focus draws alone.
   const others = useMemo(() => (!drafting ? [] : mine ?? []).filter((l) => !l.single && l.start && l.id !== active?.id && `held-${l.id}` !== active?.id && l.settled === 0 && l.placedAt !== null && l.placedAt > now - 1800).slice(0, 3)
     .map((l) => ({ id: l.id, tag: hm(l.placedAt!), start: l.start!, pts: l.points.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [mine, active, drafting]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -692,6 +721,17 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     : dockMode === "draft" && path.sponsored && sponsoredT ? `Your first call is on us. It covers the ${hm(sponsoredT)} point.` : null;
   const summary = q && included.length ? `${included.length} calls · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"}` : null;
   const payUsd = included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd;
+  // The combo row: what all 4 (or 3 of 4) would add, or why this line does not count.
+  const comboView: ComboView | null = (() => {
+    if (!combo || !q || !included.length) return null;
+    const left = comboLeftText(combo, usdOf);
+    if (combo.left !== null && combo.left <= 0n) return { ok: false, text: "No combo bonus left today", left: null };
+    const chk = comboCheck(q.legs, usdOf, combo);
+    if (!chk.ok) return { ok: false, text: chk.text, left };
+    const line = comboLine(comboEstimate(q.legs, combo), usdOf);
+    return line ? { ok: true, text: line, left } : null;
+  })();
+  const dockCombo = comboView?.ok && q ? (() => { const v = usdOf(comboEstimate(q.legs, combo!).all); return v !== null ? `Combo: +${money(v)} bonus if all 4 hit` : null; })() : null;
   // The dock's Place opens the sheet the first time, so the amount is seen before it is spent. A retry after moved odds places at once.
   const dockButton: DockProps["button"] = dockMode === "draft" && button.onClick && !seen && button.tone !== "warn" ? { ...button, onClick: openSheet } : button;
   const sheetButton: DockProps["button"] = button.onClick ? { ...button, onClick: () => { setSheet(false); button.onClick!(); } } : button;
@@ -705,7 +745,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const result = active && score?.done ? (
     <ResultCard hits={score.hits} of={score.of} payUsd={score.payUsd} perfect={score.perfect} collected={active.collected}
       collect={<CollectButton mint={coinMint} keys={lineKeys} payUsd={score.payUsd} practice={practice} done={active.collected} onDone={() => setLines((ls) => ls.map((l) => (l.id === active.id ? { ...l, collected: true } : l)))} />}
-      onWatch={() => watch(false)} onRace={() => watch(true)} canRace={!!ghosts?.length} />
+      onWatch={() => watch(false)} onRace={() => watch(true)} canRace={!!ghosts?.length} combo={comboResult(active.id)} />
   ) : null;
 
   // ── top rail ───────────────────────────────────────────────────────────────
@@ -795,10 +835,10 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
 
         <aside className="cone-side">
           <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
-            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} />
+            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} combo={(l) => comboResult(l.id)} />
           <div className="cone-ticket">
             <Dock mode={dockMode} summary={summary} amount={dockMode === "draft" ? { value: `${usdShort(spend)}${spendMode === "per" ? " each" : " total"}`, onOpen: openSheet } : null}
-              button={dockButton} note={note} result={result} practice={practice} />
+              button={dockButton} note={note} result={result} practice={practice} combo={dockCombo} />
           </div>
           <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!replay?.ghosts || (!!active && !score?.done)} onRaceThem={raceThem} canDraw={!!cone && !warming} />
           <HowCone anchor={A} coin={table.sym} />
@@ -809,7 +849,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         sure={typeof sure === "number" ? "custom" : sure} sureMult={sureMult} onSure={setSure}
         spend={spend} spendMode={spendMode} onSpend={setSpend} onSpendMode={setSpendMode} spendDisabled={(v) => path.short && v > spend} max={maxUsd}
         calls={calls} small={smallNote} total={q && included.length ? { pay: usdShort(Math.round(payUsd * 100) / 100), upTo: maxPaysUsd !== null ? money(maxPaysUsd) : null } : null}
-        note={note} button={sheetButton} />
+        note={note} button={sheetButton} combo={comboView} />
       <SampleCount onSamples={setSamples} />
     </div>
   );

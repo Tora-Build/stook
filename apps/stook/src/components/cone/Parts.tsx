@@ -125,6 +125,8 @@ export interface DockProps {
   note: string | null;
   result: ReactNode;
   practice: boolean;
+  /** The combo bonus for this draft, short: "Combo: +$5.50 if all 4 hit". Null hides it. */
+  combo?: string | null;
 }
 
 /** The one gold button: place, connect, or a quiet ghost after a line is placed. */
@@ -170,6 +172,7 @@ export function Dock(p: DockProps) {
             )}
           </div>
         )}
+        {p.mode === "draft" && p.combo && <p className="cone-dock-combo">{p.combo}</p>}
         {p.note && <p className="cone-note">{p.note}</p>}
         {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p> : <GoButton b={p.button} ghost={p.mode === "placed" || p.mode === "result"} />}
       </div>
@@ -198,7 +201,12 @@ export interface PlaceSheetProps {
   total: { pay: string; upTo: string | null } | null;
   note: string | null;
   button: GoButtonProps;
+  /** The combo row: the bonus this line can earn, or why it does not count. Null hides it (off, or no answer). */
+  combo?: ComboView | null;
 }
+
+/** The sheet's combo row. `ok`: the line counts, and `text` names the bonus. Otherwise `text` says why not. */
+export interface ComboView { ok: boolean; text: string; left: string | null }
 
 const CHIPS = [5, 20];
 const amountText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
@@ -256,6 +264,13 @@ export function PlaceSheet(p: PlaceSheetProps) {
         {p.total && (
           <p className="cone-ps-total"><span>You pay <b>{p.total.pay}</b>{p.total.upTo ? <>. Pays up to <b>{p.total.upTo}</b> if all {n} hit.</> : "."}</span><small>Each point pays on its own.</small></p>
         )}
+        {p.combo && (
+          <div className={`cone-ps-combo ${p.combo.ok ? "ok" : "no"}`}>
+            <span className="cone-ps-combo-k">Combo</span>
+            <span className="cone-ps-combo-t">{p.combo.text}{p.combo.ok ? "" : "."}</span>
+            {p.combo.left && <small>{p.combo.left}</small>}
+          </div>
+        )}
       </div>
     </Sheet>
   );
@@ -263,13 +278,22 @@ export function PlaceSheet(p: PlaceSheetProps) {
 
 // ── result ───────────────────────────────────────────────────────────────────
 
-export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode; onWatch(): void; onRace(): void; canRace: boolean }) {
+/** A combo result under the score: "Combo +$5.50 paid", with a link to its transfer when there is one. */
+export interface ComboResult { text: string; state: string; href?: string }
+
+export function ComboBadge({ c }: { c: ComboResult }) {
+  const cls = `cone-combo s-${c.state}`;
+  return c.href ? <a className={cls} href={c.href} target="_blank" rel="noreferrer">{c.text} ›</a> : <span className={cls}>{c.text}</span>;
+}
+
+export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode; onWatch(): void; onRace(): void; canRace: boolean; combo?: ComboResult | null }) {
   return (
     <div className={`cone-result ${p.perfect ? "perfect" : ""}`}>
       <div className="cone-result-score">
         <b className="pix">{p.hits}/{p.of}</b>
         <span>{p.perfect ? "Perfect line" : p.hits ? `${p.hits} of ${p.of} hit` : `0 of ${p.of} hit`}{p.payUsd > 0 && !p.collected ? `. It pays ${money(p.payUsd)}.` : "."}</span>
       </div>
+      {p.combo && <ComboBadge c={p.combo} />}
       <div className="cone-result-acts">
         {p.collect}
         <button type="button" className="btn btn-sm btn-ghost" onClick={p.onWatch}>Watch it back</button>

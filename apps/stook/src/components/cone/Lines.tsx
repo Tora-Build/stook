@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { hm, money, rangeShort } from "./model";
 import { Loading } from "../ui";
 import type { PointState, YourLine, YourPoint } from "./yours";
+import { ComboBadge, type ComboResult } from "./Parts";
 
 const STATE: Record<PointState, string> = { open: "Open", locked: "Locked", waiting: "Waiting for price", hit: "Hit", miss: "Miss", void: "Void" };
 
@@ -18,6 +19,8 @@ export interface LinesProps {
   onSell(l: YourLine, points: YourPoint[]): void;
   collect(l: YourLine): ReactNode;
   practice: boolean;
+  /** The line's combo result, once the ledger has one. */
+  combo?(l: YourLine): ComboResult | null;
 }
 
 export function YourLines(p: LinesProps) {
@@ -37,14 +40,14 @@ export function YourLines(p: LinesProps) {
         : <ul className="cone-yl-list">
             {list.map((l) => (
               <Line key={l.id} l={l} expanded={shown === l.id} focused={p.focused === l.id} usd={usd} busy={p.busy}
-                onToggle={() => { setOpen(shown === l.id ? "" : l.id); p.onFocus(l); }} onSell={(pts) => p.onSell(l, pts)} collect={p.collect(l)} />
+                onToggle={() => { setOpen(shown === l.id ? "" : l.id); p.onFocus(l); }} onSell={(pts) => p.onSell(l, pts)} collect={p.collect(l)} combo={p.combo?.(l) ?? null} />
             ))}
           </ul>}
     </section>
   );
 }
 
-function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigint | null): string; busy: string | null; onToggle(): void; onSell(pts: YourPoint[]): void; collect: ReactNode }) {
+function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigint | null): string; busy: string | null; onToggle(): void; onSell(pts: YourPoint[]): void; collect: ReactNode; combo: ComboResult | null }) {
   const l = p.l, open = l.points.filter((x) => x.state === "open"), openWorth = open.reduce((a, x) => a + (x.value ?? 0n), 0n);
   const title = l.single ? `Single call · ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`;
   const status = l.settled === l.points.length ? `${l.points.filter((x) => x.state === "hit").length} of ${l.points.filter((x) => x.state !== "void").length} hit` : open.length ? `${open.length} open` : "In play";
@@ -55,7 +58,7 @@ function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigi
         <Spark l={l} />
         <span className="cone-yl-name">
           <b>{title}</b>
-          <small>{status}{p.focused ? " · on the chart" : ""}</small>
+          <small>{status}{p.combo ? ` · ${p.combo.text}` : ""}{p.focused ? " · on the chart" : ""}</small>
         </span>
         <span className="cone-yl-sum">
           <b>{p.usd(l.worth)}</b>
@@ -70,6 +73,7 @@ function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigi
           <span>Worth now <b>{p.usd(l.worth)}</b></span>
           {l.settled < l.points.length && <span>{l.settled ? "If the rest hit" : l.points.length > 1 ? "If all hit" : "If it hits"} <b>{p.usd(l.best)}</b></span>}
         </p>
+        {p.combo && <p className="cone-yl-combo"><ComboBadge c={p.combo} /></p>}
         {(open.length > 1 || l.settled > 0) && (
           <div className="cone-yl-acts">
             {open.length > 1 && <Confirm className="btn btn-sm" disabled={!!p.busy} onGo={() => p.onSell(open)} text={selling ? "Selling…" : `Sell ${open.length} open · ${p.usd(openWorth)}`} ask={`Sell all ${open.length} for ${p.usd(openWorth)}?`} />}

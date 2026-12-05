@@ -475,6 +475,36 @@ export default {
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
+    // /combo?wallet= and /combo/status?series=: the Cone combo (test coins
+    // only), from the ledger by the board's path (as /lines), since the tape
+    // passes only that on. A wallet's combo rows (lineId, hits, bonus, status,
+    // sig), and today's cap and rules for one series. A ledger with no combo
+    // answers with a board or an error: still "unavailable", so the app hides it.
+    if (url.pathname === "/combo" || url.pathname === "/combo/status") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, st = url.pathname === "/combo/status";
+      const k = st ? "series" : "wallet", v = url.searchParams.get(k) ?? "";
+      if (!B58.test(v)) return new Response(JSON.stringify({ error: `${k} must be a base58 address` }), { status: 400, headers: cors });
+      // /combo/status may also name a wallet, for what is left of its own daily cap
+      const w = st ? url.searchParams.get("wallet") : null;
+      if (w !== null && !B58.test(w)) return new Response('{"error":"wallet must be a base58 address"}', { status: 400, headers: cors });
+      const q = new URLSearchParams({ combo: st ? "status" : "1", [k]: v, ...(w ? { wallet: w } : {}) });
+      const cache = caches.default, key = new Request(`${url.origin}/combo?${q}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"combo unavailable"}', status = 503;
+      if (base) {
+        try { const r = await fetch(`${base}/leaderboard?${q}`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) {
+          const t = await r.text(), o = JSON.parse(t);
+          if (st ? typeof o?.enabled === "boolean" : Array.isArray(o?.rows) || Array.isArray(o)) { body = t; status = 200; }
+        } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? (st ? 30 : 15) : 5}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     // /houses/history?house=: one house's share value, one row a day, from the
     // ledger, for the coin page's past return. Asked by the board's path (as
     // /lines), since the tape passes that on. Five minutes at the edge.
