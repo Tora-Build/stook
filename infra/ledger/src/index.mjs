@@ -17,6 +17,7 @@
 //      LEDGER_OPERATORS (our own wallets, see stats.mjs; /stats needs it)
 //      LEDGER_USD_URL (https://stookstreet.xyz/usd: dollars per coin, for a
 //      line's size class on /lines; "off" to never ask)
+//      houses.json in LEDGER_DIR: each house's share value once a day (houses.mjs)
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -31,6 +32,7 @@ import { coinBook, loadMints } from "./coins.mjs";
 import { isPubkey } from "./b58.mjs";
 import { hydrate } from "./hydrate.mjs";
 import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
+import { openHouses, seriesOf, snapshot } from "./houses.mjs";
 
 const env = process.env;
 const cfg = {
@@ -50,6 +52,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 const store = await openStore(cfg.dir, { kind: cfg.store });
 const rpc = makeRpc({ url: cfg.rpcUrl, rps: cfg.rps, log });
 const coins = coinBook(loadMints(env));
+const houses = openHouses(cfg.dir);
 const started = Date.now();
 const state = { pollOkAt: 0, pollError: null, backfillError: null, skippedFailed: 0 };
 log(`ledger: ${store.kind} store in ${cfg.dir}, ${cfg.rps} req/s, program ${cfg.programId}`);
@@ -139,6 +142,7 @@ function health() {
     backfill: bf ? { done: !!bf.done, read: bf.count, reachedTime: bf.tailTime ?? null, error: state.backfillError } : null,
     skippedFailed: state.skippedFailed,
     counts: store.counts(),
+    houseRows: houses.count(),
     rpc: { ...st, perDayAtThisRate: Math.round((total / up) * 86_400) },
     uptime: Math.round(up),
   };
@@ -160,6 +164,12 @@ export function handle(req, res) {
     const h = buildHistory({ wallet, rows: store.rowsFor(wallet), round: store.round, series: store.series, coins, limit, before, coin, result });
     const head = store.getKv("head"), bf = store.getKv("backfill");
     return json(res, 200, { ...h, indexed: { through: head?.time ?? null, complete: !!bf?.done } });
+  }
+  // /houses/history under the board's path too, as /lines: the tape passes it on.
+  if (u.pathname === "/houses/history" || (u.pathname === "/leaderboard" && u.searchParams.has("houses"))) {
+    const house = u.searchParams.get("house") ?? "";
+    if (!isPubkey(house)) return json(res, 400, { error: "house must be a base58 address" });
+    return json(res, 200, { house, rows: houses.rowsFor(house) });
   }
   if (u.pathname === "/days") {
     const coin = u.searchParams.get("coin") ?? "";
@@ -294,3 +304,9 @@ void loop("fill", fill, 10 * 60_000);
 void loop("poll", poll, cfg.pollMs);
 void loop("board", async () => rescore(), 5 * 60_000);
 void loop("usd", readUsd, 5 * 60_000);
+// Each house's share value once a UTC day (houses.mjs). Checked every hour,
+// and at start, so a missed day is taken as soon as the ledger runs.
+void loop("houses", async () => {
+  const n = await snapshot({ book: houses, series: seriesOf(store.rounds()), rpc, programId: cfg.programId, now: Math.floor(Date.now() / 1000) });
+  if (n) log(`ledger: house values for ${n} house${n === 1 ? "" : "s"}`);
+}, 60 * 60_000);

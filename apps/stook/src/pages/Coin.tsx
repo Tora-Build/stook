@@ -118,7 +118,7 @@ function CoinPage({ coin }: { coin: CoinT }) {
             : <>Not by the street. Anyone can list any coin: check the mint before you trade.</>}
         </Notice>}
 
-        <HouseCard symbol={coin.symbol} anchor={coin.anchor.symbol} floors={house ? floors : null} floorsState={floorsState} cone={cone} onPickDay={pickDay} onRetry={() => void houseRead.refetch()} />
+        <HouseCard symbol={coin.symbol} anchor={coin.anchor.symbol} floors={house ? floors : null} floorsState={floorsState} cone={cone} floorsRound={street ? street.round?.ladder ?? null : undefined} onPickDay={pickDay} onRetry={() => void houseRead.refetch()} />
 
         <section className="u-card house-chart-card">
           <Chart24 title={`${coin.anchor.symbol}, last 24 hours`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} />

@@ -10,7 +10,7 @@ import { fmtCompact } from "../../lib/format";
 import { ataOf, ensureAta } from "../../lib/chain";
 import { isDevnet } from "../../lib/coins";
 import { coneSeries } from "../../lib/coneSeries";
-import { coneOpen, tableOfSeries } from "../../lib/rush";
+import { coneOpen, tableOfSeries, type ConeTable } from "../../lib/rush";
 import { useBalance, useMint, useSend, useSeries } from "../../hooks/useChain";
 import { useHouseRead } from "../../hooks/useHouse";
 import { useNow } from "../../hooks/useNow";
@@ -48,6 +48,17 @@ export interface Pool {
   size: bigint;
   feePerRound: bigint;
   rounds: number;
+  /** The house account's address, for its daily history; null until known. */
+  house: string | null;
+  /** What one round gets from the house: the Floors house's money in today's
+   *  round (or what the next one will take), or 1% of the Cone pot. */
+  perRound: bigint;
+  /** A few words under perRound. */
+  perRoundNote: string;
+  /** Deposits waiting for the bell or the reset (everyone's). */
+  waiting: bigint;
+  /** The Cone pot's table, for its open rounds. */
+  table?: ConeTable;
   busy: boolean;
   status: { tone: Tone; tag: string; line: string };
   /** When money in or out moves: "after the 4 PM bell", "at 00:00 UTC", "now". */
@@ -163,7 +174,7 @@ function usePoolCore(series: PublicKey | null, mint: PublicKey | null, symbol: s
 
 type Core = ReturnType<typeof usePoolCore>;
 
-function shape(c: Core, kind: Pool["kind"], symbol: string, extra: Pick<Pool, "status" | "joins" | "locked" | "minDeposit">): Pool {
+function shape(c: Core, kind: Pool["kind"], symbol: string, extra: Pick<Pool, "status" | "joins" | "locked" | "minDeposit" | "perRound" | "perRoundNote" | "table">): Pool {
   return {
     kind, name: kind === "floors" ? "Floors house" : "Cone pot",
     ready: c.ready, error: c.read.isError && !c.read.data, retry: () => void c.read.refetch(),
@@ -171,6 +182,8 @@ function shape(c: Core, kind: Pool["kind"], symbol: string, extra: Pick<Pool, "s
     size: c.h ? stook.houseCapital(c.h) : 0n,
     feePerRound: c.h?.feeEma ?? 0n,
     rounds: c.h ? Number(c.h.epoch) : 0,
+    house: c.read.house?.toBase58() ?? null,
+    waiting: c.h?.pendingDeposits ?? 0n,
     busy: c.busy, mine: c.mine, balance: c.balance, fee: c.fee,
     grossFor: c.grossFor, fromWallet: c.fromWallet, outWorth: c.outWorth,
     coin: c.coin, money: c.money, usd: c.usd,
@@ -192,6 +205,10 @@ export function useFloorPool(series: PublicKey | null, mint: PublicKey | null, s
     joins: c.busy ? "after the 4 PM bell" : "now",
     locked,
     minDeposit: null,
+    // In a round: the money it has in today's round. Between rounds: what the
+    // next round will take (the program's commit_for).
+    perRound: !h ? 0n : c.busy ? h.inRound : stook.commitFor(h.assets, h.feeEma),
+    perRoundNote: c.busy ? "In today's round" : "Next round",
   });
 }
 
@@ -233,5 +250,8 @@ export function useConePool(mint: PublicKey | null, symbol: string): Pool | null
     joins: c.busy ? "at 00:00 UTC" : "now",
     locked: null,
     minDeposit: one,
+    perRound: h ? stook.multiCommit(h.assets, h.inRound) : 0n,
+    perRoundNote: "1% of the pot",
+    table,
   });
 }

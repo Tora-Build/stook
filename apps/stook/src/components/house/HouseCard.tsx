@@ -1,12 +1,14 @@
 // The coin's house as one card. Floors and the Cone are a switch inside it,
-// not two houses: the big number, two stats, one status line, what to do now,
+// not two houses: the big number, four tiles, one status line, what to do now,
 // and Deposit and Withdraw, which open the same sheet for either pool.
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
-import { Empty, Loading, Pill, Seg, Stat } from "../ui";
+import type { stook } from "@sooth/sdk-solana";
+import { Empty, Loading, Pill, Seg } from "../ui";
 import { MoneySheet, type MoneyTab } from "./MoneySheet";
+import { HouseStats } from "./HouseStats";
 import type { Pool } from "./usePools";
 
 type Kind = Pool["kind"];
@@ -20,6 +22,8 @@ interface Props {
   floors: Pool | null;
   floorsState: FloorsState;
   cone: Pool | null;
+  /** Today's Floors round: null when there is none, undefined while it loads. */
+  floorsRound?: stook.LadderAccount | null;
   onPickDay: () => void;
   onRetry: () => void;
 }
@@ -50,7 +54,7 @@ export function HouseCard(p: Props) {
       </div>
       {p.cone && <Seg wide label="Which pool" value={kind} onChange={pick} options={[{ id: "floors", label: "Floors house" }, { id: "cone", label: "Cone pot" }]} />}
       <div className="house-card-body" role={p.cone ? "tabpanel" : undefined}>
-        {pool ? <PoolView pool={pool} symbol={p.symbol} anchor={p.anchor} onOpen={open} onRetry={pool.retry} />
+        {pool ? <PoolView pool={pool} symbol={p.symbol} anchor={p.anchor} floorsRound={p.floorsRound} onOpen={open} onRetry={pool.retry} />
           : p.floorsState === "none" ? <Empty title="No house yet" line="Fund one day and you are its house." action={<button type="button" className="u-btn" onClick={p.onPickDay}>Pick a day</button>} />
           : p.floorsState === "error" ? <Trouble onRetry={p.onRetry} />
           : p.floorsState === "nonet" ? <Empty title="No rounds here yet" line="This coin has no rounds on this network." />
@@ -65,25 +69,28 @@ function Trouble({ onRetry }: { onRetry: () => void }) {
   return <div className="house-trouble"><p className="u-body">Can't read the house.</p><button type="button" className="u-link" onClick={onRetry}>Try again</button></div>;
 }
 
-function PoolView({ pool, symbol, anchor, onOpen, onRetry }: { pool: Pool; symbol: string; anchor: string; onOpen: (t: MoneyTab) => void; onRetry: () => void }) {
+function PoolView({ pool, symbol, anchor, floorsRound, onOpen, onRetry }: { pool: Pool; symbol: string; anchor: string; floorsRound?: stook.LadderAccount | null; onOpen: (t: MoneyTab) => void; onRetry: () => void }) {
   if (pool.error) return <Trouble onRetry={onRetry} />;
   if (!pool.ready) return <Loading rows={3} />;
   const m = pool.mine;
   const big = m ? m.worth : pool.size;
   const floors = pool.kind === "floors";
   const after = floors ? "after the bell" : "at 00:00 UTC";
-  const earned = pool.feePerRound > 0n ? `+${pool.money(pool.feePerRound)}` : "None yet";
+  const bigCap = [pool.rate !== null ? pool.coin(big) : null, m ? `Your share ${pctText(m.sharePct)}` : null].filter(Boolean).join(". ");
+  // The pot's epoch counts daily resets, not rounds: it runs several rounds at once.
+  const n = pool.rounds.toLocaleString("en-US"), one = pool.rounds === 1;
+  const rounds = floors ? `${n} round${one ? "" : "s"} played` : `${n} daily reset${one ? "" : "s"} so far`;
+  // When the tiles show money waiting to join, what it earns a round moves here.
+  const earned = pool.waiting > 0n && pool.feePerRound > 0n ? `Earns +${pool.money(pool.feePerRound)} a round. ` : "";
   return (
     <>
       <div className="house-big">
         <span className="u-cap">{m ? "Your money" : floors ? "House size" : "Pot size"}</span>
         <span className="u-display">{pool.money(big)}</span>
-        {pool.rate !== null && <span className="u-cap u-num">{pool.coin(big)}</span>}
+        {bigCap && <span className="u-cap u-num">{bigCap}</span>}
       </div>
-      <div className="u-stats">
-        <Stat label="Earned per round" value={earned} tone={pool.feePerRound > 0n ? "up" : undefined} />
-        {m ? <Stat label="Your share" value={pctText(m.sharePct)} /> : <Stat label="Rounds played" value={pool.rounds.toLocaleString("en-US")} />}
-      </div>
+      <HouseStats pool={pool} floorsRound={floorsRound} />
+      <p className="u-cap">{earned}{rounds}.</p>
       <div className="house-status">
         <Pill tone={pool.status.tone}>{pool.status.tag}</Pill>
         <span className="u-body">{pool.status.line}</span>

@@ -148,7 +148,7 @@ export function buyFor(l: Terms, shape: stook.Shape, budget: bigint, now: number
   // The program refuses one trade bigger than 20 × depth / h. Depth shrinks toward
   // the lock, so size against the depth a minute from now, with a 10% margin:
   // a buy that just fits at the quote would fail by the time the wallet signs.
-  const maxShares = (stook.depthAt(l, t + SEND_MARGIN_SECS) * 18n) / (stook.scalarFor(l.decimals) * BigInt(Math.max(1, shape.h)));
+  const maxShares = maxSharesAt(l, shape, now);
   const quote = (n: bigint) => { try { const q = stook.quoteTrade(m, shape, n); return { total: q.total, cost: stook.grossFor(q.total, fee) }; } catch { return null; } };
   const fits = (n: bigint) => { if (n > maxShares) return false; const q = quote(n); return !!q && q.cost <= budget; };
   // A share pays one unit, so a share costs about the band's chance.
@@ -166,6 +166,23 @@ export function buyFor(l: Terms, shape: stook.Shape, budget: bigint, now: number
 
 /** How far ahead buyFor sizes a trade: the time from quote to the signed send. */
 export const SEND_MARGIN_SECS = 60n;
+
+/** The most shares one trade on `shape` may buy at `now`: buyFor's limit, 18 × depth a minute ahead / h. */
+export function maxSharesAt(l: Terms, shape: stook.Shape, now: number): bigint {
+  return (stook.depthAt(l, BigInt(now) + SEND_MARGIN_SECS) * 18n) / (stook.scalarFor(l.decimals) * BigInt(Math.max(1, shape.h)));
+}
+
+/** The biggest single call on `shape` the round takes at `now`: buyFor's share limit and what it costs, transfer fee included. Null when it takes none. */
+export function biggestBet(l: Terms, shape: stook.Shape, now: number, fee?: stook.TransferFee): { shares: bigint; cost: bigint } | null {
+  if (l.b <= 0n) return null;
+  const t = BigInt(now);
+  const m = { curve: l.curve, b: stook.depthAt(l, t), feeBps: stook.feeBpsAt(l, t), decimals: l.decimals };
+  // A quote the math refuses at the limit is tried at half, a few times.
+  for (let shares = maxSharesAt(l, shape, now), k = 0; shares > 0n && k < 20; shares /= 2n, k++) {
+    try { return { shares, cost: stook.grossFor(stook.quoteTrade(m, shape, shares).total, fee) }; } catch { /* try less */ }
+  }
+  return null;
+}
 
 /** Dollars to base units, using RushData.usd and decimals. Null when usd is unknown. */
 export function usdToBase(usd: number, d: Pick<RushData, "usd" | "decimals">): bigint | null {

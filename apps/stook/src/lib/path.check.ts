@@ -153,5 +153,15 @@ ok(p.usdToBase(1, { usd: null, decimals: 9 }) === null, "no usd, no amount");
   ok(d.r instanceof Error && d.r.message.startsWith("transaction failed") && d.told === 1, "a failure that landed ends it");
 }
 
+// ── biggestBet: buyFor's share limit, and what it costs ─────────────────────
+{
+  const terms = cols[1]!.mock!, shape = p.bandFor(cols[1]!.round, median(cols[1]!.round), "pretty").shape;
+  const big = p.biggestBet(terms, shape, now);
+  ok(!!big && big.shares === p.maxSharesAt(terms, shape, now) && big.cost > 0n, `biggestBet takes maxSharesAt shares (${big?.shares}) for ${big?.cost}`);
+  const buy = p.buyFor(terms, shape, big!.cost * 10n, now);
+  ok(!!buy && buy.shares <= big!.shares && buy.capped, "buyFor with 10x that budget stops at the same limit");
+  ok(p.biggestBet({ ...terms, b: 0n }, shape, now) === null, "no depth, no bet");
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log("all good");

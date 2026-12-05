@@ -475,6 +475,28 @@ export default {
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
+    // /houses/history?house=: one house's share value, one row a day, from the
+    // ledger, for the coin page's past return. Asked by the board's path (as
+    // /lines), since the tape passes that on. Five minutes at the edge.
+    if (url.pathname === "/houses/history") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const house = url.searchParams.get("house") ?? "";
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(house)) return new Response('{"error":"house must be a base58 address"}', { status: 400, headers: cors });
+      const q = new URLSearchParams({ houses: "1", house });
+      const cache = caches.default, key = new Request(`${url.origin}/houses/history?house=${house}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"history unavailable"}', status = 503;
+      if (base) {
+        // a ledger without houses answers this path with a board or an error: still "unavailable"
+        try { const r = await fetch(`${base}/leaderboard?${q}`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) { const t = await r.text(); if (Array.isArray(JSON.parse(t).rows)) { body = t; status = 200; } } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 300 : 5}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     // /usd: dollars per coin. /coins: the same with each coin's 24h move.
     if (url.pathname === "/usd" || url.pathname === "/coins") {
       const cache = caches.default, key = new Request(url.origin + url.pathname);
