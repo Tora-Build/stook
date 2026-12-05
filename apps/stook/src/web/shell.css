@@ -18,7 +18,7 @@
   color: var(--h-text);
 }
 :root[data-theme="day"] .ss-head { --h-text: #101a2e; --h-ink2: #34425e; --h-card: rgba(255, 255, 255, .78); --h-line: #d2cab4; }
-.ss-logo { display: flex; align-items: center; gap: 12px; color: var(--h-text); text-decoration: none; flex: none; }
+.ss-logo { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--h-text); text-decoration: none; flex: none; }
 .ss-logo:hover { text-decoration: none; }
 .ss-logo img { width: 36px; height: 36px; display: block; }
 .ss-logo .pix { font-size: 17px; line-height: 1; color: var(--h-text); letter-spacing: 1px; }
@@ -45,10 +45,10 @@
 .ss-icon { width: 44px; padding: 0; justify-content: center; }
 .ss-icon svg { width: 20px; height: 20px; image-rendering: pixelated; }
 .ss-faucet svg { width: 20px; height: 20px; image-rendering: pixelated; }
-.ss-faucet span { color: var(--taxi); }
+.ss-faucet span { color: var(--h-ink2); }
 .ss-faucet:disabled { opacity: .6; cursor: wait; }
 .ss-ca { gap: 8px; }
-.ss-ca-tag { color: var(--taxi); font-weight: 800; letter-spacing: .04em; }
+.ss-ca-tag { color: var(--h-ink2); font-weight: 700; letter-spacing: .04em; }
 .ss-ca-val { font-size: 13px; }
 .ss-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--up); flex: none; }
 
@@ -148,13 +148,12 @@
 }
 .toast-ok { border-color: var(--line); border-left-color: var(--up); }
 .toast-err { border-color: var(--line); border-left-color: var(--down); }
-.toast a { color: var(--taxi); font-weight: 700; margin-left: auto; white-space: nowrap; }
-:root[data-theme="day"] .toast a { color: #8a6200; }
+.toast a { color: var(--text); font-weight: 600; text-decoration: underline; margin-left: auto; white-space: nowrap; }
 
 /* ── the 60s video ────────────────────────────────────────────────────── */
 .watch-back { background: rgba(5, 8, 16, .8); z-index: 90; }
 .watch-box { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop); overflow: hidden; animation: none; }
-.watch-head { background: none; border-bottom: 1px solid var(--line); padding: 0 0 0 16px; min-height: 48px; color: var(--taxi); }
+.watch-head { background: none; border-bottom: 1px solid var(--line); padding: 0 0 0 16px; min-height: 48px; color: var(--text); }
 .watch-head .pix { font-size: 10px; }
 .watch-x { min-width: 48px; min-height: 48px; border-left: 0; color: var(--ink2); }
 .watch-x:hover, .watch-x:focus-visible { background: var(--card2); color: var(--text); }
@@ -231,22 +230,22 @@
 .ss-main > .page .stmt-head { border-bottom: 1px solid var(--line); padding-bottom: 24px; margin-bottom: 24px; }
 .ss-main > .page .stmt-step-n { border: 0; border-radius: var(--r-sm); font-family: var(--sans); font-weight: 800; font-size: 15px; }
 .ss-main > .page .stmt-step-go { font-family: var(--sans); font-size: 14px; font-weight: 700; padding: 8px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); }
-.ss-main > .page .stmt-step-go:hover { border-color: var(--taxi); background: var(--taxi); color: var(--on-taxi); }
+.ss-main > .page .stmt-step-go:hover { border-color: var(--line2); background: var(--card2); color: var(--text); }
 .ss-main > .page .stmt-sample-tag { border-width: 2px; border-radius: var(--r-sm); font-size: 16px; }
 
 /* kickers: the small pixel line above a title, no box */
-.ss-main > .page .sign { background: none; border: 0; padding: 0; margin-bottom: 16px; color: var(--taxi); font-size: 10px; }
+.ss-main > .page .sign { background: none; border: 0; padding: 0; margin-bottom: 16px; color: var(--ink3); font-size: 12px; }
 .ss-main > .page .stmt-firm { font-size: 10px; }
 
 /* the segmented switch and the coin chips */
 .ss-main > .page .seg { gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg2); margin-bottom: 24px; }
 .ss-main > .page .pb-filters .seg { margin-bottom: 0; }
-.ss-main > .page .seg button { height: 32px; padding: 0 12px !important; border: 0; border-radius: 10px; background: none; color: var(--ink2); font-family: var(--sans); font-size: 14px !important; font-weight: 600; }
+.ss-main > .page .seg button { height: 44px; padding: 0 12px !important; border: 0; border-radius: 10px; background: none; color: var(--ink2); font-family: var(--sans); font-size: 14px !important; font-weight: 600; }
 .ss-main > .page .seg button + button { border-left: 0; }
 .ss-main > .page .seg button.on { background: var(--card2); color: var(--text); }
 .ss-main > .page .pb-coins { gap: 8px; }
-.ss-main > .page .pb-chip { height: 40px; padding: 0 12px; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--ink2); font-family: var(--sans); font-size: 14px; font-weight: 600; }
-.ss-main > .page .pb-chip.on { border-color: var(--taxi); background: var(--taxi-soft); color: var(--text); }
+.ss-main > .page .pb-chip { height: 44px; padding: 0 12px; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); color: var(--ink2); font-family: var(--sans); font-size: 14px; font-weight: 600; }
+.ss-main > .page .pb-chip.on { border-color: var(--ink3); background: var(--card2); color: var(--text); }
 .ss-main > .page .pb-filters { gap: 16px; margin-bottom: 24px; }
 
 /* the main button: same as .btn */
@@ -259,29 +258,29 @@
 .ss-main > .page button.primary:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 var(--taxi-dark); }
 .ss-main > .page button.primary:disabled { background: var(--card2); color: var(--ink3); box-shadow: none; opacity: 1; }
 .ss-main > .page button.small {
-  height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: none;
+  height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: none;
   background: var(--card2); color: var(--text); font-family: var(--sans); font-size: 14px !important; font-weight: 700;
 }
 .ss-main > .page button.small:hover:not(:disabled) { border-color: var(--line2); }
 .ss-main > .page .watch-inline {
-  height: 40px; margin-left: 8px; padding: 0 16px; border: 0; border-radius: var(--r-sm); box-shadow: 0 4px 0 var(--taxi-dark);
-  background: var(--taxi); color: var(--on-taxi); font-family: var(--sans); font-size: 15px; font-weight: 800;
+  height: 44px; margin-left: 8px; padding: 0 16px; border: 0; border-radius: var(--r-sm); box-shadow: none;
+  background: var(--card2); color: var(--text); font-family: var(--sans); font-size: 15px; font-weight: 600;
 }
 
 /* fields */
 .ss-main > .page .field > span:first-child { font-family: var(--sans); font-size: 13px; font-weight: 600; color: var(--ink3); }
 .ss-main > .page .field input, .ss-main > .page .amount-input { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg2); }
 .ss-main > .page .field input { height: 56px; padding: 0 16px; font-family: var(--sans); font-size: 16px; color: var(--text); }
-.ss-main > .page .amount-input:focus-within, .ss-main > .page .field input:focus { border-color: var(--taxi); outline: none; }
+.ss-main > .page .amount-input:focus-within, .ss-main > .page .field input:focus { border-color: var(--now); outline: none; }
 .ss-main > .page .ladder-table th { font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
 .ss-main > .page .ladder-table td { padding: 12px 0; }
 
 /* the tour */
 .ss-main > .page .tour-stops { gap: 8px; margin-bottom: 24px; }
-.ss-main > .page .tour-stop { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); font-family: var(--sans); font-size: 14px; font-weight: 600; }
-.ss-main > .page .tour-stop.on { border-color: var(--taxi); background: var(--taxi-soft); }
+.ss-main > .page .tour-stop { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); font-family: var(--sans); font-size: 14px; font-weight: 600; }
+.ss-main > .page .tour-stop.on { border-color: var(--ink3); background: var(--card2); }
 .ss-main > .page .tour-n { width: 22px; height: 22px; border: 0; border-radius: 6px; background: var(--card2); font-size: 12px; font-weight: 700; }
-.ss-main > .page .tour-stop.on .tour-n { background: var(--taxi); color: var(--on-taxi); }
+.ss-main > .page .tour-stop.on .tour-n { background: var(--text); color: var(--bg); }
 .ss-main > .page .placard { overflow: hidden; }
 .ss-main > .page .placard-scene { background: var(--bg2); border-right: 1px solid var(--line); padding: 32px; }
 .ss-main > .page .placard-text { padding: 32px; }
@@ -289,7 +288,7 @@
 .ss-main > .page .placard-text p { font-size: 16px; }
 .ss-main > .page .placard-text .try { font-family: var(--sans); font-size: 14px !important; font-weight: 600; color: var(--now); }
 .ss-main > .page .scene-table { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--card); font-family: var(--sans); font-size: 14px !important; font-weight: 700; }
-.ss-main > .page .scene-table.on { border-color: var(--taxi); background: var(--taxi-soft); }
+.ss-main > .page .scene-table.on { border-color: var(--ink3); background: var(--card2); }
 
 @media (max-width: 760px) {
   .ss-main > .page .placard-scene { border-right: 0; border-bottom: 1px solid var(--line); padding: 24px; }
@@ -312,28 +311,76 @@
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
-.ss-more { display: none; position: relative; }
-.ss-more > button {
-  height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer;
-  color: var(--h-ink2); font-family: var(--sans); font-size: 15px; font-weight: 600; white-space: nowrap;
-}
-.ss-more > button::after { content: "▾"; margin-left: 4px; font-size: 11px; }
-.ss-more > button.on, .ss-more > button[aria-expanded="true"] { color: var(--h-text); background: var(--h-card); }
-.ss-more-pop {
-  position: absolute; right: 0; top: calc(100% + 8px); min-width: 180px; padding: 8px; z-index: 60;
-  display: flex; flex-direction: column; gap: 2px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop);
-}
-.ss-links .ss-more-pop a { height: 44px; padding: 0 12px; color: var(--text); font-size: 15px; border-radius: 8px; }
-.ss-links .ss-more-pop a:hover, .ss-links .ss-more-pop a[aria-current="page"] { background: var(--card2); color: var(--text); }
-.ss-more > button:focus-visible, .ss-links a:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
 @media (max-width: 639px) {
   .ss-links { overflow: visible; mask-image: none; -webkit-mask-image: none; justify-content: space-between; }
   .ss-links .ss-wide { display: none !important; }
   .ss-links a { height: 44px; padding: 0 10px; font-size: 15px; }
-  .ss-more { display: block; }
   .ss-how { display: none !important; }
 }
-@media (max-width: 380px) {
-  .ss-links a, .ss-more > button { padding: 0 8px; font-size: 14px; }
+
+/* ── the phone shell (under 768 px): one top row, a bottom tab bar ────────
+   The top row keeps the logo, the network chip and Connect. The tab bar
+   (components/ui/TabBar.tsx, styled in ui.css) is 64 px plus the safe area.
+   The page gets that much room at its foot, and every fixed bar on a page
+   (the Cone dock, the call bar) sits on top of the tab bar, not under it. */
+:root { --tab-h: 0px; }
+.ss-wide-only { display: contents; }
+.ss-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--h-line); background: var(--h-card); color: var(--h-ink2);
+  font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.ss-chip .ss-dot { width: 6px; height: 6px; background: var(--now); }
+@media (max-width: 767px) {
+  :root { --tab-h: calc(64px + env(safe-area-inset-bottom)); --header-h: 64px; }
+  .ss-app { padding-bottom: var(--tab-h); }
+  .ss-head { height: 64px; flex-wrap: nowrap; gap: 8px; padding: 0 var(--gutter); }
+  .ss-links, .ss-wide-only, .ss-how { display: none !important; }
+  .ss-logo { height: 44px; }
+  .ss-logo img { width: 32px; height: 32px; }
+  .ss-logo .pix { font-size: 13px; }
+  .ss-right { gap: 8px; }
+  .wallet-adapter-button.ss-wallet { height: 44px !important; padding: 0 16px !important; font-size: 15px !important; }
+  .ss-band { height: 160px; }
+  /* the site map repeats the tab bar and More: keep only the outside links */
+  .ss-map { grid-template-columns: minmax(0, 1fr); }
+  .ss-map > div:not(:last-child), .ss-map h2 { display: none; }
+  .ss-foot { margin-top: 32px; padding-top: 16px; padding-bottom: 16px; }
+  /* fixed bars ride on the tab bar */
+  .cone-dock, .trade-mbar, .tw-mbar { bottom: var(--tab-h) !important; }
+  .cone-dock-bar { padding-bottom: 10px !important; }
+  .trade-mbar { padding-bottom: 12px !important; }
+  .toasts { bottom: calc(var(--tab-h) + 16px); }
+  body:has(.trade-mbar) .toasts { bottom: calc(var(--tab-h) + 112px); }
+  body:has(.cone-dock) .toasts { bottom: calc(var(--tab-h) + var(--cone-dock-h, 76px) + 16px); }
+  /* the Cone: the chart takes what is left above its cells, the dock and the tab bar */
+  .ss-main .cone.has-line .cone-card { height: clamp(240px, calc(100svh - var(--dock-h) - var(--tab-h) - 64px - 32px), 440px); }
+}
+@media (max-width: 359px) { .ss-logo .pix { display: none; } }
+
+/* Connect is in every view, so it is not gold: the page's one gold button
+   is its own main action. Cream on night, navy on day, flat. (The wallet
+   kit drops our class name, so this targets its button in the header.) */
+.ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)) {
+  height: 44px !important; padding: 0 16px !important; border: 0 !important; border-radius: 14px !important;
+  background: var(--h-text) !important; color: var(--bg) !important; box-shadow: none !important;
+  font-family: var(--sans) !important; font-size: 15px !important; font-weight: 600 !important;
+}
+:root[data-theme="day"] .ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)) { color: #fff !important; }
+.ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)):not([disabled]):hover { background: color-mix(in srgb, var(--h-text) 86%, var(--bg)) !important; }
+.ss-head .wallet-adapter-button-trigger:active:not([disabled]) { transform: scale(.98); box-shadow: none !important; }
+/* connected: a quiet pill with the balance */
+.ss-head .wallet-adapter-button-trigger:has(.ss-wallet-in) {
+  height: 44px !important; padding: 0 14px !important; border-radius: 14px !important; box-shadow: none !important;
+  background: var(--h-card) !important; color: var(--h-text) !important; border: 1px solid var(--h-line) !important;
+  font-family: var(--sans) !important; font-size: 15px !important; font-weight: 600 !important;
+}
+/* a tablet (768 to 1023 px): the top nav keeps its four main places with
+   short labels; Board and How sit in the footer map, the faucet on Yours */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .ss-head { gap: 16px; }
+  .ss-links .ss-wide, .ss-chip, .ss-wide-only:has(.ss-faucet) { display: none !important; }
+  .ss-links a { padding: 0 10px; }
+  .ss-l-long { display: none; }
+  .ss-l-short { display: inline; }
 }

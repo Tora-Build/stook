@@ -37,10 +37,10 @@ const UNSURE_HOLD_MS = 120_000;
 const UNSURE_WAIT_MS = 5_000;
 
 export const PATH_TEXT = {
-  declined: "Nothing was placed. Your line is still here. Try again.",
-  network: "The network did not take it in time. Nothing was placed. Try again.",
+  declined: "You said no in your wallet. Your line is still here.",
+  network: "The network is busy. Nothing was placed. Try again.",
   unsure: "Your line may still go through. Check again in a moment.",
-  moved: "Odds moved. Check and place again.",
+  moved: "The odds moved. Check them and place again.",
   short: "Not enough coin",
   few: "Only 1 point is still open. Wait for the next round to open.",
 } as const;

@@ -1,8 +1,8 @@
 // The Cone's smaller pieces: the bot strip, the gate readout, the dock, the
-// result, Ghost Race and how it works.
-import { forwardRef, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// place sheet, the result, Ghost Race and how it works.
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ConnectWallet } from "../ConnectWallet";
-import { Loading } from "../ui";
+import { Loading, Seg, Sheet } from "../ui";
 import { hm, mmss, money, multText, rangeText, ghostSoFar, type GhostLine, type LegResult } from "./model";
 import type { SureName } from "./pathApi";
 
@@ -113,24 +113,29 @@ export const SURE_LABEL: Record<SureName, string> = { sure: "Sure", pretty: "Pre
 
 const DOCK_TITLE: Record<DockProps["mode"], string> = { empty: "New line", draft: "Your ticket", placed: "Line placed", result: "Result" };
 
+export interface GoButtonProps { text: string; disabled: boolean; onClick?: () => void; connect?: boolean; tone?: "warn" }
+
 export interface DockProps {
   mode: "empty" | "draft" | "placed" | "result";
-  sure: SureName | "custom";
-  sureMult: Record<SureName, number | null>;
-  onSure(s: SureName): void;
-  spend: number; spendMode: "per" | "total";
-  onSpend(v: number): void; onSpendMode(m: "per" | "total"): void;
-  spendDisabled(v: number): boolean;
+  /** A short line over the button: "4 calls · pays up to $11.60". */
   summary: string | null;
-  button: { text: string; disabled: boolean; onClick?: () => void; connect?: boolean; tone?: "warn" };
+  /** The small control that opens the amount sheet. */
+  amount: { value: string; onOpen(): void } | null;
+  button: GoButtonProps;
   note: string | null;
   result: ReactNode;
   practice: boolean;
 }
 
+/** The one gold button: place, connect, or a quiet ghost after a line is placed. */
+function GoButton({ b, ghost }: { b: GoButtonProps; ghost?: boolean }) {
+  if (b.connect) return <div className="cone-connect"><ConnectWallet>{b.text}</ConnectWallet></div>;
+  return <button type="button" className={`btn btn-block cone-go ${b.tone === "warn" ? "warn" : ""} ${ghost ? "btn-ghost" : ""}`} disabled={b.disabled} onClick={b.onClick}>{b.text}</button>;
+}
+
 export function Dock(p: DockProps) {
-  const [other, setOther] = useState(false);
-  const open = p.mode === "draft" || p.mode === "result";
+  // Only the result opens rows over the bar now. The amount lives in its own sheet.
+  const open = p.mode === "result";
   // The page leaves room for the dock as it really is (its rows, when open, and its bar): measured, not guessed.
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -151,46 +156,108 @@ export function Dock(p: DockProps) {
         <h2>{DOCK_TITLE[p.mode]}</h2>
         {p.practice && <span className="cone-pill">Practice</span>}
       </div>
-      <div className="cone-dock-rows" aria-hidden={!open}>
-        {p.mode === "result" ? p.result : <>
-          <div className="cone-dock-row">
-            <span className="cone-dock-k">How sure</span>
-            <div className="cone-seg" role="radiogroup" aria-label="How sure">
-              {(["sure", "pretty", "unsure"] as const).map((s) => (
-                <button key={s} type="button" role="radio" aria-checked={p.sure === s} className={p.sure === s ? "on" : ""} onClick={() => p.onSure(s)}>
-                  <span>{SURE_LABEL[s]}</span>
-                  <small>{p.sureMult[s] ? `about ${multText(p.sureMult[s]!)}` : " "}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="cone-help">{p.sure === "custom" ? "Custom. " : ""}Narrow pays more. Wide hits more.</p>
-          <div className="cone-dock-row cone-spend">
-            <div className="cone-chips" role="radiogroup" aria-label="Spend">
-              {[1, 5, 20].map((v) => (
-                <button key={v} type="button" role="radio" aria-checked={p.spend === v && !other} className={p.spend === v && !other ? "on" : ""} disabled={p.spendDisabled(v)} onClick={() => { setOther(false); p.onSpend(v); }}>${v}</button>
-              ))}
-              {other
-                ? <input className="cone-other" type="number" inputMode="decimal" min={1} step={1} aria-label="Spend in dollars, at least $1" autoFocus defaultValue={p.spend}
-                    onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) p.onSpend(Math.max(1, v)); }}
-                    onBlur={(e) => { const v = Number(e.target.value); if (!(v >= 1)) { e.target.value = "1"; p.onSpend(1); } }} />
-                : <button type="button" className={![1, 5, 20].includes(p.spend) ? "on" : ""} onClick={() => setOther(true)}>Other</button>}
-            </div>
-            <div className="cone-toggle" role="radiogroup" aria-label="Spend is">
-              {(["per", "total"] as const).map((m) => <button key={m} type="button" role="radio" aria-checked={p.spendMode === m} className={p.spendMode === m ? "on" : ""} onClick={() => p.onSpendMode(m)}>{m === "per" ? "per point" : "total"}</button>)}
-            </div>
-          </div>
-          <p className="cone-sum">{p.summary ?? " "}<small>Each point pays on its own.</small></p>
-        </>}
-      </div>
+      <div className="cone-dock-rows" aria-hidden={!open}>{open ? p.result : null}</div>
       <div className="cone-dock-bar">
         {p.mode === "empty" && <p className="cone-dock-empty">Swipe from the white dot, through the gold cone. Your four points and their odds show here.</p>}
+        {p.mode === "draft" && (
+          <div className="cone-dock-line">
+            <span className="cone-dock-sum">{p.summary ?? " "}</span>
+            {p.amount && (
+              <button type="button" className="cone-amt" onClick={p.amount.onOpen} aria-haspopup="dialog">
+                <small>Amount</small><b>{p.amount.value}</b>
+                <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2.5L7.5 6 4 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
+            )}
+          </div>
+        )}
         {p.note && <p className="cone-note">{p.note}</p>}
-        {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p>
-          : p.button.connect ? <div className="cone-connect"><ConnectWallet>{p.button.text}</ConnectWallet></div>
-          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" || p.mode === "result" ? "btn-ghost" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
+        {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p> : <GoButton b={p.button} ghost={p.mode === "placed" || p.mode === "result"} />}
       </div>
     </div>
+  );
+}
+
+// ── place sheet ──────────────────────────────────────────────────────────────
+
+/** One call of the line, as the sheet lists it. */
+export interface CallRow { t: number; range: string; chance: number; cost: string | null; pays: string | null; out?: string }
+
+export interface PlaceSheetProps {
+  open: boolean; onClose(): void;
+  sure: SureName | "custom";
+  sureMult: Record<SureName, number | null>;
+  onSure(s: SureName): void;
+  spend: number; spendMode: "per" | "total";
+  onSpend(v: number): void; onSpendMode(m: "per" | "total"): void;
+  spendDisabled(v: number): boolean;
+  /** The most the wallet can spend, in whole dollars. Null: not known, so no Max. */
+  max: number | null;
+  calls: CallRow[];
+  /** "These rounds are small…", when a round takes less than asked. */
+  small: string | null;
+  total: { pay: string; upTo: string | null } | null;
+  note: string | null;
+  button: GoButtonProps;
+}
+
+const CHIPS = [5, 20];
+const amountText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+
+export function PlaceSheet(p: PlaceSheetProps) {
+  const [txt, setTxt] = useState(amountText(p.spend));
+  // A chip or Max changes the amount: the field follows, unless it already says the same number.
+  useEffect(() => { setTxt((t) => (Number(t) === p.spend ? t : amountText(p.spend))); }, [p.spend]);
+  const maxOn = p.max !== null && p.spendMode === "total" && p.spend === p.max;
+  const n = p.calls.filter((c) => !c.out).length;
+  return (
+    <Sheet open={p.open} onClose={p.onClose} title="Your line"
+      footer={<>{p.note && <p className="cone-note">{p.note}</p>}<GoButton b={p.button} /></>}>
+      <div className="cone-ps">
+        <div className="cone-ps-amt">
+          <label className="cone-ps-in">
+            <span className="u-sr">Amount in dollars, at least $1</span>
+            <span className="cone-ps-cur" aria-hidden="true">$</span>
+            <input type="text" inputMode="decimal" value={txt} size={Math.max(1, txt.length)}
+              onChange={(e) => { const raw = e.target.value.replace(/[^0-9.]/g, ""); setTxt(raw); const v = Number(raw); if (Number.isFinite(v) && v >= 1) p.onSpend(v); }}
+              onBlur={() => { const v = Number(txt); if (!(v >= 1)) { setTxt("1"); p.onSpend(1); } }} />
+          </label>
+          <Seg label="Amount is" value={p.spendMode} onChange={p.onSpendMode}
+            options={[{ id: "per", label: "per point" }, { id: "total", label: "total" }]} />
+        </div>
+        <div className="cone-ps-chips" role="group" aria-label="Quick amounts">
+          {CHIPS.map((v) => (
+            <button key={v} type="button" aria-pressed={p.spend === v && !maxOn} className={p.spend === v && !maxOn ? "on" : ""} disabled={p.spendDisabled(v)} onClick={() => p.onSpend(v)}>${v}</button>
+          ))}
+          <button type="button" aria-pressed={maxOn} className={maxOn ? "on" : ""} disabled={p.max === null || p.max < 1}
+            onClick={() => { if (p.max !== null) { p.onSpendMode("total"); p.onSpend(p.max); } }}>Max</button>
+        </div>
+
+        <h3 className="u-micro cone-ps-k">How sure</h3>
+        <div className="cone-seg" role="radiogroup" aria-label="How sure">
+          {(["sure", "pretty", "unsure"] as const).map((s) => (
+            <button key={s} type="button" role="radio" aria-checked={p.sure === s} className={p.sure === s ? "on" : ""} onClick={() => p.onSure(s)}>
+              <span>{SURE_LABEL[s]}</span>
+              <small>{p.sureMult[s] ? `about ${multText(p.sureMult[s]!)}` : " "}</small>
+            </button>
+          ))}
+        </div>
+        <p className="u-cap cone-ps-help">{p.sure === "custom" ? "Custom. " : ""}Narrow pays more. Wide hits more.</p>
+
+        <h3 className="u-micro cone-ps-k">Your {n} call{n === 1 ? "" : "s"}</h3>
+        <ul className="cone-ps-calls">
+          {p.calls.map((c) => (
+            <li key={c.t} className={c.out ? "out" : ""}>
+              <span className="cone-ps-l"><b>{hm(c.t)} close</b><small>{c.range}{c.out ? "" : ` · ${Math.round(c.chance * 100)}%`}</small></span>
+              <span className="cone-ps-r">{c.out ? <small>{c.out}</small> : <><b>pays {c.pays ?? "…"}</b><small>you pay {c.cost ?? "…"}</small></>}</span>
+            </li>
+          ))}
+        </ul>
+        {p.small && <p className="cone-ps-small">{p.small}</p>}
+        {p.total && (
+          <p className="cone-ps-total"><span>You pay <b>{p.total.pay}</b>{p.total.upTo ? <>. Pays up to <b>{p.total.upTo}</b> if all {n} hit.</> : "."}</span><small>Each point pays on its own.</small></p>
+        )}
+      </div>
+    </Sheet>
   );
 }
 

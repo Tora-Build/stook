@@ -81,13 +81,16 @@ function NextTable() {
 
 type Pilled = { cap: string; tone: Tone; tag: string };
 
+// Pill colors: blue is the Cone, white is a live Floors round, the rest are quiet.
+// Green and red stay for up and down only.
+
 /** The Floors row: when calls close, as a time (the page has one countdown, in the hero). */
 function floorsRow(r: StreetRound, now: number): Pilled {
   const l = r.round?.ladder;
   switch (phaseOf(r, now)) {
-    case "live": return { cap: `Calls close ${hm(l!.locksAt)} NY`, tone: "up", tag: "Live" };
-    case "locked": return { cap: `Bell at ${hm(l!.settlesAt)} NY`, tone: "taxi", tag: "Locked" };
-    case "opening": return { cap: `Opens ${hm(l!.opensAt)} NY`, tone: "now", tag: "Soon" };
+    case "live": return { cap: `Calls close ${hm(l!.locksAt)} NY`, tone: "live", tag: "Live" };
+    case "locked": return { cap: `Bell at ${hm(l!.settlesAt)} NY`, tone: "mute", tag: "Locked" };
+    case "opening": return { cap: `Opens ${hm(l!.opensAt)} NY`, tone: "mute", tag: "Soon" };
     case "settled": return { cap: "Landed. See where", tone: "mute", tag: "Done" };
     case "void": return { cap: "No round today", tone: "mute", tag: "Off" };
     default: return { cap: r.series ? "Next round soon" : "Not open yet", tone: "mute", tag: "Soon" };
@@ -101,7 +104,7 @@ function coneRow(symbol: string, now: number): Pilled | null {
   const o = coneOpen(t, now);
   if (!o.open) return { cap: `Opens ${o.label} NY`, tone: "mute", tag: "Closed" };
   if (coneDrain(now)) return { cap: "Daily reset, back soon", tone: "mute", tag: "Reset" };
-  return { cap: `Next round ${hm(now - (now % RUSH.periodSecs) + RUSH.periodSecs)} NY`, tone: "up", tag: "Live" };
+  return { cap: `Next round ${hm(now - (now % RUSH.periodSecs) + RUSH.periodSecs)} NY`, tone: "now", tag: "Live" };
 }
 
 function GameRow({ name, p, to }: { name: string; p: Pilled; to: string }) {

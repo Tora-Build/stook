@@ -8,7 +8,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import "../web/cone.css";
 import { useRush, type HeldCall, type RushData } from "../hooks/useRush";
-import { useHoldings, useSeries } from "../hooks/useChain";
+import { useBalance, useHoldings, useSeries } from "../hooks/useChain";
 import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
 import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, type ConeTable } from "../lib/rush";
 import { coinBySymbol, coinPath, keyOf, mintOf as mintOfCoin } from "../lib/coins";
@@ -18,10 +18,10 @@ import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
 import type { ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, GhostDraw, Pt } from "../components/cone/engine";
-import { bandFor, cOf, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
+import { bandFor, cOf, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
 import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
 import { focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
-import { Bot, Dock, GhostRace, HowCone, Readout, ResultCard, type CellView, type DockProps } from "../components/cone/Parts";
+import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type CallRow, type CellView, type DockProps } from "../components/cone/Parts";
 import { CollectButton } from "../components/cone/Collect";
 import { useGhosts } from "../components/cone/useGhosts";
 import { YourLines } from "../components/cone/Lines";
@@ -68,12 +68,12 @@ type ReasonKind = "learning" | "closed" | "paused" | "reset" | "soon";
 interface Reason { kind: ReasonKind; title: string; short: string; text: string; detail: string }
 const binOf = (r: RushRound, price: number) => Math.max(0, Math.min(63, Math.floor(Math.log(price / r.p0) / (r.stepBps / 10_000)) + 32));
 
-/** On a phone, after the first stroke, scroll just enough that the chart and the four cells under it sit above the open dock. */
+/** On a phone, after the first stroke, scroll just enough that the chart and the four cells under it sit above the dock. */
 function fitAboveDock() {
   if (innerWidth >= 1024) return;
-  const card = document.querySelector(".cone-card"), cells = document.querySelector(".cone-readout"), rows = document.querySelector<HTMLElement>(".cone-dock-rows"), bar = document.querySelector<HTMLElement>(".cone-dock-bar");
-  if (!card || !cells || !rows || !bar) return;
-  const r = card.getBoundingClientRect(), bottom = cells.getBoundingClientRect().bottom, top = innerHeight - rows.offsetHeight - bar.offsetHeight;
+  const card = document.querySelector(".cone-card"), cells = document.querySelector(".cone-readout"), rows = document.querySelector<HTMLElement>(".cone-dock.open .cone-dock-rows"), bar = document.querySelector<HTMLElement>(".cone-dock-bar");
+  if (!card || !cells || !bar) return;
+  const r = card.getBoundingClientRect(), bottom = cells.getBoundingClientRect().bottom, top = innerHeight - (rows?.offsetHeight ?? 0) - bar.offsetHeight - (document.querySelector<HTMLElement>(".u-tabbar")?.offsetHeight ?? 0);
   const by = Math.min(bottom - top + 8, r.top - 8);
   if (by > 4) scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
@@ -276,6 +276,15 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     return usdToBase(per, data) ?? 0n;
   }, [spend, spendMode, openCount, data]);
   const path = usePath({ data, points, spendPerPoint, sure, dropped, coin: table.sym });
+  // Max: what the wallet holds, in whole dollars, with a little room for fees and price moves. Practice has a made-up $50.
+  const refs = data.cols.find((c) => c.refs)?.refs ?? null;
+  const balance = useBalance(practice ? null : refs?.quoteMint ?? null, refs?.tokenProgram);
+  const maxUsd = practice ? 50 : balance.data !== undefined && data.usd !== null ? Math.floor(toUsd(balance.data, data.decimals, data.usd) * 0.95) : null;
+  // The amount sheet: it opens from the Amount control, or on the first Place tap of each line.
+  const [sheet, setSheet] = useState(false);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => { if (!hasDraft) { setSheet(false); setSeen(false); } }, [hasDraft]);
+  const openSheet = () => { setSheet(true); setSeen(true); };
   const q = path.quote;
   const resetRef = useRef(path.reset); resetRef.current = path.reset;
   const otherRef = useRef<(id: string) => void>(() => {});
@@ -585,6 +594,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const shutGate = !active && !warming ? gates.find(isShut) ?? null : null;
   const shutWord = (g: EngineGate) => (g.state === "locking" ? "is closing" : "just closed");
   const openGates = gates.filter((g) => g.probs && g.state === "open").length;
+  const cappedCosts = included.filter((l) => l.capped).map((l) => usdOf(l.cost)).filter((v): v is number => v !== null);
+  const smallNote = !included.some((l) => l.capped) ? null
+    : cappedCosts.length ? `These rounds are small. A point takes at most about ${money(Math.min(...cappedCosts))} right now.` : "These rounds are small. Some points take less than you asked.";
   let bot = "Swipe a line through the cone.";
   if (!warming && !active && shutGate) bot = openGates >= 2 ? `${hm(shutGate.t)} ${shutWord(shutGate)}. Draw through the other ${openGates}.` : `${hm(shutGate.t)} ${shutWord(shutGate)}. The next round opens soon.`;
   if (!warming && !active && !hasDraft && !shutGate && !hint) {
@@ -615,10 +627,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     const n = points?.length ?? 0, pts = `${n} point${n === 1 ? "" : "s"}`;
     if (joined !== null && gates.some((g) => g.t === joined && !draftBy[g.roundIndex])) bot = `${hm(joined)} just opened. Tap ${hm(joined)} to add it.`;
     else if (!path.connected) bot = "Connect a wallet to place your line.";
-    else if (included.some((l) => l.capped)) {
-      const most = included.filter((l) => l.capped).map((l) => usdOf(l.cost)).filter((v): v is number => v !== null);
-      bot = most.length ? `These rounds are small. A point takes at most about ${money(Math.min(...most))} right now.` : "These rounds are small. Some points take less than you asked.";
-    }
+    else if (smallNote) bot = smallNote;
     else if (shutGate) bot = `${hm(shutGate.t)} ${shutWord(shutGate)}. Your line has ${pts}.`;
     else if (firstOut) bot = `${hm(firstOut.settlesAt)} is locked. Your line has ${q.open} points.`;
     else if (draftArr.some((d) => d.hollow)) {
@@ -660,14 +669,24 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   else if (!path.connected) button = { text: "Connect to place", disabled: false, connect: true };
   else if (path.stage === "wallet") button = { text: "Check your wallet…", disabled: true };
   else if (path.stage === "sending" || sending) button = { text: "Placing…", disabled: true };
-  else if (path.error?.kind === "moved") button = { text: "Odds moved. Check and place again.", disabled: false, onClick: () => void place(), tone: "warn" };
+  else if (path.error?.kind === "moved") button = { text: PATH_TEXT.moved, disabled: false, onClick: () => void place(), tone: "warn" };
   else if (q && q.open < 2) button = { text: "Only 1 point is still open. Wait for the next round to open.", disabled: true };
   else if (path.short) button = { text: `Not enough ${table.sym}`, disabled: true };
-  else if (practice) button = { text: "Place my line (practice)", disabled: !q || q.open < 2, onClick: () => void place() };
+  else if (practice) button = { text: `Place my line · ${usdShort(spendUsd)}`, disabled: !q || q.open < 2, onClick: () => void place() };
   else button = { text: `Place my line · ${usdShort(included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd)}`, disabled: !q || q.open < 2 || data.usd === null, onClick: () => void place() };
   const note = path.error && path.error.kind !== "moved" && path.error.kind !== "few" ? path.error.text
     : dockMode === "draft" && path.sponsored && sponsoredT ? `Your first call is on us. It covers the ${hm(sponsoredT)} point.` : null;
-  const summary = q && included.length ? `${included.length} calls · ${usdShort(spendUsd)} · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"} if all ${included.length} hit` : null;
+  const summary = q && included.length ? `${included.length} calls · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"}` : null;
+  const payUsd = included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd;
+  // The dock's Place opens the sheet the first time, so the amount is seen before it is spent. A retry after moved odds places at once.
+  const dockButton: DockProps["button"] = dockMode === "draft" && button.onClick && !seen && button.tone !== "warn" ? { ...button, onClick: openSheet } : button;
+  const sheetButton: DockProps["button"] = button.onClick ? { ...button, onClick: () => { setSheet(false); button.onClick!(); } } : button;
+  const calls: CallRow[] = (q?.legs ?? []).filter((l) => l.why !== "dropped").map((l) => ({
+    t: l.settlesAt, range: rangeShort(l.lo, l.hi), chance: l.chance,
+    cost: l.included ? (() => { const v = usdOf(l.cost); return v !== null ? money(v) : null; })() : null,
+    pays: l.included ? (() => { const v = usdOf(l.pays); return v !== null ? money(v) : null; })() : null,
+    out: l.included ? undefined : l.why === "too-small" ? "too small" : "locked",
+  }));
   const lineKeys = active ? active.legs.filter((l) => l.included).map((l) => l.key) : [];
   const result = active && score?.done ? (
     <ResultCard hits={score.hits} of={score.of} payUsd={score.payUsd} perfect={score.perfect} collected={active.collected}
@@ -762,15 +781,19 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
           <YourLines lines={mine} focused={!drafting ? (focusId ?? (active ? active.id.replace(/^held-/, "") : null)) : null} usd={usdOf} busy={seller.busy}
             onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} />
           <div className="cone-ticket">
-            <Dock mode={dockMode} sure={typeof sure === "number" ? "custom" : sure} sureMult={sureMult} onSure={setSure}
-              spend={spend} spendMode={spendMode} onSpend={setSpend} onSpendMode={setSpendMode}
-              spendDisabled={(v) => path.short && v > spend} summary={summary} button={button} note={note} result={result} practice={practice} />
+            <Dock mode={dockMode} summary={summary} amount={dockMode === "draft" ? { value: `${usdShort(spend)}${spendMode === "per" ? " each" : " total"}`, onOpen: openSheet } : null}
+              button={dockButton} note={note} result={result} practice={practice} />
           </div>
           <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!replay?.ghosts || (!!active && !score?.done)} onRaceThem={raceThem} canDraw={!!cone && !warming} />
           <HowCone anchor={A} coin={table.sym} />
         </aside>
       </div>
 
+      <PlaceSheet open={sheet && dockMode === "draft"} onClose={() => setSheet(false)}
+        sure={typeof sure === "number" ? "custom" : sure} sureMult={sureMult} onSure={setSure}
+        spend={spend} spendMode={spendMode} onSpend={setSpend} onSpendMode={setSpendMode} spendDisabled={(v) => path.short && v > spend} max={maxUsd}
+        calls={calls} small={smallNote} total={q && included.length ? { pay: usdShort(Math.round(payUsd * 100) / 100), upTo: maxPaysUsd !== null ? money(maxPaysUsd) : null } : null}
+        note={note} button={sheetButton} />
       <SampleCount onSamples={setSamples} />
     </div>
   );

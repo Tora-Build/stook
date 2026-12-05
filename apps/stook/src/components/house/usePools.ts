@@ -3,6 +3,7 @@
 // The reads, the math and the instructions are the ones HouseBox and ConePot
 // used; only the layout around them changed.
 import type { PublicKey } from "@solana/web3.js";
+import { useRef } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { stook } from "@sooth/sdk-solana";
 import { fmtCompact } from "../../lib/format";
@@ -90,10 +91,13 @@ function usePoolCore(series: PublicKey | null, mint: PublicKey | null, symbol: s
   const info = useMint(mint).data;
   const rate = useUsdRates().data?.[symbol] ?? null;
   const balance = useBalance(mint, info?.tokenProgram);
-  const deposit = useSend("Deposit");
-  const withdraw = useSend("Withdrawal");
-  const cancel = useSend("Deposit taken back");
-  const claim = useSend("Claimed");
+  // Failures name the coin, and for a deposit how much more it needs.
+  const need = useRef<string | undefined>(undefined);
+  const ctx = () => ({ coin: symbol, need: need.current });
+  const deposit = useSend("Deposit", ctx);
+  const withdraw = useSend("Withdrawal", () => ({ coin: symbol }));
+  const cancel = useSend("Deposit taken back", () => ({ coin: symbol }));
+  const claim = useSend("Claimed", () => ({ coin: symbol }));
   const h = read.data?.h ?? null, s = read.data?.s ?? null;
   const house = read.house;
   const ready = !!h && !!info && !!house && !!mint;
@@ -133,6 +137,8 @@ function usePoolCore(series: PublicKey | null, mint: PublicKey | null, symbol: s
     deposit: (amount: bigint, done?: () => void) => {
       const r = refs();
       if (!r || !ata || !publicKey || !mint || !info) return;
+      const gross = stook.grossFor(amount, fee), bal = balance.data;
+      need.current = bal !== undefined && gross > bal ? fmtCompact(gross - bal, dec) : undefined;
       deposit.mutate([ensureAta(mint, publicKey, info.tokenProgram), stook.houseDepositIx(r, publicKey, ata, amount, epoch, stook.maxGrossFor(amount, [fee]))], { onSuccess: () => done?.() });
     },
     withdraw: (pct: number, done?: () => void) => {

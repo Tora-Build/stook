@@ -9,11 +9,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Transaction, type Connection, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import type { stook } from "@sooth/sdk-solana";
-import { useToast } from "../components/Toast";
+import { doneTitle, stagedWallet, useToast } from "../components/Toast";
+import type { ErrCtx } from "./errors";
 import { coinByMint, keyOf } from "./coins";
 import { CLUSTER, FAUCET_AUTHORITY_BYTES } from "./config";
 import { askAgain, covers, declined, hideMs, isOrder, markOf, readOffer, type Offer } from "./sponsorOrder";
-import { explain, send, sendBuilt, Unconfirmed } from "./chain";
+import { explainAll, send, sendBuilt, Unconfirmed } from "./chain";
 
 export interface SponsoredOrder { coin: string; ladder: string; shape: stook.Shape; shares: bigint; limit: bigint; /** What was typed: the same spend on the same call is the same order. */ spend: string; trade: TransactionInstruction; tokenProgram: PublicKey; covered: boolean }
 interface Order { ixs: TransactionInstruction[]; computeUnits: number; sponsor: SponsoredOrder | null; /** The wallet holds the coins itself. */ funded: boolean }
@@ -138,14 +139,21 @@ const told = new Set<string>();
 export const sponsorCoin = (mint: PublicKey): string | null => { const c = coinByMint(mint); return c ? keyOf(c) : null; };
 
 /** useSend for a call: the same toasts and refetches, the sponsored way first. */
-export function useCallSend(label: string) {
+export function useCallSend(label: string, ctx?: () => ErrCtx) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (o: Order) => place(connection, wallet, o),
-    onSuccess: (r) => { toast.ok(r.free ? `${label} confirmed. This one was on us.` : `${label} confirmed`, r.sig); void qc.invalidateQueries(); },
-    onError: (e) => { toast.err(explain(e)); void qc.invalidateQueries({ queryKey: ["sponsor"] }); },
+    mutationFn: async (o: Order) => {
+      const tx = toast.begin();
+      try {
+        const r = await place(connection, stagedWallet(wallet, tx), o);
+        tx.done(r.free ? `${doneTitle(label)}. This one was on us.` : doneTitle(label), r.sig);
+        return r;
+      } catch (e) { const why = explainAll(e, ctx?.()); (why.kind === "unsure" ? tx.unsure : tx.fail)(why.text); throw e; }
+    },
+    onSuccess: () => void qc.invalidateQueries(),
+    onError: () => void qc.invalidateQueries({ queryKey: ["sponsor"] }),
   });
 }

@@ -6,6 +6,7 @@ import { AccountLayout, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociate
 import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import { FAUCET_AUTHORITY_BYTES, PYTH_PUSH_ORACLE, SCAN_RPC_URL } from "./config";
+import { plainError, type ErrCtx, type Plain } from "./errors";
 
 export interface LadderRow { pubkey: PublicKey; ladder: stook.LadderAccount }
 
@@ -221,39 +222,12 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
   }
 }
 
-/** Turn a program error in a simulation log into the message a person can act on. */
-export function explain(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  const m = text.match(/custom program error: 0x([0-9a-f]+)/i);
-  const logs = (e as { logs?: string[] })?.logs?.join("\n") ?? "";
-  const named = (logs + text).match(/Error Code: (\w+)/);
-  const code = named?.[1] ?? (m ? `0x${m[1]}` : null);
-  const known: Record<string, string> = {
-    SlippageExceeded: "The price moved past your limit. Quote again.",
-    LadderCurveMoved: "A trade landed while you were looking. Refresh the quote and try again.",
-    LadderNotOpen: "The market is not open for trading.",
-    LadderNotJoinable: "The market no longer takes liquidity.",
-    LadderInsufficientShares: "You hold fewer shares than that.",
-    LadderSeedTooSmall: "Deposit at least one whole token.",
-    MintNeedsApproval: "This token's issuer has powers over holders; the protocol must approve the mint before it can quote a market.",
-    UnsupportedMintExtension: "This token cannot be held in a market vault.",
-    ProtocolPaused: "The protocol is paused.",
-    LadderNotFinal: "The market has not settled yet.",
-    LadderBadTimes: "Too close to its close to fund this day, or more than 31 days ahead.",
-    LadderNotVoidable: "This round can still finish; it cannot be voided yet.",
-    LadderStillSettleable: "The closing price can still settle this round, so it cannot be voided.",
-    SeriesInactive: "This coin is not starting new rounds right now.",
-    LadderTooDeep: "That deposit is larger than one round can take.",
-    AccountNotInitialized: "An account this needs does not exist yet, usually a token account with none of the coin in it." + (FAUCET_AUTHORITY_BYTES ? " Use test coins in the header first." : ""),
-  };
-  if (code && known[code]) return known[code]!;
-  // The token program's own errors: 0x1 is "insufficient funds".
-  if (/Token(z|kegQ)[A-Za-z0-9]* failed: custom program error: 0x1\b/.test(logs + text) || (m?.[1] === "1" && /Token/.test(logs + text))) return `Not enough of the coin in your wallet for that.${FAUCET_AUTHORITY_BYTES ? " Use test coins in the header." : ""}`;
-  if (m?.[1] === "1") return "Not enough of the coin in your wallet for that.";
-  if (/no record of a prior credit|insufficient (lamports|funds for (fee|rent))/i.test(logs + text)) return "Not enough SOL in your wallet for the network fee.";
-  if (text.includes("User rejected")) return "Signature declined.";
-  return code ? `Program refused: ${code}` : text.slice(0, 200);
+/** Any error a send can throw, as one short sentence a person can act on (lib/errors.ts). */
+export function explain(e: unknown, ctx: ErrCtx = {}): string {
+  return explainAll(e, ctx).text;
 }
+/** explain(), with the kind of failure. */
+export const explainAll = (e: unknown, ctx: ErrCtx = {}): Plain => plainError(e, { faucet: !!FAUCET_AUTHORITY_BYTES, ...ctx });
 
 export const TOKEN_PROGRAMS = { classic: TOKEN_PROGRAM_ID, token2022: TOKEN_2022_PROGRAM_ID };
 

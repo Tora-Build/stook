@@ -43,7 +43,7 @@
 .board-coin.on b { color: var(--taxi); }
 :root[data-theme="day"] .board-coin.on b { color: #8a6200; }
 .board-filters-r { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.board-filters-r .seg2 button { height: 40px; padding: 0 16px; font-size: 15px; }
+.board-filters-r .seg2 button { height: 44px; padding: 0 16px; font-size: 15px; }
 .board-switch {
   display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px 0 12px;
   border-radius: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink2);
@@ -243,7 +243,7 @@
 .board-house-facts > span { display: flex; flex-direction: column; gap: 2px; }
 .board-house-facts .label { font-size: 12px; }
 .board-house-facts b { font-size: 18px; font-weight: 800; }
-.board-house-go { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border-radius: var(--r-sm); background: var(--card2); border: 1px solid var(--line); font-size: 15px; font-weight: 800; transition: background .15s ease, color .15s ease; }
+.board-house-go { margin-top: auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: var(--r-sm); background: var(--card2); border: 1px solid var(--line); font-size: 15px; font-weight: 800; transition: background .15s ease, color .15s ease; }
 .board-house:hover .board-house-go { background: var(--taxi); color: var(--on-taxi); border-color: var(--taxi); }
 .board-house-none .board-house-big { font-size: 24px; margin-top: 16px; }
 .board-house-sk { gap: 12px; }

@@ -35,7 +35,7 @@ export function Listed({ coins, ready }: { coins: ListedCoin[]; ready: boolean }
 
 interface LedgerDay { index: number; status: "settled" | "void"; bin: number | null; p0: string | null; expo: number | null; stepBps: number | null }
 
-/** A table's last 5 bells: settled rounds still on chain, plus the ledger's
+/** A table's last 3 bells: settled rounds still on chain, plus the ledger's
  *  (/days) for rounds already closed. */
 function useBells(r: StreetRound): { bells: Bell[]; loading: boolean } {
   const s = r.series;
@@ -58,11 +58,11 @@ function useBells(r: StreetRound): { bells: Bell[]; loading: boolean } {
     byIndex.set(d.index, { index: d.index, settlesAt: Number(stook.closeOf(s, d.index)), lo: lo * sc, hi: hi * sc });
   }
   for (const b of r.bells) byIndex.set(b.index, b);
-  return { bells: [...byIndex.values()].sort((x, y) => y.index - x.index).slice(0, 5), loading: !s || ledger.isLoading };
+  return { bells: [...byIndex.values()].sort((x, y) => y.index - x.index).slice(0, 3), loading: !s || ledger.isLoading };
 }
 
 const BellIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true"><g fill="var(--taxi)"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /></g><rect x="7" y="13" width="2" height="2" fill="currentColor" /></svg>
+  <svg width="18" height="18" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true"><g fill="currentColor"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /></g><rect x="7" y="13" width="2" height="2" fill="currentColor" /></svg>
 );
 
 function BellRows({ r }: { r: StreetRound }) {
@@ -91,7 +91,7 @@ function BellRows({ r }: { r: StreetRound }) {
   );
 }
 
-/** Where each table's price landed at the last 5 bells. A switch picks the table. */
+/** Where each table's price landed at the last 3 bells; "All days" has the rest. A switch picks the table. */
 export function LastBells({ rounds }: { rounds: StreetRound[] }) {
   const [sym, setSym] = useState(rounds[0]?.coin.symbol ?? "");
   const r = rounds.find((x) => x.coin.symbol === sym) ?? rounds[0];
@@ -117,7 +117,7 @@ function HouseRow({ coin }: { coin: Coin }) {
     <Link className="u-row" to={`${coinPath(coin)}#house`}>
       <span className="u-row-ic"><img src={coin.logo} alt="" /></span>
       <span className="u-row-main"><span className="u-row-t">{coin.symbol} house</span><span className="u-cap">{cap}</span></span>
-      {h.perRound && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v u-up">{h.perRound}</span></span>}
+      {h.perRound && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v">{h.perRound}</span></span>}
       <span className="u-row-go" aria-hidden="true">›</span>
     </Link>
   );

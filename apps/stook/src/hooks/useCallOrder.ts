@@ -5,7 +5,9 @@
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { stook } from "@sooth/sdk-solana";
-import { parseAmount } from "../lib/format";
+import { fmtCompact, parseAmount } from "../lib/format";
+import { coinByMint } from "../lib/coins";
+import type { ErrCtx } from "../lib/errors";
 import { ataOf, ensureAta, type PositionRow } from "../lib/chain";
 import { fromUsd, toUsd } from "../lib/usd";
 import { sameShape } from "../lib/call";
@@ -23,9 +25,11 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   const [typed, setText] = useState<string | null>(null);
   const text = typed ?? (unit === "usd" ? "1" : "100");
   const setUnit = (u: Unit) => { setUnitPicked(u); setText(null); };
-  const send = useCallSend("Call placed");
   const l = p.ladder, dec = l.decimals;
   const balance = useBalance(l.quoteMint, p.refs.tokenProgram);
+  // A failed send names the coin and, when the wallet is short, how much more it needs.
+  const failCtx = useRef<() => ErrCtx>(() => ({}));
+  const send = useCallSend("Call placed", () => failCtx.current());
   // Dragging a tab changes the call every frame; the quote follows a beat behind.
   const s = useDeferredValue(p.shape);
   // Stale while the deferred shape has not caught up, including a call that
@@ -78,6 +82,7 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   /** What the call lands as if the close is on a floor where it pays `lv`. */
   const at = useCallback((lv: number) => (shares ? stook.netOf(shares * BigInt(lv), p.transferFee) : 0n), [shares, p.transferFee]);
   const latest = useRef(p.shape); latest.current = p.shape;
+  failCtx.current = () => ({ coin: coinByMint(l.quoteMint)?.symbol, need: limit !== null && balance.data !== undefined && limit > balance.data ? fmtCompact(limit - balance.data, dec) : undefined });
   const submit = () => {
     // The quote must be for the call on the tower right now, not one before it.
     if (!q || !s || !shares || !publicKey || limit === null || stale || !sameShape(s, latest.current)) return;

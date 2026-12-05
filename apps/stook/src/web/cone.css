@@ -80,10 +80,11 @@
 .cone-rail-g span { font-size: 11px; font-weight: 700; color: var(--gold-text); }
 .cone-rail-g span.locked { color: var(--ink2); }
 .cone-rail-acts { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
-.cone-chip { height: 22px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 11px; background: var(--card); color: var(--text); font: 700 11px/1 var(--sans); cursor: pointer; white-space: nowrap; }
+.cone-chip { position: relative; height: 22px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 11px; background: var(--card); color: var(--text); font: 700 11px/1 var(--sans); cursor: pointer; white-space: nowrap; }
 .cone-chip:hover { border-color: var(--now); }
+.cone-chip::before { content: ""; position: absolute; inset: -11px -4px; } /* 44 px to the touch */
 .cone-x { position: relative; width: 24px; height: 24px; border: 0; border-radius: 12px; background: transparent; color: var(--ink2); font: 700 18px/1 var(--sans); cursor: pointer; }
-.cone-x::before { content: ""; position: absolute; inset: -6px; } /* 36 px to the touch */
+.cone-x::before { content: ""; position: absolute; inset: -10px; } /* 44 px to the touch */
 .cone-tag { height: 20px; padding: 0 8px; display: inline-flex; align-items: center; border-radius: 10px; background: var(--down-soft); color: var(--down); font-size: 11px; font-weight: 700; }
 
 .cone-plotwrap { position: relative; flex: 1 1 auto; min-height: 0; }
@@ -236,27 +237,59 @@
 .cone-connect .wallet-adapter-button { width: 100%; height: 52px; justify-content: center; border-radius: var(--r-md); background: var(--taxi); color: var(--on-taxi); font: 800 17px var(--sans); }
 .cone-note { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink2); }
 
-.cone-dock-row { display: flex; align-items: center; gap: 8px; }
-.cone-dock-k { flex: none; width: 52px; font-size: 11px; font-weight: 700; color: var(--ink3); line-height: 1.2; }
 .cone-seg { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
 .cone-seg button { height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink2); font-family: var(--sans); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; padding: 0 2px; }
 .cone-seg button span { font-size: 13px; font-weight: 800; white-space: nowrap; }
 .cone-seg button small { font-size: 10px; font-weight: 600; color: var(--ink3); white-space: nowrap; }
 .cone-seg button.on { background: var(--now-soft); color: var(--now); box-shadow: inset 0 0 0 1px var(--now); }
 .cone-seg button.on small { color: var(--now); }
-.cone-help { margin: 4px 0 8px 60px; font-size: 11px; color: var(--ink3); }
-.cone-spend { justify-content: space-between; flex-wrap: nowrap; }
-.cone-chips { display: flex; gap: 4px; min-width: 0; }
-.cone-chips button, .cone-other { height: 36px; min-width: 44px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); font: 800 14px var(--sans); cursor: pointer; }
-.cone-other { width: 64px; min-width: 0; }
-.cone-chips button.on { border-color: var(--taxi); background: var(--taxi-soft); color: var(--gold-text); }
-.cone-chips button:disabled { opacity: .35; cursor: not-allowed; }
-.cone-toggle { display: flex; flex: none; padding: 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
-.cone-toggle button { height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink2); font: 700 12px var(--sans); cursor: pointer; white-space: nowrap; }
-.cone-toggle button.on { background: var(--card2); color: var(--text); }
-.cone-sum { margin: 8px 0 0; font-size: 12px; font-weight: 700; color: var(--text); display: flex; flex-direction: column; gap: 1px; }
-.cone-sum small { font-size: 11px; font-weight: 500; color: var(--ink3); }
-@media (max-width: 370px) { .cone-dock-k { display: none; } .cone-help { margin-left: 0; } .cone-chips button { min-width: 40px; padding: 0 6px; } }
+
+/* The dock with a line: a short summary, the Amount control, and the gold button. */
+.cone-dock-line { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; min-height: 44px; }
+.cone-dock-sum { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.cone-amt { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 14px; border: 0; border-radius: 999px; background: var(--card2); color: var(--text); font-family: var(--sans); cursor: pointer; }
+.cone-amt small { font-size: 12px; font-weight: 600; color: var(--ink3); }
+.cone-amt b { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cone-amt svg { color: var(--ink3); }
+.cone-amt:hover { background: var(--line); }
+.cone-amt:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+@media (max-width: 370px) { .cone-amt small { display: none; } .cone-dock-sum { font-size: 13px; } }
+
+/* The place sheet: a big amount, quick chips, how sure, the calls, one gold button. */
+.cone-ps { --gold-text: var(--taxi); display: flex; flex-direction: column; }
+:root[data-theme="day"] .cone-ps { --gold-text: #8a6400; }
+.cone-ps-amt { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cone-ps-in { display: inline-flex; align-items: baseline; gap: 2px; min-width: 0; padding-bottom: 4px; border-bottom: 2px solid var(--line2); cursor: text; }
+.cone-ps-in:focus-within { border-bottom-color: var(--taxi); }
+.cone-ps-cur { font-size: 28px; font-weight: 600; color: var(--ink3); }
+.cone-ps-in input { min-width: 1ch; max-width: 6ch; padding: 0; border: 0; background: transparent; color: var(--text); font: 600 40px/44px var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; outline: none; }
+.cone-ps-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.cone-ps-chips button { height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--text); font: 700 15px var(--sans); cursor: pointer; }
+.cone-ps-chips button.on { border-color: var(--taxi); background: var(--taxi-soft); color: var(--gold-text); }
+.cone-ps-chips button:disabled { opacity: .4; cursor: not-allowed; }
+.cone-ps-chips button:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+.cone-ps-k { margin: 24px 0 8px; color: var(--ink3); }
+.cone-ps .cone-seg { background: var(--card2); border-color: transparent; }
+.cone-ps .cone-seg button { height: 48px; }
+.cone-ps-help { margin-top: 6px; }
+.cone-ps-calls { list-style: none; margin: 0; padding: 0; }
+.cone-ps-calls li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0; box-shadow: inset 0 -1px 0 var(--line); }
+.cone-ps-calls li:last-child { box-shadow: none; }
+.cone-ps-l, .cone-ps-r { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cone-ps-r { align-items: flex-end; text-align: right; flex: none; }
+.cone-ps-calls b { font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.cone-ps-r b { color: var(--up); }
+.cone-ps-calls small { font-size: 13px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.cone-ps-calls li.out b { color: var(--ink3); }
+.cone-ps-small { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--card2); color: var(--text); font-size: 13px; line-height: 1.4; }
+.cone-ps-total { margin: 16px 0 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--ink2); }
+.cone-ps-total b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cone-ps-total small { font-size: 12px; color: var(--ink3); }
+:root .cone-ps-in input, :root[data-theme="day"] .cone-ps-in input, .cone-ps-in input:focus, .cone-ps-in input:focus-visible { background: transparent; border: 0; box-shadow: none; outline: none; color: var(--text); }
+.u-sheet-foot .cone-go { height: 52px; font-size: 17px; }
+/* the sheet has its own gold button: hide the dock's one under the backdrop */
+body:has(.u-sheet .cone-go) .cone-dock .cone-go { visibility: hidden; }
+.u-sheet-foot .cone-note { margin: 0 0 8px; }
 
 /* the result, in the dock */
 .cone-result { display: flex; flex-direction: column; gap: 10px; }
@@ -265,7 +298,7 @@
 .cone-result.perfect .cone-result-score b { color: var(--gold-text); }
 .cone-result-score span { font-size: 14px; font-weight: 700; }
 .cone-result-acts { display: flex; gap: 6px; flex-wrap: wrap; }
-.cone-result-acts .btn { flex: 1 1 auto; height: 40px; padding: 0 12px; font-size: 14px; }
+.cone-result-acts .btn { flex: 1 1 auto; height: 44px; padding: 0 12px; font-size: 14px; }
 
 @media (min-width: 1024px) {
   .cone-dock { position: static; pointer-events: auto; }
@@ -325,15 +358,16 @@
 .cone-yp-v b { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .cone-yp-v b.up { color: var(--up); } .cone-yp-v b.down { color: var(--down); }
 .cone-yp-v small { font-size: 10.5px; font-weight: 600; color: var(--ink3); white-space: nowrap; }
-.cone-yp-sell { height: 32px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 8px; background: var(--card); color: var(--text); font: 700 12px var(--sans); cursor: pointer; white-space: nowrap; }
+.cone-yp-sell { position: relative; height: 32px; padding: 0 8px; border: 1px solid var(--line2); border-radius: 8px; background: var(--card); color: var(--text); font: 700 12px var(--sans); cursor: pointer; white-space: nowrap; }
 .cone-yp-sell:hover:not(:disabled) { border-color: var(--now); color: var(--now); }
+.cone-yp-sell::before { content: ""; position: absolute; inset: -6px -2px; } /* 44 px to the touch */
 .cone-yp-sell:disabled { opacity: .4; cursor: not-allowed; }
 .cone-yp-sell.armed, .cone-yl-acts .btn.armed { border-color: var(--down); color: var(--down); background: var(--down-soft); }
 .cone-yp-sell-gap { width: 1px; }
 .cone-yl-total { margin: 0; padding: 8px 10px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
 .cone-yl-total b { color: var(--text); font-weight: 800; margin-left: 4px; }
 .cone-yl-acts { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 10px 10px; }
-.cone-yl-acts .btn { flex: 1 1 auto; height: 40px; padding: 0 12px; font-size: 13px; }
+.cone-yl-acts .btn { flex: 1 1 auto; height: 44px; padding: 0 12px; font-size: 13px; }
 /* Selling is a second action here: the ticket holds the page's one gold button. */
 .cone-yl-acts .btn:not(.cone-collect) { background: transparent; color: var(--text); border: 1px solid var(--line2); box-shadow: none; }
 .cone-yl-acts .btn:not(.cone-collect):hover:not(:disabled) { border-color: var(--now); color: var(--now); }
@@ -400,7 +434,7 @@
 /* ── table picker ──────────────────────────────────────────────────────── */
 .cone-tables { display: flex; gap: 6px; margin: 0 0 10px; overflow-x: auto; scrollbar-width: none; }
 .cone-tables::-webkit-scrollbar { display: none; }
-.cone-tbl { flex: 0 0 auto; min-height: 40px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); color: var(--ink2); text-decoration: none; font-size: 13px; white-space: nowrap; }
+.cone-tbl { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); color: var(--ink2); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .cone-tbl img { border-radius: 50%; }
 .cone-tbl b { color: var(--text); font-weight: 800; }
 .cone-tbl-n span { color: var(--ink2); }

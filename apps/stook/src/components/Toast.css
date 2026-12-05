@@ -1,0 +1,50 @@
+/* The status toast: one flat card per action. Colors from tokens.css,
+   space and corners from the ui kit (web/ui.css). */
+.toasts.tx-toasts {
+  position: fixed; z-index: 120; display: flex; flex-direction: column; gap: var(--s2, 8px);
+  left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); pointer-events: none;
+}
+@media (min-width: 640px) { .toasts.tx-toasts { left: auto; right: 24px; bottom: 24px; width: 380px; } }
+@media (max-width: 767px) {
+  body:has(.u-tabbar) .toasts.tx-toasts { bottom: calc(var(--tab-h, 64px) + 12px); }
+  /* bars that ride on the tab bar: the toasts sit above them */
+  body:has(.cone-dock) .toasts.tx-toasts { bottom: calc(var(--tab-h) + var(--cone-dock-h, 76px) + 12px); }
+  body:has(.trade-mbar) .toasts.tx-toasts { bottom: calc(var(--tab-h) + 112px); }
+  body:has(.tw-mbar) .toasts.tx-toasts { bottom: calc(var(--tab-h) + 92px); }
+  /* A phone shows the two newest; the rest wait their turn. */
+  .tx-toast:nth-last-child(n+3) { display: none; }
+}
+
+.tx-toast {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: var(--s3, 12px);
+  padding: var(--s3, 12px) var(--s2, 8px) var(--s3, 12px) var(--s4, 16px);
+  background: var(--card); color: var(--text); border-radius: var(--u-r-lg, 16px);
+  border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(5, 8, 16, .28);
+  font-family: var(--sans); animation: tx-in var(--u-mid, 250ms) var(--u-ease, ease-out);
+}
+:root[data-theme="day"] .tx-toast { box-shadow: 0 8px 24px rgba(16, 26, 46, .14); }
+.tx-ic {
+  flex: none; width: 28px; height: 28px; margin-top: 1px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 15px; font-weight: 700; line-height: 1; background: var(--card2); color: var(--ink2);
+}
+.tx-toast[data-kind="ok"] .tx-ic { background: color-mix(in srgb, var(--up) 18%, transparent); color: var(--up); }
+.tx-toast[data-kind="err"] .tx-ic { background: color-mix(in srgb, var(--down) 18%, transparent); color: var(--down); }
+.tx-toast[data-kind="wallet"] .tx-ic { color: var(--ink2); }
+.tx-ic .u-spin { width: 16px; height: 16px; }
+.tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+.tx-t { font-size: 15px; line-height: 20px; font-weight: 600; color: var(--text); }
+.tx-s { font-size: 13px; line-height: 18px; color: var(--ink2); }
+.tx-link { align-self: flex-start; display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--now); text-decoration: none; }
+.tx-link::after { content: "›"; margin-left: 4px; font-size: 17px; }
+.tx-link:hover { text-decoration: underline; }
+.tx-x {
+  flex: none; width: 44px; height: 44px; margin: -8px 0; border: 0; border-radius: 50%; background: none;
+  color: var(--ink3); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.tx-x:hover { background: var(--card2); color: var(--text); }
+.tx-link:focus-visible, .tx-x:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+@keyframes tx-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tx-toast { animation: tx-fade var(--u-mid, 250ms) linear; } }
+@keyframes tx-fade { from { opacity: 0; } to { opacity: 1; } }
+.tx-toast[data-kind="unsure"] .tx-ic { color: var(--ink2); }

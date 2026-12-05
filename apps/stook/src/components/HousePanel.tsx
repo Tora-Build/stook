@@ -27,10 +27,11 @@ export function HousePanel(p: Props) {
   const series = useSeries(p.series).data;
   const balance = useBalance(p.mint, info?.tokenProgram);
   const [text, setText] = useState("100");
-  const deposit = useSend("Deposit");
-  const withdraw = useSend("Withdrawal");
-  const cancel = useSend("Deposit taken back");
-  const claim = useSend("Claimed");
+  const ctx = () => ({ coin: p.symbol });
+  const deposit = useSend("Deposit", ctx);
+  const withdraw = useSend("Withdrawal", ctx);
+  const cancel = useSend("Deposit taken back", ctx);
+  const claim = useSend("Claimed", ctx);
 
   const h = read.data?.h, s = read.data?.s ?? null;
   if (!h || !info) return null;

@@ -5,7 +5,8 @@ import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import * as chain from "../lib/chain";
 import { keyOf, poolCoinOf } from "../lib/coins";
-import { useToast } from "../components/Toast";
+import { doneTitle, stagedWallet, useToast } from "../components/Toast";
+import type { ErrCtx } from "../lib/errors";
 
 export const useLadders = () => {
   const { connection } = useConnection();
@@ -107,17 +108,24 @@ const livePrice = async (connection: Parameters<typeof chain.fetchLivePrice>[0],
   return { price: BigInt(Math.round(q.price * 1e8)), expo: -8, conf: 0n, publishTime: Math.floor((q.at ?? Date.now()) / (q.at && q.at > 1e12 ? 1000 : 1)) };
 };
 
-/** A transaction, with the refetches and the toast it implies. */
-export function useSend(label: string) {
+/** A transaction, with the refetches and the toast it implies: check your
+ *  wallet, sending, then done (`label`, with the explorer link) or failed (a
+ *  plain sentence). `ctx` names the coin, for "Not enough ZCAT." */
+export function useSend(label: string, ctx?: () => ErrCtx) {
   const { connection } = useConnection();
   const wallet = useWallet();
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    mutationFn: (ixs: TransactionInstruction[] | { ixs: TransactionInstruction[]; computeUnits: number }) =>
-      Array.isArray(ixs) ? chain.send(connection, wallet, ixs) : chain.send(connection, wallet, ixs.ixs, ixs.computeUnits),
-    onSuccess: (sig) => { toast.ok(`${label} confirmed`, sig); void qc.invalidateQueries(); },
-    onError: (e) => toast.err(chain.explain(e)),
+    mutationFn: async (ixs: TransactionInstruction[] | { ixs: TransactionInstruction[]; computeUnits: number }) => {
+      const tx = toast.begin(), w = stagedWallet(wallet, tx);
+      try {
+        const sig = Array.isArray(ixs) ? await chain.send(connection, w, ixs) : await chain.send(connection, w, ixs.ixs, ixs.computeUnits);
+        tx.done(doneTitle(label), sig);
+        return sig;
+      } catch (e) { const why = chain.explainAll(e, ctx?.()); (why.kind === "unsure" ? tx.unsure : tx.fail)(why.text); throw e; }
+    },
+    onSuccess: () => void qc.invalidateQueries(),
   });
 }
 
