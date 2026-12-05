@@ -292,7 +292,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     const h = houseRead.data?.h, sd = series.data;
     return h && sd && stook.isMultiSeries(sd) && book.data !== undefined ? { series: sd, house: h, book: book.data } : null;
   }, [houseRead.data?.h, series.data, book.data]);
-  const canCombo = practice || !!comboCtx;
+  // Combo is hidden for the Dec 8 demo; the on-chain combo and its keeper stay.
+  const COMBO_UI = false;
+  const canCombo = COMBO_UI && (practice || !!comboCtx);
   const comboMode = bet === "combo" && canCombo;
   const comboStake = useMemo(() => (comboMode ? usdToBase(spend, data) ?? 0n : 0n), [comboMode, spend, data]);
   const path = usePath({ data, points, spendPerPoint, sure, dropped, coin: table.sym, combo: comboMode ? { stake: comboStake, ctx: practice ? null : comboCtx } : null });
