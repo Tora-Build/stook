@@ -112,6 +112,8 @@ export interface LegQuote {
   pays: bigint;
   /** pays / cost; 0 when not quoted. */
   mult: number;
+  /** True when the round is too small to take this leg's whole spend: cost is the most it takes now. */
+  capped?: boolean;
 }
 
 export interface PathQuote {
@@ -139,12 +141,16 @@ const termsOf = (c: RushCol): Terms | null => c.ladder ?? c.mock ?? null;
  * budget / chance and stops within 10 ppm of the exact count: quick enough
  * to run on every tick.
  */
-export function buyFor(l: Terms, shape: stook.Shape, budget: bigint, now: number, fee?: stook.TransferFee): { shares: bigint; total: bigint; cost: bigint } | null {
+export function buyFor(l: Terms, shape: stook.Shape, budget: bigint, now: number, fee?: stook.TransferFee): { shares: bigint; total: bigint; cost: bigint; capped: boolean } | null {
   if (budget <= 0n || l.b <= 0n) return null;
   const t = BigInt(now);
   const m = { curve: l.curve, b: stook.depthAt(l, t), feeBps: stook.feeBpsAt(l, t), decimals: l.decimals };
+  // The program refuses one trade bigger than 20 × depth / h. Depth shrinks toward
+  // the lock, so size against the depth a minute from now, with a 10% margin:
+  // a buy that just fits at the quote would fail by the time the wallet signs.
+  const maxShares = (stook.depthAt(l, t + SEND_MARGIN_SECS) * 18n) / (stook.scalarFor(l.decimals) * BigInt(Math.max(1, shape.h)));
   const quote = (n: bigint) => { try { const q = stook.quoteTrade(m, shape, n); return { total: q.total, cost: stook.grossFor(q.total, fee) }; } catch { return null; } };
-  const fits = (n: bigint) => { const q = quote(n); return !!q && q.cost <= budget; };
+  const fits = (n: bigint) => { if (n > maxShares) return false; const q = quote(n); return !!q && q.cost <= budget; };
   // A share pays one unit, so a share costs about the band's chance.
   let p = 0;
   for (let i = Math.max(0, shape.lo); i <= Math.min(LAST, shape.hi); i++) p += Number(l.curve.w[i]!) / Number(l.curve.sum);
@@ -154,8 +160,12 @@ export function buyFor(l: Terms, shape: stook.Shape, budget: bigint, now: number
   for (let k = 0; k < 80 && hi - lo > 1n && (hi - lo) * 100_000n > lo; k++) { const mid = (lo + hi) / 2n; if (fits(mid)) lo = mid; else hi = mid; }
   if (lo <= 0n) return null;
   const q = quote(lo)!;
-  return { shares: lo, total: q.total, cost: q.cost };
+  // Capped: the round could not take the whole budget (under 97% of it spent).
+  return { shares: lo, total: q.total, cost: q.cost, capped: q.cost * 100n < budget * 97n };
 }
+
+/** How far ahead buyFor sizes a trade: the time from quote to the signed send. */
+export const SEND_MARGIN_SECS = 60n;
 
 /** Dollars to base units, using RushData.usd and decimals. Null when usd is unknown. */
 export function usdToBase(usd: number, d: Pick<RushData, "usd" | "decimals">): bigint | null {
@@ -218,7 +228,7 @@ export function quotePath(cols: RushCol[], points: PathPoint[], spendPerPoint: b
     const pays = stook.netOf(q.shares * BigInt(band.shape.h), o.transferFee);
     return {
       ...base, included: true, shares: q.shares, cost: q.cost,
-      limit: stook.maxGrossFor(q.total, [o.transferFee]), pays, mult: q.cost > 0n ? Number(pays) / Number(q.cost) : 0,
+      limit: stook.maxGrossFor(q.total, [o.transferFee]), pays, mult: q.cost > 0n ? Number(pays) / Number(q.cost) : 0, capped: q.capped,
     };
   });
   const inc = legs.filter((l) => l.included);

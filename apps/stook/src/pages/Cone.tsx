@@ -615,6 +615,10 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     const n = points?.length ?? 0, pts = `${n} point${n === 1 ? "" : "s"}`;
     if (joined !== null && gates.some((g) => g.t === joined && !draftBy[g.roundIndex])) bot = `${hm(joined)} just opened. Tap ${hm(joined)} to add it.`;
     else if (!path.connected) bot = "Connect a wallet to place your line.";
+    else if (included.some((l) => l.capped)) {
+      const most = included.filter((l) => l.capped).map((l) => usdOf(l.cost)).filter((v): v is number => v !== null);
+      bot = most.length ? `These rounds are small. A point takes at most about ${money(Math.min(...most))} right now.` : "These rounds are small. Some points take less than you asked.";
+    }
     else if (shutGate) bot = `${hm(shutGate.t)} ${shutWord(shutGate)}. Your line has ${pts}.`;
     else if (firstOut) bot = `${hm(firstOut.settlesAt)} is locked. Your line has ${q.open} points.`;
     else if (draftArr.some((d) => d.hollow)) {
@@ -660,7 +664,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   else if (q && q.open < 2) button = { text: "Only 1 point is still open. Wait for the next round to open.", disabled: true };
   else if (path.short) button = { text: `Not enough ${table.sym}`, disabled: true };
   else if (practice) button = { text: "Place my line (practice)", disabled: !q || q.open < 2, onClick: () => void place() };
-  else button = { text: `Place my line · ${usdShort(spendUsd)}`, disabled: !q || q.open < 2 || data.usd === null, onClick: () => void place() };
+  else button = { text: `Place my line · ${usdShort(included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd)}`, disabled: !q || q.open < 2 || data.usd === null, onClick: () => void place() };
   const note = path.error && path.error.kind !== "moved" && path.error.kind !== "few" ? path.error.text
     : dockMode === "draft" && path.sponsored && sponsoredT ? `Your first call is on us. It covers the ${hm(sponsoredT)} point.` : null;
   const summary = q && included.length ? `${included.length} calls · ${usdShort(spendUsd)} · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"} if all ${included.length} hit` : null;
