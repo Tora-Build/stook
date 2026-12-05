@@ -24,7 +24,8 @@ export interface FocusLeg {
   roundIndex: number; t: number; locksAt: number; price: number; lo: number; hi: number; state: LegVis;
   closed: number | null; gain: string | null; off: string | null; hollow: boolean; dropped: boolean;
 }
-export interface FocusLine { id: string; start: Pt; placedAt: number; legs: FocusLeg[]; perfect: boolean }
+/** `guess`: the start is not a price seen then (a call rebuilt from the chain with no saved start). */
+export interface FocusLine { id: string; start: Pt; placedAt: number; legs: FocusLeg[]; perfect: boolean; guess?: boolean }
 /** Another line of yours still in play: drawn grey behind the draft, with its time tag (e.g. "4:58") at its end. */
 export interface CanvasLine { id?: string; tag?: string; start: Pt; pts: Pt[]; gold: boolean }
 export interface GhostDraw { pts: Pt[]; lead: boolean }
@@ -121,6 +122,8 @@ export class ConeEngine {
   /** The last gate's time: the right edge of the live view. It glides when a round closes and a new one joins. */
   private lastGate = new Tw(0);
   private frozenWin: [number, number] = [0, 1];
+  /** The frozen window glides from one line to the next. */
+  private winFrom: [number, number] = [0, 1]; private winTw = new Tw(1);
   private coneFrom: Float64Array | null = null; private coneTo: Float64Array | null = null; private coneT: Float64Array | null = null; private coneTFrom: Float64Array | null = null;
   private coneTw = new Tw(1); private coneMeta: Cone | null = null; private coneSig = "";
   private revealAt = -1;
@@ -260,7 +263,12 @@ export class ConeEngine {
     // A gate that joins after the first draw fades in; the first gates are just there.
     for (const g of s.gates) if (!this.gateSeen.has(g.roundIndex)) this.gateSeen.set(g.roundIndex, prev && prev.gates.length && !this.reduced ? t : -Infinity);
     // The x window: sliding with the clock, or frozen on a placed line.
-    if (s.window) this.frozenWin = s.window;
+    if (s.window && (s.window[0] !== this.frozenWin[0] || s.window[1] !== this.frozenWin[1])) {
+      // From one line to another: pan and zoom over 450 ms. From the live view the frozen tween does it.
+      if (frozen && prev?.window && !prev.drafting && !this.reduced) { this.winFrom = this.curWin(t); this.winTw = new Tw(0); this.winTw.set(1, 450, easeIO, t); }
+      else this.winTw = new Tw(1);
+      this.frozenWin = s.window;
+    }
     const lastT = s.gates.length ? Math.max(...s.gates.map((g) => g.t)) : 0;
     if (lastT > 0 && lastT !== this.lastGate.to) {
       if (this.lastGate.to === 0 || this.reduced) this.lastGate = new Tw(lastT);
@@ -362,8 +370,12 @@ export class ConeEngine {
     const end = this.lastGate.get(performance.now()) || now + 3600;
     const slide = { t0: now - 900, k: (this.pw - EDGE) / Math.max(1800, end - (now - 900)) };
     if (w <= 0) return slide;
-    const [a, b] = this.frozenWin, fr = { t0: a, k: (this.pw - EDGE) / Math.max(60, b - a) };
+    const [a, b] = this.curWin(performance.now()), fr = { t0: a, k: (this.pw - EDGE) / Math.max(60, b - a) };
     return { t0: lerp(slide.t0, fr.t0, w), k: lerp(slide.k, fr.k, w) };
+  }
+  private curWin(t: number): [number, number] {
+    const w = this.winTw.get(t);
+    return w >= 1 ? this.frozenWin : [lerp(this.winFrom[0], this.frozenWin[0], w), lerp(this.winFrom[1], this.frozenWin[1], w)];
   }
   private X(t: number, m = this.xMap()) { return (t - m.t0) * m.k; }
   private T(x: number, m = this.xMap()) { return m.t0 + x / m.k; }
@@ -425,7 +437,7 @@ export class ConeEngine {
   /** True while anything still moves. */
   private busy(t: number): boolean {
     if (this.g || this.rp && !this.rp.still || this.confetti || this.morph) return true;
-    if (this.coneTw.active(t) || this.lastGate.active(t) || this.headP.active(t) || this.yLo.active(t) || this.yHi.active(t) || this.xFrozen.active(t) || this.solid.active(t)) return true;
+    if (this.coneTw.active(t) || this.lastGate.active(t) || this.headP.active(t) || this.yLo.active(t) || this.yHi.active(t) || this.xFrozen.active(t) || this.winTw.active(t) || this.solid.active(t)) return true;
     if (this.revealAt >= 0 && t - this.revealAt < 1100) return true;
     if (this.st?.gates.some((g) => this.gateIn(g, t) < 1)) return true;
     if (this.yTarget !== this.yr && !this.g) return true;
@@ -472,7 +484,10 @@ export class ConeEngine {
     const xn = this.X(now, m);
     c.fillStyle = col.bg2; c.globalAlpha = 0.55; c.fillRect(0, 0, clamp(xn, 0, pw), ph); c.globalAlpha = 1;
 
-    const gates = this.rp ? this.rp.line.legs.map((l) => ({ roundIndex: l.roundIndex, t: l.t, locksAt: l.locksAt, state: "open" as KnotState, p0: 0, stepBps: 0, probs: null })) : s.gates;
+    const legGates = (legs: FocusLeg[]) => legs.map((l) => ({ roundIndex: l.roundIndex, t: l.t, locksAt: l.locksAt, state: "open" as KnotState, p0: 0, stepBps: 0, probs: null }));
+    // A line in focus: its own closes get a dashed line and a time, even when their rounds left the live gates.
+    const shown = !this.rp && s.placed && !s.drafting ? legGates(s.placed.legs.filter((l) => !s.gates.some((g) => g.t === l.t))) : [];
+    const gates = this.rp ? legGates(this.rp.line.legs) : [...s.gates, ...shown].sort((a, b) => a.t - b.t);
 
     // 3. Lock hatching: the 2.5 minutes before each close.
     const pat = this.pattern();
@@ -529,9 +544,10 @@ export class ConeEngine {
         c.setLineDash([2, 3]); c.beginPath(); c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, ph); c.stroke(); c.setLineDash([]);
         c.globalAlpha = 1;
       }
-    } else if (this.rp) {
+    }
+    if (this.rp || shown.length) {
       c.strokeStyle = col.ink3; c.globalAlpha = 0.45; c.setLineDash([2, 3]);
-      for (const g of gates) { const x = Math.round(this.X(g.t, m)) + 0.5; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, ph); c.stroke(); }
+      for (const g of this.rp ? gates : shown) { const x = Math.round(this.X(g.t, m)) + 0.5; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, ph); c.stroke(); }
       c.setLineDash([]); c.globalAlpha = 1;
     }
 
@@ -545,7 +561,7 @@ export class ConeEngine {
     if (!this.rp) for (const l of s.others) {
       this.drawPolyline([l.start, ...l.pts], m, l.gold ? col.taxi : col.ink3, 0.4, 2, true);
       const end = l.pts[l.pts.length - 1];
-      if (l.tag && end) {
+      if (l.tag && end && this.X(end.t, m) > 24 && this.X(end.t, m) < pw + 4) {
         c.font = "700 10px Inter, system-ui, sans-serif"; c.textBaseline = "middle"; c.textAlign = "right"; c.fillStyle = col.ink3; c.globalAlpha = 0.85;
         c.fillText(l.tag, clamp(this.X(end.t, m) - 6, 24, pw - 4), clamp(this.Y(end.p) - 10, 8, ph - 8)); c.globalAlpha = 1;
       }
@@ -571,8 +587,12 @@ export class ConeEngine {
       if (this.rp && pts.length) { const last = this.truthAt(this.rp.truth, now); if (last !== null) pts.push({ t: now, p: last }); }
       this.drawPolyline(pts, m, col.text, 1, 2, false);
     }
+    // 8b. Where no price trace was kept (a line from before this page loaded), the known prices
+    // (where the line started, and each close) are joined by a dotted line, so the line never floats alone.
+    if (!this.rp && s.placed && !s.drafting) this.drawKnown(s.placed, hist, m);
     // 9. Gate tags: a shut gate says it is shut, with a lock; a gate not priced yet says "soon".
     if (!this.rp && !s.loading && !s.dim) for (const g of s.gates) this.gateTag(g, m, t);
+    this.drawNowEdge(m);
     c.restore();
 
     // Axes.
@@ -592,6 +612,42 @@ export class ConeEngine {
       if (x < 12 || x > pw + 4 || x - lastX < 34) continue;
       c.fillStyle = col.ink2; c.fillText(this.hooks.fmtTime(g.t), clamp(x, 16, pw - 4), ph + 15); lastX = x;
     }
+  }
+
+  private drawKnown(line: FocusLine, hist: Pt[], m: { t0: number; k: number }) {
+    const c = this.ctx, from = hist.length ? hist[0]!.t : Infinity;
+    const known = [...(line.guess ? [] : [line.start]), ...line.legs.filter((l) => l.closed !== null).map((l) => ({ t: l.t, p: l.closed! }))].filter((p) => p.t < from + 30).sort((a, b) => a.t - b.t);
+    if (!known.length) return;
+    // Join up to the trace when it starts within the line, so the two read as one price.
+    const lastT = line.legs[line.legs.length - 1]?.t ?? 0;
+    if (Number.isFinite(from) && from <= lastT + 60 && known[known.length - 1]!.t < from) known.push(hist[0]!);
+    c.setLineDash([2, 4]); this.drawPolyline(known, m, this.col.text, 0.6, 1.5, false); c.setLineDash([]);
+    c.fillStyle = this.col.text; c.globalAlpha = 0.9;
+    for (const p of known.slice(line.guess ? 0 : 1)) if (p.t < from) { c.beginPath(); c.arc(this.X(p.t, m), this.Y(p.p), 3, 0, Math.PI * 2); c.fill(); }
+    c.globalAlpha = 1;
+  }
+
+  /** The live price when it is right of the view (an older line in focus): a tag on the right edge, held to the plot, with an arrow when the price is above or below it. */
+  private drawNowEdge(m: { t0: number; k: number }) {
+    const s = this.st!, c = this.ctx, col = this.col, pw = this.pw, ph = this.ph;
+    if (this.rp || s.drafting || s.price === null || this.X(this.nowT(), m) <= pw - 2) return;
+    const p = this.headP.v || s.price, y = this.Y(p), over = y < 10 ? -1 : y > ph - 10 ? 1 : 0;
+    const text = `${over < 0 ? "▲ " : over > 0 ? "▼ " : ""}now ${this.hooks.fmtPrice(p)} ›`;
+    c.font = "700 10px Inter, system-ui, sans-serif"; c.textBaseline = "middle"; c.textAlign = "right";
+    const w = c.measureText(text).width + 12, x1 = pw - 4;
+    // The last close sits on the right edge: the tag steps above or below a band it would cover.
+    let yy = clamp(y, 12, ph - 12);
+    for (const l of s.placed?.legs ?? []) {
+      const x = this.X(l.t, m);
+      if (x < x1 - w - 8 || x > pw + 8) continue;
+      const top = Number.isFinite(l.hi) ? this.Y(l.hi) - 4 : 0, bot = Number.isFinite(l.lo) ? this.Y(l.lo) + 4 : ph;
+      if (yy + 9 < top || yy - 9 > bot) continue;
+      const up = top - 11, down = bot + 11, okUp = up >= 12, okDown = down <= ph - 12;
+      if (okUp && (!okDown || Math.abs(up - yy) <= Math.abs(down - yy))) yy = up; else if (okDown) yy = down;
+    }
+    c.fillStyle = col.bg2; c.strokeStyle = col.line; c.lineWidth = 1; c.globalAlpha = 0.95;
+    c.beginPath(); c.roundRect(x1 - w, yy - 9, w, 18, 9); c.fill(); c.stroke();
+    c.globalAlpha = 1; c.fillStyle = col.now; c.fillText(text, x1 - 6, yy + 0.5);
   }
 
   private gateTag(g: EngineGate, m: { t0: number; k: number }, t: number) {

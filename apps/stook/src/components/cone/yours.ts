@@ -141,9 +141,10 @@ export function yourLines(saved: SavedLine[], rounds: RoundHold[], now: number, 
 export function placedOf(l: YourLine, truthAt: (t: number) => number | null): PlacedLine {
   const first = l.points[0]!;
   const t0 = l.placedAt ?? first.settlesAt - 3600;
-  const start = l.start ?? { t: t0, p: truthAt(t0) ?? first.price };
+  const seen = l.start ? null : truthAt(t0);
+  const start = l.start ?? { t: t0, p: seen ?? first.price };
   return {
-    id: l.id, placedAt: t0, start, sure: l.sure ?? 0.7, cone: null, sigs: l.sigs, collected: false, held: true,
+    id: l.id, placedAt: t0, start, sure: l.sure ?? 0.7, cone: null, sigs: l.sigs, collected: false, held: true, guess: !l.start && seen === null,
     legs: l.points.map((p) => ({
       roundIndex: p.roundIndex, key: p.ladder, settlesAt: p.settlesAt, locksAt: p.locksAt, price: p.price, bins: [p.shape.lo, p.shape.hi] as [number, number],
       lo: Number.isFinite(p.lo) ? p.lo : -Infinity, hi: Number.isFinite(p.hi) ? p.hi : Infinity, chance: 0, included: true,

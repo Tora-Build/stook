@@ -9,6 +9,7 @@
 //   ?mock=closing   the first gate shuts 5 s after load (its last 90 s before the lock)
 //   ?mock=closed&t=SI   a Saturday: SI is outside its hours (ZCAT stays open)
 //   ?mock=drain   ten minutes before 00:00 UTC: the daily reset cuts the later closes
+//   ?mock=fresh   as live after a reload: the price trace starts at page load, and an old call from 3 hours ago is still held
 import type { HeldCall, RushCol, RushData } from "../../hooks/useRush";
 import { buildCone } from "../../lib/cone";
 import { drainUntil, MOCK_USD, mockPrice, mockRound, quoteSpend, roundInHours, spreadUsd, tradingDay, newYorkTime, type Hours, type RushRound } from "../../lib/rushGrid";
@@ -17,8 +18,8 @@ import type { Pt } from "./engine";
 import type { GhostLine, PlacedLine } from "./model";
 import type { SavedLine } from "./yours";
 
-export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading" | "closing" | "closed" | "drain";
-const NAMED = ["result", "perfect", "soon", "loading", "closing", "closed", "drain"] as const;
+export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading" | "closing" | "closed" | "drain" | "fresh";
+const NAMED = ["result", "perfect", "soon", "loading", "closing", "closed", "drain", "fresh"] as const;
 
 export function coneMock(search: string): ConeMock {
   if (!import.meta.env.DEV) return 0;
@@ -143,7 +144,7 @@ export function mockFinished(now: number, perfect: boolean): { line: PlacedLine;
  * hit, a miss and one point still open; a fresh line over the next four
  * closes; and one 15-minute call that is not part of a line.
  */
-export function mockYours(now: number): { saved: SavedLine[]; held: Record<string, HeldCall[]>; voids: string[] } {
+export function mockYours(now: number, old = false): { saved: SavedLine[]; held: Record<string, HeldCall[]>; voids: string[] } {
   const past = Math.floor(now / 900), held: Record<string, HeldCall[]> = {};
   const usd1 = BigInt(Math.round(1 / MOCK_USD)) * 10n ** 9n;
   const add = (i: number, placedAt: number, price: number, c: number, spend = usd1) => {
@@ -163,6 +164,8 @@ export function mockYours(now: number): { saved: SavedLine[]; held: Record<strin
   const bAt = now - 240, bRounds = [past + 1, past + 2, past + 3, past + 4];
   const bLegs = bRounds.map((i, k) => add(i, bAt, mockPrice(bAt) * (1 + (k - 1) * 0.0015), 0.7, usd1 * 2n));
   add(past + 3, now - 600, mockPrice(now) * 1.006, 0.35, usd1 * 5n);
+  // An old call never collected: it settled about 3 hours ago.
+  if (old) add(past - 12, (past - 13) * 900, mockPrice((past - 12) * 900), 0.7);
   const line = (id: string, placedAt: number, legs: SavedLine["legs"]): SavedLine => ({ id, wallet: "practice", placedAt, start: { t: placedAt, p: mockPrice(placedAt) }, sure: 0.7, sigs: [], legs });
   return { saved: [line("mock-line-a", aAt, aLegs), line("mock-line-b", bAt, bLegs)], held, voids: [mockRound(past - 2, now).key] };
 }

@@ -27,6 +27,8 @@ export interface PlacedLine {
   collected: boolean;
   /** Rebuilt from calls held on chain (no entry animation, no exact start). */
   held?: boolean;
+  /** The start is a stand-in, not a price seen then. */
+  guess?: boolean;
 }
 
 export interface LegResult { state: LegVis; closed: number | null; gainUsd: number | null; offUsd: number | null }
@@ -84,7 +86,7 @@ export function rangeShort(lo: number, hi: number): string {
 /** The line as the plot draws it. */
 export function focusOf(line: PlacedLine, results: LegResult[], perfect: boolean): FocusLine {
   return {
-    id: line.id, start: line.start, placedAt: line.placedAt, perfect,
+    id: line.id, start: line.start, placedAt: line.placedAt, perfect, guess: line.guess,
     legs: line.legs.map((l, i): FocusLeg => {
       const r = results[i]!;
       return {
