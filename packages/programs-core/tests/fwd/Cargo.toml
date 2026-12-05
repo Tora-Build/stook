@@ -1,0 +1,21 @@
+# A test-only program for combo.program.test.ts: it passes its instruction on
+# to the program named by its first account, through a CPI. It shows that a
+# trade made through another program cannot sit beside combo_open.
+#
+# Build (from the repo root, with the repo's Cargo.lock copied next to this file):
+#   cp Cargo.lock packages/programs-core/tests/fwd/ && cargo-build-sbf --offline --arch v3 --tools-version v1.58 \
+#     --manifest-path packages/programs-core/tests/fwd/Cargo.toml --sbf-out-dir <scratch>/fwd-out
+# Then run the tests with STOOK_FWD_SO=<scratch>/fwd-out/fwd.so.
+[package]
+name = "fwd"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+solana-program = "=1.18.26"
+
+[workspace]

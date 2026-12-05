@@ -21,7 +21,16 @@ is(err("custom program error: 0x1770"), "small", /too big/, "MathOverflow 0x1770
 is(err("custom program error: 0x178e"), "moved", /Someone traded first/, "LadderCurveMoved 0x178e");
 is(err("x", { transactionLogs: ["Error Code: HouseInDrain"] }), "closed", /Try again in an hour/, "HouseInDrain via transactionLogs");
 is(err("custom program error: 0x17ff"), "program", /Stook could not do that/, "an unknown program code");
-ok(PROGRAM_ERRORS.length === 61 && PROGRAM_ERRORS[60] === "HouseInDrain" && PROGRAM_ERRORS[21] === "LadderNotOpen", "the list matches error.rs (61, 6060 HouseInDrain)");
+ok(PROGRAM_ERRORS.length === 70 && PROGRAM_ERRORS[60] === "HouseInDrain" && PROGRAM_ERRORS[21] === "LadderNotOpen", "the list matches error.rs (70, 6060 HouseInDrain)");
+ok(PROGRAM_ERRORS[61] === "ComboNotPot" && PROGRAM_ERRORS[69] === "ComboOpen", "the combo errors sit at 6061 to 6069");
+// The combo errors, by decimal (6061 to 6069) and by name.
+is(err('transaction failed: {"InstructionError":[3,{"Custom":6064}]}'), "small", /pot is full for combos/, "ComboTooBig 6064");
+is(err("custom program error: 0x17af"), "closed", /too close to its lock/, "ComboLegLate 0x17af (6063)");
+is(err("custom program error: 0x17b1"), "small", /pays too little as a combo/, "ComboNotWorth 0x17b1 (6065)");
+is(err("custom program error: 0x17b2"), "program", "Send the combo on its own.", "ComboNotAlone 0x17b2 (6066)");
+is(err("x", { logs: ["Error Code: ComboNotDone. Error Number: 6068."] }), "closed", /not done yet/, "ComboNotDone by name");
+is(err("custom program error: 0x17ad"), "closed", /live Cone pot/, "ComboNotPot 0x17ad (6061)");
+is(err("custom program error: 0x17b5"), "closed", /open combos to settle/, "ComboOpen 0x17b5 (6069)");
 // Every program error has its own plain sentence, none raw.
 const sentences = PROGRAM_ERRORS.map((_n, i) => plainError(err(`custom program error: 0x${(6000 + i).toString(16)}`)));
 ok(sentences.every((p, i) => p.code === PROGRAM_ERRORS[i] && p.text.length < 110 && /\.$/.test(p.text) && !RAW.test(p.text)), "every program error has a short plain sentence");

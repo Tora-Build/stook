@@ -248,6 +248,22 @@ pub mod sooth_core {
         house::house_rearm_handler(ctx)
     }
 
+    // ── Cone combos ──────────────────────────────────────────────────────────
+
+    /// Bet one stake on 2 to 4 closes of a pot, paid only if every close
+    /// lands in its band. Priced on a safe bound of the joint chance; the pot
+    /// takes the other side. Must be the only sooth_core instruction in its
+    /// transaction. The leg ladders follow as writable remaining accounts.
+    pub fn combo_open<'info>(ctx: Context<'_, '_, 'info, 'info, ComboOpen<'info>>, args: ComboOpenArgs) -> Result<()> {
+        combo::combo_open_handler(ctx, args)
+    }
+
+    /// Settle a combo from its legs' rounds: lost on the first miss, refunded
+    /// on a void with no miss, paid when all hit. Permissionless, never paused.
+    pub fn combo_settle<'info>(ctx: Context<'_, '_, 'info, 'info, ComboSettle<'info>>) -> Result<()> {
+        combo::combo_settle_handler(ctx)
+    }
+
     // ── Listing a coin ───────────────────────────────────────────────────────
 
     /// Put an anchor on the list a coin may be listed on, or take it off.

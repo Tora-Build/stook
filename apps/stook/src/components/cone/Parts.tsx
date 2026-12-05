@@ -125,8 +125,25 @@ export interface DockProps {
   note: string | null;
   result: ReactNode;
   practice: boolean;
-  /** The combo bonus for this draft, short: "Combo: +$5.50 if all 4 hit". Null hides it. */
+  /** Combo mode, short: "All 4 must hit. Pays about 2.6x." Null hides it. */
   combo?: string | null;
+  /** The Normal | Combo switch. Absent: no switch (combos are off here). */
+  bet?: ModeSwitchProps | null;
+}
+
+export type BetMode = "normal" | "combo";
+export interface ModeSwitchProps { value: BetMode; onChange(m: BetMode): void }
+
+const MODE_HELP: Record<BetMode, string> = { normal: "Normal: each point pays on its own.", combo: "Combo: one stake. All points must hit." };
+
+/** Normal or Combo, with one line that says what the choice means. */
+export function ModeSwitch(p: ModeSwitchProps & { compact?: boolean }) {
+  return (
+    <div className={`cone-mode ${p.compact ? "compact" : ""}`}>
+      <Seg wide label="How the line pays" value={p.value} onChange={p.onChange} options={[{ id: "normal", label: "Normal" }, { id: "combo", label: "Combo" }]} />
+      <p className="u-cap cone-mode-help">{MODE_HELP[p.value]}</p>
+    </div>
+  );
 }
 
 /** The one gold button: place, connect, or a quiet ghost after a line is placed. */
@@ -172,6 +189,7 @@ export function Dock(p: DockProps) {
             )}
           </div>
         )}
+        {p.mode === "draft" && p.bet && <ModeSwitch compact {...p.bet} />}
         {p.mode === "draft" && p.combo && <p className="cone-dock-combo">{p.combo}</p>}
         {p.note && <p className="cone-note">{p.note}</p>}
         {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p> : <GoButton b={p.button} ghost={p.mode === "placed" || p.mode === "result"} />}
@@ -201,12 +219,18 @@ export interface PlaceSheetProps {
   total: { pay: string; upTo: string | null } | null;
   note: string | null;
   button: GoButtonProps;
-  /** The combo row: the bonus this line can earn, or why it does not count. Null hides it (off, or no answer). */
+  /** The Normal | Combo switch. Absent: no switch (combos are off here). */
+  bet?: ModeSwitchProps | null;
+  /** Combo mode: what the combo pays, or why it will not go. */
   combo?: ComboView | null;
 }
 
-/** The sheet's combo row. `ok`: the line counts, and `text` names the bonus. Otherwise `text` says why not. */
-export interface ComboView { ok: boolean; text: string; left: string | null }
+/**
+ * The sheet's combo box. `head`: "All 4 must hit. Pays about 2.6x."
+ * `gets`: "You get 1,240 ZCAT." (after the coin's fee). `why`: why the pot
+ * will not take it, or null. `room`: "Room in the pot: 120 ZCAT."
+ */
+export interface ComboView { head: string; gets: string | null; why: string | null; room: string | null; pay: string | null }
 
 const CHIPS = [5, 20];
 const amountText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
@@ -215,29 +239,32 @@ export function PlaceSheet(p: PlaceSheetProps) {
   const [txt, setTxt] = useState(amountText(p.spend));
   // A chip or Max changes the amount: the field follows, unless it already says the same number.
   useEffect(() => { setTxt((t) => (Number(t) === p.spend ? t : amountText(p.spend))); }, [p.spend]);
-  const maxOn = p.max !== null && p.spendMode === "total" && p.spend === p.max;
+  const combo = p.bet?.value === "combo";
+  const maxOn = p.max !== null && (combo || p.spendMode === "total") && p.spend === p.max;
   const n = p.calls.filter((c) => !c.out).length;
   return (
-    <Sheet open={p.open} onClose={p.onClose} title="Your line"
+    <Sheet open={p.open} onClose={p.onClose} title={combo ? "Your combo" : "Your line"}
       footer={<>{p.note && <p className="cone-note">{p.note}</p>}<GoButton b={p.button} /></>}>
       <div className="cone-ps">
+        {p.bet && <ModeSwitch {...p.bet} />}
         <div className="cone-ps-amt">
           <label className="cone-ps-in">
-            <span className="u-sr">Amount in dollars, at least $1</span>
+            <span className="u-sr">{combo ? "Your stake in dollars, at least $1" : "Amount in dollars, at least $1"}</span>
             <span className="cone-ps-cur" aria-hidden="true">$</span>
             <input type="text" inputMode="decimal" value={txt} size={Math.max(1, txt.length)}
               onChange={(e) => { const raw = e.target.value.replace(/[^0-9.]/g, ""); setTxt(raw); const v = Number(raw); if (Number.isFinite(v) && v >= 1) p.onSpend(v); }}
               onBlur={() => { const v = Number(txt); if (!(v >= 1)) { setTxt("1"); p.onSpend(1); } }} />
           </label>
-          <Seg label="Amount is" value={p.spendMode} onChange={p.onSpendMode}
-            options={[{ id: "per", label: "per point" }, { id: "total", label: "total" }]} />
+          {combo ? <span className="u-cap cone-ps-one">one stake</span>
+            : <Seg label="Amount is" value={p.spendMode} onChange={p.onSpendMode}
+                options={[{ id: "per", label: "per point" }, { id: "total", label: "total" }]} />}
         </div>
         <div className="cone-ps-chips" role="group" aria-label="Quick amounts">
           {CHIPS.map((v) => (
             <button key={v} type="button" aria-pressed={p.spend === v && !maxOn} className={p.spend === v && !maxOn ? "on" : ""} disabled={p.spendDisabled(v)} onClick={() => p.onSpend(v)}>${v}</button>
           ))}
           <button type="button" aria-pressed={maxOn} className={maxOn ? "on" : ""} disabled={p.max === null || p.max < 1}
-            onClick={() => { if (p.max !== null) { p.onSpendMode("total"); p.onSpend(p.max); } }}>Max</button>
+            onClick={() => { if (p.max !== null) { if (!combo) p.onSpendMode("total"); p.onSpend(p.max); } }}>Max</button>
         </div>
 
         <h3 className="u-micro cone-ps-k">How sure</h3>
@@ -245,30 +272,32 @@ export function PlaceSheet(p: PlaceSheetProps) {
           {(["sure", "pretty", "unsure"] as const).map((s) => (
             <button key={s} type="button" role="radio" aria-checked={p.sure === s} className={p.sure === s ? "on" : ""} onClick={() => p.onSure(s)}>
               <span>{SURE_LABEL[s]}</span>
-              <small>{p.sureMult[s] ? `about ${multText(p.sureMult[s]!)}` : " "}</small>
+              <small>{!combo && p.sureMult[s] ? `about ${multText(p.sureMult[s]!)}` : " "}</small>
             </button>
           ))}
         </div>
         <p className="u-cap cone-ps-help">{p.sure === "custom" ? "Custom. " : ""}Narrow pays more. Wide hits more.</p>
 
-        <h3 className="u-micro cone-ps-k">Your {n} call{n === 1 ? "" : "s"}</h3>
+        <h3 className="u-micro cone-ps-k">{combo ? `Your ${n} point${n === 1 ? "" : "s"}` : `Your ${n} call${n === 1 ? "" : "s"}`}</h3>
         <ul className="cone-ps-calls">
           {p.calls.map((c) => (
             <li key={c.t} className={c.out ? "out" : ""}>
               <span className="cone-ps-l"><b>{hm(c.t)} close</b><small>{c.range}{c.out ? "" : ` · ${Math.round(c.chance * 100)}%`}</small></span>
-              <span className="cone-ps-r">{c.out ? <small>{c.out}</small> : <><b>pays {c.pays ?? "…"}</b><small>you pay {c.cost ?? "…"}</small></>}</span>
+              <span className="cone-ps-r">{c.out ? <small>{c.out}</small> : combo ? <small>must hit</small> : <><b>pays {c.pays ?? "…"}</b><small>you pay {c.cost ?? "…"}</small></>}</span>
             </li>
           ))}
         </ul>
         {p.small && <p className="cone-ps-small">{p.small}</p>}
-        {p.total && (
+        {!combo && p.total && (
           <p className="cone-ps-total"><span>You pay <b>{p.total.pay}</b>{p.total.upTo ? <>. Pays up to <b>{p.total.upTo}</b> if all {n} hit.</> : "."}</span><small>Each point pays on its own.</small></p>
         )}
-        {p.combo && (
-          <div className={`cone-ps-combo ${p.combo.ok ? "ok" : "no"}`}>
-            <span className="cone-ps-combo-k">Combo</span>
-            <span className="cone-ps-combo-t">{p.combo.text}{p.combo.ok ? "" : "."}</span>
-            {p.combo.left && <small>{p.combo.left}</small>}
+        {combo && p.combo && (
+          <div className={`cone-cb ${p.combo.why ? "no" : "ok"}`}>
+            <b className="cone-cb-head">{p.combo.head}</b>
+            {p.combo.why ? <span className="cone-cb-why">{p.combo.why}</span>
+              : <span className="cone-cb-gets">{p.combo.pay && <>You pay <b>{p.combo.pay}</b>. </>}{p.combo.gets}</span>}
+            {p.combo.room && <small>{p.combo.room}</small>}
+            <small>If one point misses, the stake goes to the pot. If a round is called off, you get your stake back.</small>
           </div>
         )}
       </div>
@@ -278,22 +307,13 @@ export function PlaceSheet(p: PlaceSheetProps) {
 
 // ── result ───────────────────────────────────────────────────────────────────
 
-/** A combo result under the score: "Combo +$5.50 paid", with a link to its transfer when there is one. */
-export interface ComboResult { text: string; state: string; href?: string }
-
-export function ComboBadge({ c }: { c: ComboResult }) {
-  const cls = `cone-combo s-${c.state}`;
-  return c.href ? <a className={cls} href={c.href} target="_blank" rel="noreferrer">{c.text} ›</a> : <span className={cls}>{c.text}</span>;
-}
-
-export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode; onWatch(): void; onRace(): void; canRace: boolean; combo?: ComboResult | null }) {
+export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode; onWatch(): void; onRace(): void; canRace: boolean }) {
   return (
     <div className={`cone-result ${p.perfect ? "perfect" : ""}`}>
       <div className="cone-result-score">
         <b className="pix">{p.hits}/{p.of}</b>
         <span>{p.perfect ? "Perfect line" : p.hits ? `${p.hits} of ${p.of} hit` : `0 of ${p.of} hit`}{p.payUsd > 0 && !p.collected ? `. It pays ${money(p.payUsd)}.` : "."}</span>
       </div>
-      {p.combo && <ComboBadge c={p.combo} />}
       <div className="cone-result-acts">
         {p.collect}
         <button type="button" className="btn btn-sm btn-ghost" onClick={p.onWatch}>Watch it back</button>

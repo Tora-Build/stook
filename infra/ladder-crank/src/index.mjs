@@ -49,6 +49,10 @@
 //                        only inside these New York hours, on NYSE trading days (each
 //                        round's whole hour inside them). Unset: all day, every day. A
 //                        series key in place of the coin works too.
+//   COMBO_CRANK          on-chain combos (src/combo.mjs): settle each open combo once
+//                        its legs decide it. On by default, but only when the RPC's
+//                        genesis is devnet (pots are devnet only). "0" turns it off.
+//                        Every house_collect_round carries the pot's ComboBook either way.
 
 import { appendFileSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -66,6 +70,9 @@ import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
 import { geckoPrices, geckoRouted } from "./gecko.mjs";
 import { startOdds } from "./odds.mjs";
+import {
+  comboFilters, comboOutcome, comboSettleIx, decodeCombo, decodeComboBook, deriveComboBook, freshTokenAccount, isComboOpen, isDevnet, refusesPayment, withComboBook,
+} from "./combo.mjs";
 import {
   parseRushSeries, rushToCreate, RUSH_DEPOSIT_DEFAULT, POSTED_DISCRIMINATOR, POSTED_SLICE, postedMaxAge, decodePostedSlice, closePostedIx,
   LADDER_BRIEF_SLICE, decodeLadderBrief, roundRent, trancheRent, postedRent, txFee, createStats,
@@ -280,6 +287,9 @@ export function createKeeper({
   // needs FULL_VERIFICATION=1, so that flag tells the cluster. On devnet a pot
   // round (a house round shorter than a day) waits two hours.
   mainnet = FULL,
+  // COMBO_CRANK: "0" off; anything else settles combos, on devnet only.
+  // `comboCodec` decodes Combo and ComboBook accounts (tests pass mocks).
+  comboCrank = "1", comboCodec = { decodeCombo, decodeComboBook },
 }) {
   const stook = sdk;
   const decodeBrief = sdk.decodeLadderBrief ?? decodeLadderBrief;
@@ -470,6 +480,9 @@ export function createKeeper({
       }
     }
     if (!housesDone) failures += await houses(found, now);
+    // Combos after the settles and voids above, before the finished pot
+    // rounds are booked home: a combo settled now frees the drain at once.
+    failures += await settleCombos(found);
     if (!plan) {
       failures += await rushCreate(seriesOf);
       await finishSettled();
@@ -545,6 +558,112 @@ export function createKeeper({
     return failures;
   }
 
+  // On-chain combos (src/combo.mjs). A combo is a bet on 2 to 4 rounds of one
+  // pot at once. While any combo is open, the pot cannot drain (the program
+  // refuses the last house_collect_round with 6069 ComboOpen), so every
+  // deposit and withdrawal waits on these settles. combo_settle is open to
+  // anyone and works while paused. Devnet only: pots exist only there.
+  let combosLive = null; // null: not known yet (the genesis read failed or has not run)
+  async function combosOn() {
+    if (comboCrank === "0" || mainnet) return false;
+    if (combosLive === null) {
+      combosLive = await isDevnet(connection);
+      if (combosLive === false) console.log("combo crank off: the RPC is not devnet");
+    }
+    return combosLive === true;
+  }
+  // The pots, from one house scan every five minutes (a new pot is rare).
+  let potList = { at: 0, list: [] };
+  async function potsNow() {
+    if (Date.now() - potList.at < 300_000) return potList.list;
+    const list = [];
+    for (const { pubkey, account } of await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: stook.houseFilters() })) {
+      const h = stook.decodeHouse(account.data);
+      if (await isPot(h)) list.push({ house: pubkey, series: h.series });
+    }
+    potList = { at: Date.now(), list };
+    return list;
+  }
+  const readBook = async (house) => {
+    const a = await connection.getAccountInfo(deriveComboBook(house, SOOTH_CORE_PROGRAM_ID));
+    if (!a) return null;
+    try { return comboCodec.decodeComboBook(a.data); } catch { return null; }
+  };
+
+  /** Settle every open combo whose legs decide it. Returns how many are failing. */
+  async function settleCombos(found) {
+    if (!(await combosOn())) return 0;
+    let failures = 0;
+    const known = new Map(found.map((f) => [f.pubkey.toBase58(), f.ladder]));
+    const ladderAt = async (k) => {
+      if (known.has(k.toBase58())) return known.get(k.toBase58());
+      const a = await connection.getAccountInfo(k);
+      const l = a ? stook.decodeLadder(a.data) : null;
+      known.set(k.toBase58(), l);
+      return l;
+    };
+    for (const { house } of await potsNow()) {
+      // Only a pot whose book shows an open combo is scanned.
+      const book = await readBook(house);
+      if (!book || book.open === 0) continue;
+      const combos = await scanner.getProgramAccounts(SOOTH_CORE_PROGRAM_ID, { filters: comboFilters(house) });
+      for (const { pubkey, account } of combos) {
+        const tag = `${pubkey.toBase58().slice(0, 8)} combo`;
+        const key = `${pubkey.toBase58()}:combo`;
+        let c;
+        try { c = comboCodec.decodeCombo(account.data); } catch (e) { console.error(tag, "cannot decode:", e?.message ?? e); continue; }
+        const ladders = await Promise.all(c.legs.map((leg) => ladderAt(leg.ladder)));
+        const outcome = comboOutcome(c, ladders);
+        if (plan) { console.log(tag, `${c.legs.length} legs`, outcome); continue; }
+        if (outcome === "wait") continue;
+        if (waiting(key)) { if (failing(key)) failures++; continue; }
+        try {
+          const ha = await connection.getAccountInfo(house);
+          const h = stook.decodeHouse(ha.data);
+          const mint = await connection.getAccountInfo(h.quoteMint);
+          const tokenProgram = mint.owner;
+          // A win or a refund pays the owner's token account. The keeper makes
+          // it if it is missing (the spec's choice: otherwise one closed
+          // account would hold up the whole pot). If the owner made it refuse
+          // payments (MemoTransfer), the keeper pays a new account of theirs,
+          // made in this transaction: else one owner could hold up the drain,
+          // and every deposit and withdrawal of the pot, for good. A frozen
+          // one is the issuer's choice: that combo waits, and so does the drain.
+          let ownerToken = null;
+          const pre = [];
+          let note = "";
+          if (outcome !== "lost") {
+            ownerToken = getAssociatedTokenAddressSync(h.quoteMint, c.owner, true, tokenProgram);
+            const ta = await connection.getAccountInfo(ownerToken);
+            const why = refusesPayment(ta?.data);
+            if (why === "frozen") { console.log(tag, outcome, "but the owner's token account is frozen; waiting"); failed(key, false); continue; }
+            if (why) {
+              const fresh = await freshTokenAccount({ connection, payer: payer.publicKey, owner: c.owner, mint: h.quoteMint, mintInfo: mint, tokenProgram, combo: pubkey });
+              ownerToken = fresh.address;
+              pre.push(...fresh.ixs);
+              note = `(the owner's token account ${why}: paid a new one)`;
+            } else if (!ta) {
+              pre.push(createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, ownerToken, c.owner, h.quoteMint, tokenProgram));
+              note = "(made the owner's token account)";
+            }
+          }
+          const ix = comboSettleIx({
+            programId: SOOTH_CORE_PROGRAM_ID, cranker: payer.publicKey, combo: pubkey, house, owner: c.owner, vault: h.vault,
+            ownerToken, quoteMint: h.quoteMint, tokenProgram, ladders: c.legs.map((l) => l.ladder),
+          });
+          const sig = await send(new Transaction().add(...stook.withHeap([...pre, ix], 300_000, priority)));
+          console.log(tag, outcome, note, sig);
+          succeeded(key);
+        } catch (e) {
+          console.error(tag, "settle failed:", e?.message ?? e);
+          failed(key);
+          failures++;
+        }
+      }
+    }
+    return failures;
+  }
+
   // A finished round keeps its rent and a few base units of dust until it is
   // closed, and it can close only once nothing in it is owed. Winners collect
   // their own; the positions nobody would bother to collect (a miss, a line
@@ -593,7 +712,16 @@ export function createKeeper({
       const h = ha && stook.decodeHouse(ha.data);
       if (h && ta && h.liveRounds > 0) {
         const hrefs = { house, quoteMint: l.quoteMint, tokenProgram: mint.owner };
-        console.log(tag, "booked home to the pot", await sendPlain(stook.houseCollectRoundIx(hrefs, payer.publicKey, pubkey, l, h), 400_000));
+        // The last live round drains the pot, which the program refuses while
+        // a combo is open (6069). Then this round waits for the combo settles,
+        // and is tried again next pass. That is waiting, not a failure.
+        const combosWait = () => { console.log(tag, "waiting on combos"); finishing.add(pubkey.toBase58()); return false; };
+        if (h.liveRounds === 1 && ((await readBook(house))?.open ?? 0) > 0) return combosWait();
+        // The pot's ComboBook always rides along: read on the drain, ignored otherwise.
+        const ix = withComboBook(stook.houseCollectRoundIx(hrefs, payer.publicKey, pubkey, l, h), house);
+        let sig;
+        try { sig = await sendPlain(ix, 400_000); } catch (e) { if (isComboOpen(e)) return combosWait(); throw e; }
+        console.log(tag, "booked home to the pot", sig);
         if (mine(l.creator)) stats.lock(-trancheRent(stook));
         tranches--;
         notePot(h.series, house, mint.data[44]);
@@ -1114,6 +1242,7 @@ export async function main(argv = process.argv.slice(2)) {
     connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
     rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), rushHouse: parseRushHouse(process.env.RUSH_HOUSE), rushHours, priority: PRIORITY,
     prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
+    comboCrank: process.env.COMBO_CRANK ?? "1",
   });
   if (rush.size) console.log("15-minute rounds:", [...rush].map((k) => k.slice(0, 8)).join(", "), parseRushHouse(process.env.RUSH_HOUSE) ? "· funded from each series' pot (1% a round)" : `· deposit ${process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT} per round`);
   for (const [k, h] of rushHours) console.log(`15-minute rounds of ${k}: only ${h.text} New York, on NYSE trading days`);

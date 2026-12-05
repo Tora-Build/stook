@@ -17,10 +17,12 @@ programs/sooth-core/src/
 │   │                   #   redeem, LP claim, fees, sweep, close, mint approval
 │   ├── series.rs       # a coin's series: create, pause, seed, observe a close
 │   ├── house.rs        # a coin's house: deposit, withdraw, fund and collect its rounds
+│   ├── combo.rs        # the Cone combo: one stake on 2 to 4 closes of a pot, settled from its rounds
 │   ├── listing.rs      # self-serve listing: list, activate, reject a coin
 │   ├── listing_off.rs  # the stub for builds with listing off
 │   └── protocol.rs     # initialise, pause, treasury, authority hand-over
 ├── state/
+│   ├── combo.rs        # ComboBook (157 B, one per pot) and Combo (389 B, one per bet)
 │   ├── ladder.rs       # Ladder (zero-copy, 1,928 B + 8 discriminator), LadderPosition,
 │   │                   #   LadderTranche (1,152 B + 8), MintApproval
 │   ├── series.rs       # Series (115 B + 8): the clock, and variance learned from closes
@@ -31,6 +33,7 @@ programs/sooth-core/src/
     ├── wad.rs          # WAD fixed point, exact to 2^96 divisors
     ├── lmsr.rs         # exp_wad, ln_wad, the binary LMSR
     ├── lmsr_n.rs       # N-outcome LMSR, the reference the ladder is tested against
+    ├── combo.rs        # the combo's joint-chance bound, its normal table, the payout
     ├── calendar.rs     # civil dates, the New York close through daylight saving, NYSE holidays
     └── ladder.rs       # the 64-bin ladder: shapes, trades, tranches, band width
 ```
@@ -43,6 +46,7 @@ programs/sooth-core/src/
 | Quote mints | `approve_quote_mint`, `revoke_quote_mint` |
 | Series | `series_create`, `series_set` (pause only), `series_seed`, `series_observe` |
 | House | `house_create`, `house_deposit`, `house_withdraw`, `house_cancel_deposit`, `house_claim`, `house_start`, `house_collect` |
+| Combos | `combo_open` (devnet pots only), `combo_settle` (anyone, never paused) |
 | Listing | `list_anchor_set`, `list_fee_set`, `coin_list`, `coin_activate`, `coin_reject` |
 | Prices | `post_price` (keeper wallet only, refused on mainnet) |
 | Round | `ladder_create`, `ladder_open`, `ladder_trade`, `ladder_lp_join`, `ladder_settle`, `ladder_void` |

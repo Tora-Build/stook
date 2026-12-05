@@ -19,11 +19,14 @@ use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, Tran
 
 use crate::error::SoothCoreError;
 use crate::instructions::ladder::{init_round, join, one_token, pull, round_span, round_window, take_tranche_owed};
+use crate::state::combo::{ComboBook, COMBO_BOOK_SEED};
 use crate::state::house::*;
 use crate::state::ladder::*;
 use crate::state::{require_not_paused, ProtocolConfig, Series, PROTOCOL_CONFIG_SEED};
 
-fn send<'info>(
+/// Pay `amount` out of a vault the house signs for. Shared with the combo
+/// instructions, which pay winners from the pot's vault.
+pub(crate) fn send<'info>(
     amount: u64,
     from: &InterfaceAccount<'info, TokenAccount>,
     to: &AccountInfo<'info>,
@@ -681,6 +684,16 @@ pub fn house_collect_round_handler(ctx: Context<HouseCollectRound>) -> Result<()
     let drained = h.live_rounds == 0;
     let epoch = h.epoch;
     let (paid, deposits, wiped) = if drained {
+        // The pot drains only with no combo open: its queue must be priced
+        // with every combo result booked. The book comes as the first extra
+        // account; a collect that does not drain ignores it.
+        let ai = ctx.remaining_accounts.first().ok_or(error!(SoothCoreError::ComboOpen))?;
+        let (pda, _) = Pubkey::find_program_address(&[COMBO_BOOK_SEED, house_key.as_ref()], &crate::ID);
+        require_keys_eq!(ai.key(), pda, SoothCoreError::ComboOpen);
+        if ai.owner == &crate::ID && !ai.data_is_empty() {
+            let b = ComboBook::try_deserialize(&mut &ai.try_borrow_data()?[..])?;
+            require!(b.open == 0 && b.locked == 0, SoothCoreError::ComboOpen);
+        }
         h.round = Pubkey::default();
         h.drained_day = drain_day(Clock::get()?.unix_timestamp);
         let bump = ctx.bumps.epoch;

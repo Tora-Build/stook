@@ -13,6 +13,7 @@ import { coneSeries } from "../../lib/coneSeries";
 import { coneOpen, tableOfSeries, type ConeTable } from "../../lib/rush";
 import { useBalance, useMint, useSend, useSeries } from "../../hooks/useChain";
 import { useHouseRead } from "../../hooks/useHouse";
+import { useComboBook } from "../../hooks/useComboBook";
 import { useNow } from "../../hooks/useNow";
 import { toUsd, useUsdRates } from "../../lib/usd";
 import { nyWhen } from "../../lib/time";
@@ -59,6 +60,8 @@ export interface Pool {
   waiting: bigint;
   /** The Cone pot's table, for its open rounds. */
   table?: ConeTable;
+  /** The Cone pot only: its money held for open combos (the ComboBook's locked) and what is in its rounds (in_round less that). */
+  combos?: { held: bigint; inRounds: bigint } | null;
   busy: boolean;
   status: { tone: Tone; tag: string; line: string };
   /** When money in or out moves: "after the 4 PM bell", "at 00:00 UTC", "now". */
@@ -174,7 +177,7 @@ function usePoolCore(series: PublicKey | null, mint: PublicKey | null, symbol: s
 
 type Core = ReturnType<typeof usePoolCore>;
 
-function shape(c: Core, kind: Pool["kind"], symbol: string, extra: Pick<Pool, "status" | "joins" | "locked" | "minDeposit" | "perRound" | "perRoundNote" | "table">): Pool {
+function shape(c: Core, kind: Pool["kind"], symbol: string, extra: Pick<Pool, "status" | "joins" | "locked" | "minDeposit" | "perRound" | "perRoundNote" | "table" | "combos">): Pool {
   return {
     kind, name: kind === "floors" ? "Floors house" : "Cone pot",
     ready: c.ready, error: c.read.isError && !c.read.data, retry: () => void c.read.refetch(),
@@ -226,6 +229,7 @@ export function useConePool(mint: PublicKey | null, symbol: string): Pool | null
   const sa = useSeries(key).data;
   const now = useNow();
   const c = usePoolCore(key, mint, symbol);
+  const book = useComboBook(key).data ?? null;
   if (!key || !mint) return null;
   // Only a pot of this coin: paid in this mint, with 15-minute rounds.
   if (sa && (!sa.quoteMint.equals(mint) || !stook.isMultiSeries(sa))) return null;
@@ -253,5 +257,7 @@ export function useConePool(mint: PublicKey | null, symbol: string): Pool | null
     perRound: h ? stook.multiCommit(h.assets, h.inRound) : 0n,
     perRoundNote: "1% of the pot",
     table,
+    // The pot's in_round counts what open combos could win too: show it apart.
+    combos: h ? { held: book?.locked ?? 0n, inRounds: h.inRound - (book?.locked ?? 0n) > 0n ? h.inRound - (book?.locked ?? 0n) : 0n } : null,
   });
 }

@@ -17,6 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PublicKey, SendTransactionError, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { ataOf, ensureAta, explain, sendBuilt, Unconfirmed } from "../lib/chain";
+import { comboMinPayout, comboMoved, comboWhyText, quoteCombo, type ComboCtx, type ComboPathQuote } from "../lib/comboPath";
 import { followToEnd, moved as movedLegs, pathComputeUnits, quotePath, quoteSells, type LegQuote, type PathPoint, type PathQuote, type SellLeg, type Sure } from "../lib/path";
 import { sponsorCoin, useCallSend, useSponsorOffer } from "../lib/sponsor";
 import { declined } from "../lib/sponsorOrder";
@@ -27,6 +28,8 @@ import { useBalance, useSend } from "./useChain";
 export type PathStage = "idle" | "wallet" | "sending" | "placed" | "error";
 /** roundIndex lists. */
 export interface PathSendResult { sigs: string[]; placed: number[]; missed: number[] }
+/** A combo sent: its signature, its account's address, and the quote it went at. */
+export interface ComboSendResult { sig: string; combo: string; quote: ComboPathQuote }
 export type PathErrorKind = "moved" | "declined" | "network" | "unsure" | "short" | "few" | "partial" | "other";
 export interface PathError { kind: PathErrorKind; text: string; legs?: number[] }
 
@@ -64,6 +67,8 @@ export function usePath(p: {
   total?: bigint | null;
   /** The coin calls are paid in, for "Not enough ZCAT". */
   coin?: string;
+  /** Combo mode: one stake (net) on every point, and what the program prices it on (null in practice). Null: normal mode. */
+  combo?: { stake: bigint; ctx: ComboCtx | null } | null;
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
@@ -82,17 +87,25 @@ export function usePath(p: {
     [p.data.cols, p.points, p.spendPerPoint, p.sure, p.dropped.join(","), p.total, p.data.now, p.data.transferFee], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // Combo mode: one quote for the whole line, priced as the program prices it.
+  const comboOn = !!p.combo;
+  const comboQ = useMemo(
+    () => (p.combo && p.points && p.points.length ? quoteCombo(p.data.cols, p.points, p.combo.stake, p.sure, { now: p.data.now, transferFee: p.data.transferFee, dropped: p.dropped, ctx: p.combo.ctx }) : null),
+    [p.data.cols, p.points, p.combo?.stake, p.combo?.ctx, p.sure, p.dropped.join(","), p.data.now, p.data.transferFee], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   // The free first call covers the first included point only.
   const first = raw?.legs.find((l) => l.included) ?? null;
   const coin = !mock && mint ? sponsorCoin(mint) : null;
   const offer = useSponsorOffer(mock ? null : owner, coin, first?.key ?? "");
   const firstFunded = !!first && balance.data !== undefined && balance.data >= first.limit;
-  const sponsored = !!offer && !!first && p.data.usd !== null && offer(toUsd(first.cost, p.data.decimals, p.data.usd), firstFunded);
+  // A combo skips the free call: its stake goes to the pot in one transaction.
+  const sponsored = !comboOn && !!offer && !!first && p.data.usd !== null && offer(toUsd(first.cost, p.data.decimals, p.data.usd), firstFunded);
   const quote: PathQuote | null = raw ? { ...raw, sponsoredLeg: sponsored && first ? first.roundIndex : null } : null;
 
   // What the wallet must hold: every limit, less the free point's.
   const need = quote ? quote.legs.filter((l) => l.included && l.roundIndex !== quote.sponsoredLeg).reduce((s, l) => s + l.limit, 0n) : 0n;
-  const short = !mock && !!owner && !!quote && balance.data !== undefined && balance.data < need;
+  const short = !mock && !!owner && balance.data !== undefined && (comboOn ? !!comboQ && balance.data < comboQ.pays : !!quote && balance.data < need);
 
   const [stage, setStage] = useState<PathStage>("idle");
   const [error, setError] = useState<PathError | null>(null);
@@ -100,6 +113,7 @@ export function usePath(p: {
   const hold = useRef(0);
   const accept = useRef(false);
   const shown = useRef(quote); shown.current = quote;
+  const shownCombo = useRef(comboQ); shownCombo.current = comboQ;
   const latest = useRef(p); latest.current = p;
   const callSend = useCallSend("Point placed");
 
@@ -220,6 +234,57 @@ export function usePath(p: {
     }
   }, [mock, owner, wallet, mint, tokenProgram, balance.data, connection, coin, callSend, qc]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /**
+   * Send the combo: one combo_open, alone in its own transaction (a token
+   * account create may go first; the program allows it). Quoted again at the
+   * clock first. Under 2 points it refuses ("few"); a multiplier that fell
+   * more than 3% asks again ("moved"). It signs for a payout 3% under the
+   * quote and for at most the stake plus the coin's fee.
+   */
+  const sendCombo = useCallback(async (): Promise<ComboSendResult | null> => {
+    if (busy.current || Date.now() < hold.current) return null;
+    const seen = shownCombo.current, q = latest.current;
+    if (!seen || !q.points || !q.combo) return null;
+    busy.current = true;
+    setErr(null);
+    try {
+      const fresh = quoteCombo(q.data.cols, q.points, q.combo.stake, q.sure, { now: mock ? q.data.now : nowSecs(), transferFee: q.data.transferFee, dropped: q.dropped, ctx: q.combo.ctx });
+      if (fresh.n < 2) return fail({ kind: "few", text: "A combo needs at least 2 open points." });
+      if (fresh.refusal) return fail({ kind: "other", text: comboWhyText(fresh, (u) => `${u}`) ?? "Refresh and try again." });
+      if ((comboMoved(seen, fresh) || seen.key !== fresh.key) && !accept.current) return fail({ kind: "moved", text: PATH_TEXT.moved });
+      accept.current = false;
+
+      if (mock) {
+        setStage("sending");
+        await sleep(MOCK_MS);
+        setStage("placed");
+        return { sig: `mock-combo-${Date.now().toString(36)}`, combo: `mock-combo-${Date.now().toString(36)}`, quote: fresh };
+      }
+
+      const ctx = q.combo.ctx;
+      if (!owner || !wallet.signTransaction || !mint || !tokenProgram || !ctx) return fail({ kind: "other", text: "Connect a wallet to place your combo." });
+      if (balance.data !== undefined && balance.data < fresh.pays) return fail({ kind: "short", text: PATH_TEXT.short });
+      const house = stook.deriveHouse(ctx.house.series), nonce = stook.comboNonce();
+      const open = stook.comboOpenIx({
+        owner, house, series: ctx.house.series, quoteMint: mint, tokenProgram, vault: ctx.house.vault, ownerToken: ataOf(mint, owner, tokenProgram),
+        nonce, stake: fresh.stake, maxGross: stook.grossFor(fresh.stake, q.data.transferFee), minPayout: comboMinPayout(fresh),
+        legs: fresh.open.map((l) => ({ ladder: new PublicKey(l.ladder), lo: l.lo, hi: l.hi })),
+      });
+      const signer: WalletContextState = { ...wallet, signTransaction: async (tx) => { const s = await wallet.signTransaction!(tx); setStage("sending"); return s; } };
+      setStage("wallet");
+      try {
+        const sig = await sendOne(signer, [ensureAta(mint, owner, tokenProgram), open], stook.comboOpenComputeUnits);
+        void qc.invalidateQueries();
+        setStage("placed");
+        return { sig, combo: stook.deriveCombo(house, owner, nonce).toBase58(), quote: fresh };
+      } catch (e) {
+        return fail(errorOf(e, []));
+      }
+    } finally {
+      busy.current = false;
+    }
+  }, [mock, owner, wallet, mint, tokenProgram, balance.data, connection, qc]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** The next send() takes the new odds. */
   const confirmMoved = useCallback(() => { accept.current = true; setErr(null); setStage("idle"); }, []);
   /** A fresh start (a new stroke, another line): old errors leave the screen. Not while a send is out or its fate is unsure. */
@@ -230,7 +295,7 @@ export function usePath(p: {
 
   // "Not enough coin" names the table's coin.
   const errShown = error?.kind === "short" && p.coin ? { ...error, text: `Not enough ${p.coin}` } : error;
-  return { quote, stage, error: errShown, short, sponsored, connected: mock || !!owner, send, confirmMoved, reset, lastError: () => lastError.current };
+  return { quote, combo: comboQ, stage, error: errShown, short, sponsored, connected: mock || !!owner, send, sendCombo, confirmMoved, reset, lastError: () => lastError.current };
 }
 
 export type PathOrder = ReturnType<typeof usePath>;

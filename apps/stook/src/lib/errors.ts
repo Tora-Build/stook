@@ -26,6 +26,7 @@ export const PROGRAM_ERRORS = [
   "HouseBusy", "HouseIdle", "HouseTooSmall", "HouseEpochMissing", "HouseNotEnoughShares", "HouseRoundJoin",
   "ListAnchorInactive", "ListSeedTooSmall", "ListSeedTooLarge", "ListNotPending", "ListRejected", "ListNotYet",
   "HouseStakeLocked", "SeriesNotSeedable", "PostedTooYoung", "HousePaused", "HouseMultiOnly", "HouseInDrain",
+  "ComboNotPot", "ComboBadLegs", "ComboLegLate", "ComboTooBig", "ComboNotWorth", "ComboNotAlone", "ComboWrongAccount", "ComboNotDone", "ComboOpen",
 ] as const;
 export type ProgramError = (typeof PROGRAM_ERRORS)[number];
 
@@ -95,6 +96,15 @@ const PROGRAM: Record<ProgramError, [ErrKind, string]> = {
   HousePaused: ["closed", "The pot lost a fifth of its value. New rounds wait until Stook restarts it."],
   HouseMultiOnly: ["stale", STALE],
   HouseInDrain: ["closed", "The pot is paying out for the day. Try again in an hour."],
+  ComboNotPot: ["closed", "Combos work only on a live Cone pot. Try again when rounds are running."],
+  ComboBadLegs: ["program", "A combo needs 2 to 4 points, one per round, and at least 0.01 coin."],
+  ComboLegLate: ["closed", "A point is too close to its lock. Drop it or wait for the next round."],
+  ComboTooBig: ["small", "The pot is full for combos right now. Try a smaller stake."],
+  ComboNotWorth: ["small", "This line pays too little as a combo. Make the points narrower."],
+  ComboNotAlone: ["program", "Send the combo on its own."],
+  ComboWrongAccount: ["stale", STALE],
+  ComboNotDone: ["closed", "This combo is not done yet. A round is still open."],
+  ComboOpen: ["closed", "The pot waits for open combos to settle. Try again in a few minutes."],
 };
 
 /** Anchor's own errors (100 to 5999): the page is out of date or an account is missing. */

@@ -249,6 +249,41 @@ Health: the bot adds one segment to the health line, for example
 RPC: per tick one price read (CoinGecko answers are cached 20 s), one round
 read and at most one send. About 3 to 6 requests a minute.
 
+## Combos (`src/combo.mjs`)
+
+A combo is one bet on 2 to 4 rounds of one pot. It is an on-chain account
+(`Combo`). Each pot has one `ComboBook` that counts the open combos. Pots are
+devnet only.
+
+What the keeper does:
+
+1. **Settle combos.** Each pass, after the settles and voids, it reads each
+   pot's book. If `open` is above 0, it lists that pot's combos
+   (`getProgramAccounts`, disc at 0, house at 40) and works out each one from
+   its leg rounds:
+   - a settled leg missed: lost (even if later legs are still open);
+   - a leg still open: wait;
+   - a leg voided, no miss: refund;
+   - all legs hit: won.
+
+   For lost, won or refund it sends `combo_settle`. A loss passes no token
+   account. A win or a refund pays the owner's token account; the keeper
+   makes it first if it is missing. A frozen account waits. A failed settle
+   backs off (key `<combo>:combo`) and counts as failing.
+2. **Pass the book.** Every `house_collect_round` carries the pot's
+   `ComboBook` as its last account. The program reads it only on the last
+   live round (the drain) and refuses the drain while a combo is open (6069
+   `ComboOpen`). The program before combos ignores the extra account.
+3. **Wait for the drain.** If the round to collect is the last live one and
+   the book shows open combos, the keeper does not send. It logs
+   `waiting on combos` and tries again next pass. A 6069 refusal is handled
+   the same way. Neither counts as failing.
+
+`COMBO_CRANK=0` turns step 1 off. Otherwise it runs only when the RPC's
+genesis hash is devnet's (`EtWTRABZ...`), and never with
+`FULL_VERIFICATION=1`. `--plan` prints one line per open combo
+(`<combo> combo 3 legs lost`) and sends nothing.
+
 ## Hosted
 
 Runs on the box under systemd (`infra/vps`), as its own devnet wallet

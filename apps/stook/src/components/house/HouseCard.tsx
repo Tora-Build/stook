@@ -11,6 +11,7 @@ import { IcDeposit, IcHouse, IcWithdraw } from "../ui/icons";
 import { MoneySheet, type MoneyTab } from "./MoneySheet";
 import { HouseStats } from "./HouseStats";
 import type { Pool } from "./usePools";
+import "../../web/combo.css";
 
 type Kind = Pool["kind"];
 
@@ -90,6 +91,10 @@ function PoolView({ pool, symbol, anchor, floorsRound, onOpen, onRetry }: { pool
       </div>
       <HouseStats pool={pool} floorsRound={floorsRound} />
       <p className="u-cap">{earned}{rounds}.</p>
+      {pool.combos && <div className="house-combos">
+        <div className="u-row"><div className="u-row-main"><span className="u-row-t">In rounds</span><span className="u-cap">Backing the live rounds now</span></div><span className="u-num">{pool.money(pool.combos.inRounds)}</span></div>
+        <div className="u-row"><div className="u-row-main"><span className="u-row-t">Held for combos</span><span className="u-cap">Set aside to pay open combos if they win</span></div><span className="u-num">{pool.money(pool.combos.held)}</span></div>
+      </div>}
       <div className="house-status">
         <Pill tone={pool.status.tone}>{pool.status.tag}</Pill>
         <span className="u-body">{pool.status.line}</span>

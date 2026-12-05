@@ -135,4 +135,24 @@ pub enum SoothCoreError {
     HouseMultiOnly,
     #[msg("The pot drains once a day: no round may close in the hour after the drain, nor start before the pot has drained")]
     HouseInDrain,
+
+    // ── Cone combos ──────────────────────────────────────────────────────────
+    #[msg("Combos run only on a warmed-up pot with a live round")]
+    ComboNotPot,
+    #[msg("A combo has 2 to 4 legs, each a band of a live round, closes rising, stake at least 0.01 coin")]
+    ComboBadLegs,
+    #[msg("A leg is not tradeable, or is less than 180 seconds before its lock")]
+    ComboLegLate,
+    #[msg("The pot is full for combos right now, or this combo pays too much for it")]
+    ComboTooBig,
+    #[msg("This line pays under 1.1x as a combo")]
+    ComboNotWorth,
+    #[msg("A combo must be the only sooth_core instruction in its transaction, and not called by another program")]
+    ComboNotAlone,
+    #[msg("Account does not belong to this combo or this pot")]
+    ComboWrongAccount,
+    #[msg("A leg of this combo is still open")]
+    ComboNotDone,
+    #[msg("A combo of this pot is still open: settle it before the pot drains")]
+    ComboOpen,
 }

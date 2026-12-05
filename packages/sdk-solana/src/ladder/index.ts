@@ -9,3 +9,4 @@ export * from "./house.js";
 export * from "./listing.js";
 export * from "./pool.js";
 export * from "./posted.js";
+export * from "./combo.js";

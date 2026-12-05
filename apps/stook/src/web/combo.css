@@ -1,0 +1,33 @@
+/* The Cone's combo: the Normal | Combo switch, the combo box in the place
+   sheet, your combos under Your lines, and the pot's combo rows. Kept apart
+   from cone.css. */
+.cone-mode { display: grid; gap: 4px; margin: 0 0 12px; }
+.cone-mode.compact { margin: 0 0 8px; }
+.cone-mode-help { margin: 0; color: var(--ink3); }
+.cone-ps-one { align-self: center; color: var(--ink3); }
+
+.cone-cb { margin: 12px 0 0; padding: 10px 12px; border-radius: 14px; display: grid; gap: 4px; background: var(--card2); font-size: 13px; line-height: 1.4; }
+.cone-cb.ok { background: var(--up-soft); }
+.cone-cb-head { font-size: 15px; color: var(--text); }
+.cone-cb.ok .cone-cb-head { color: var(--up); }
+.cone-cb-gets { color: var(--text); }
+.cone-cb-why { color: var(--down); font-weight: 700; }
+.cone-cb small { font-size: 12px; color: var(--ink3); }
+
+.cone-cbl { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.cone-cbl-row { padding: 10px 12px; border-radius: 14px; background: var(--card2); display: grid; gap: 6px; }
+.cone-cbl-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
+.cone-cbl-st { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); }
+.cone-cbl-st.s-won { color: var(--up); }
+.cone-cbl-st.s-lost { color: var(--down); }
+.cone-cbl-st.s-refunded { color: var(--ink2); }
+.cone-cbl-legs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cone-cbl-legs li { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 8px; border-radius: 13px; font-size: 12px; background: var(--card); color: var(--ink2); }
+.cone-cbl-legs li i { font-style: normal; font-weight: 800; }
+.cone-cbl-legs li.s-hit { color: var(--up); }
+.cone-cbl-legs li.s-miss { color: var(--down); }
+.cone-cbl-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cone-cbl-foot small { font-size: 12px; color: var(--ink3); }
+.cone-cbl-late { margin: 0; color: var(--ink3); }
+
+.house-combos { display: grid; gap: 2px; }

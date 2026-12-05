@@ -3,6 +3,7 @@
 
 #![allow(ambiguous_glob_reexports)]
 
+pub mod combo;
 pub mod house;
 pub mod ladder;
 #[cfg(not(feature = "no-listing"))]
@@ -13,6 +14,7 @@ pub mod listing;
 pub mod protocol;
 pub mod series;
 
+pub use combo::*;
 pub use house::*;
 pub use ladder::*;
 pub use listing::*;

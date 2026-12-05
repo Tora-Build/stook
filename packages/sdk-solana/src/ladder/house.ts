@@ -308,7 +308,8 @@ export function houseCollectIx(r: HouseRefs, cranker: PublicKey, h: Pick<HouseAc
 
 /** Book one finished round of a multi house home. Anyone. The epoch record is
  *  passed only when this is the last live round (the drain) and something is
- *  queued; the tranche's rent goes back to whoever started the round. */
+ *  queued; the tranche's rent goes back to whoever started the round. The
+ *  pot's ComboBook goes last, for the drain guard. */
 export function houseCollectRoundIx(
   r: HouseRefs, cranker: PublicKey, ladder: PublicKey, l: Pick<LadderAccount, "creator">,
   h: Pick<HouseAccount, "liveRounds" | "epoch" | "pendingDeposits" | "pendingWithdrawShares">,
@@ -318,6 +319,9 @@ export function houseCollectRoundIx(
   return ix(r, data("house_collect_round"), [
     signer(cranker), rw(r.house), rw(ladder), rw(deriveLadderTranche(ladder, r.house, 0, programId)), rw(l.creator),
     record ? rw(deriveHouseEpoch(r.house, h.epoch, programId)) : ro(programId), ro(SystemProgram.programId),
+    // The pot's ComboBook, always last: the program reads it only at the drain, to refuse
+    // it while a combo is open (6069 ComboOpen). A program before combos ignores it.
+    ro(find([enc.encode("combo_book"), r.house.toBytes()], programId)),
   ]);
 }
 

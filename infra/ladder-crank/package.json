@@ -11,7 +11,7 @@
     "start": "node src/index.mjs --watch",
     "once": "node src/index.mjs",
     "plan": "node src/index.mjs --plan",
-    "lint": "node --check src/index.mjs && node --check src/rush.mjs && node --check src/gecko.mjs && node --check src/odds.mjs",
+    "lint": "node --check src/index.mjs && node --check src/combo.mjs && node --check src/rush.mjs && node --check src/gecko.mjs && node --check src/odds.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

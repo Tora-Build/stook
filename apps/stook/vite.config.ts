@@ -23,10 +23,6 @@ export default defineConfig({
     "/history": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/leaderboard": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/days": { target: "https://stookstreet.xyz", changeOrigin: true },
-    // The combo: the deployed site serves /combo; a local ledger answers only by the board's path.
-    "/combo": process.env.LEDGER_DEV_URL
-      ? { target: process.env.LEDGER_DEV_URL, changeOrigin: true, rewrite: (p: string) => p.replace(/^\/combo\/status\?/, "/leaderboard?combo=status&").replace(/^\/combo\?/, "/leaderboard?combo=1&") }
-      : { target: "https://stookstreet.xyz", changeOrigin: true },
     "/houses": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/api": { target: process.env.ACTIONS_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/chatter": { target: "https://stookstreet.xyz", changeOrigin: true },
