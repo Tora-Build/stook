@@ -6,6 +6,7 @@ import { City, type CityLayout } from "../City";
 import { short } from "../../lib/format";
 import { coinText, fmtUsd } from "../../lib/usd";
 import { clock } from "../home/Hero";
+import { IcCollect, IcHistory, IcHouse, IcTicket, IcWallet } from "../ui/icons";
 import { coinOfSym, potUsd, type Pot } from "./model";
 
 const FLOORS = 12;
@@ -50,7 +51,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
         <span className="kicker taxi">YOUR DESK</span>
         <h1>{nums && readyUsd !== null && readyUsd > 0 ? <>{own ? "You have" : "This desk has"} <em>{fmtUsd(readyUsd)}</em> to collect</> : nums && nums.calls > 0 ? <>{nums.calls} {nums.calls === 1 ? "call" : "calls"} at work</> : "Your desk"}</h1>
         <div className="yours-acct">
-          <span className={`yours-dot ${account ? "on" : ""}`} aria-hidden="true" />
+          <IcWallet size={18} className="yours-acct-ic" /><span className={`yours-dot ${account ? "on" : ""}`} aria-hidden="true" />
           {account ? <span>{short(account)}</span> : <span>No wallet connected</span>}
           {account && !own && <span className="yours-ro">read only</span>}
         </div>
@@ -64,7 +65,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
       {nums && (
         <div className="wrap yours-tiles">
           <div className={`card yours-tile yours-tile-ready ${nums.ready.size ? "on" : ""}`}>
-            <div className="label">Ready to collect</div>
+            <div className="label yours-tile-k"><IcCollect size={20} />Ready to collect</div>
             <Money pot={nums.ready} rates={rates} empty="$0" />
             <div className="yours-tile-s">{nums.readyRounds ? `from ${nums.readyRounds} finished ${nums.readyRounds === 1 ? "round" : "rounds"}` : "Finished rounds land here"}</div>
             {nums.readyRounds > 0 && (own
@@ -72,24 +73,24 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
               : <button className="btn btn-sm btn-ghost yours-tile-btn" onClick={() => onTab("collect")}>See the slip</button>)}
           </div>
           <button className="card yours-tile yours-tile-link" onClick={() => onTab("calls")}>
-            <div className="label">Open calls</div>
+            <div className="label yours-tile-k"><IcTicket size={20} />Open calls</div>
             <div className="yours-tile-v">{nums.calls}</div>
             <div className="yours-tile-s">{nums.calls === 0 ? "None running" : <>{nums.worth.size ? <>worth <b><MoneyText pot={nums.worth} rates={rates} /></b> now</> : "held to the bell"}{nums.paid.size ? <> · paid <MoneyText pot={nums.paid} rates={rates} /></> : null}</>}</div>
           </button>
           <button className="card yours-tile yours-tile-link" onClick={() => onTab("house")}>
-            <div className="label">In the house</div>
+            <div className="label yours-tile-k"><IcHouse size={20} />In the house</div>
             <Money pot={nums.house} rates={rates} empty="$0" />
             <div className="yours-tile-s">{nums.stakes ? `${nums.stakes} ${nums.stakes === 1 ? "stake" : "stakes"} earning fees` : "Back the house to earn fees"}</div>
           </button>
           {nums.net && nums.net.rounds > 0 ? (
             <button className="card yours-tile yours-tile-link" onClick={() => onTab("history")}>
-              <div className="label">Net, finished rounds</div>
+              <div className="label yours-tile-k"><IcHistory size={20} />Net, finished rounds</div>
               <Money pot={nums.net.pot} rates={rates} empty="$0" signed />
               <div className="yours-tile-s">over {nums.net.rounds} {nums.net.rounds === 1 ? "round" : "rounds"}{nums.net.waiting ? ", with what waits to collect" : ""}</div>
             </button>
           ) : (
             <button className="card yours-tile yours-tile-link" onClick={() => onTab("history")}>
-              <div className="label">History</div>
+              <div className="label yours-tile-k"><IcHistory size={20} />History</div>
               <div className="yours-tile-v dimmer">{nums.net ? "0" : "–"}</div>
               <div className="yours-tile-s">{nums.net ? "No finished rounds yet" : "Loading"}</div>
             </button>

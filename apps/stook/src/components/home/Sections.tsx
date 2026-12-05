@@ -9,6 +9,7 @@ import { nyWhen } from "../../lib/time";
 import type { ListedCoin } from "../../lib/listed";
 import { Seg } from "../ui/Seg";
 import { Loading } from "../ui/Loading";
+import { IcBell, IcChevron, IcHouse } from "../ui/icons";
 import { useHouseSummary } from "./useHouseSummary";
 import { fmtAnchor, type Bell, type StreetRound } from "./useStreet";
 
@@ -61,10 +62,6 @@ function useBells(r: StreetRound): { bells: Bell[]; loading: boolean } {
   return { bells: [...byIndex.values()].sort((x, y) => y.index - x.index).slice(0, 3), loading: !s || ledger.isLoading };
 }
 
-const BellIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true"><g fill="currentColor"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /></g><rect x="7" y="13" width="2" height="2" fill="currentColor" /></svg>
-);
-
 function BellRows({ r }: { r: StreetRound }) {
   const { bells, loading } = useBells(r);
   const dp = r.anchor.dp;
@@ -75,7 +72,7 @@ function BellRows({ r }: { r: StreetRound }) {
         const where = b.lo <= 0 ? `Below ${fmtAnchor(b.hi, dp)}` : !Number.isFinite(b.hi) ? `${fmtAnchor(b.lo, dp)} and up` : `${fmtAnchor(b.lo, dp)} to ${fmtAnchor(b.hi, dp)}`;
         return (
           <div key={b.index} className="u-row">
-            <span className="u-row-ic"><BellIcon /></span>
+            <span className="u-row-ic"><IcBell size={20} /></span>
             <span className="u-row-main">
               <span className="u-row-t">{nyWhen(b.settlesAt, { weekday: "short", month: "short", day: "numeric" })}</span>
               <span className="u-cap">4 PM bell</span>
@@ -99,7 +96,7 @@ export function LastBells({ rounds }: { rounds: StreetRound[] }) {
   return (
     <section className="u-card home-bells" aria-labelledby="home-bells-h">
       <div className="u-card-head">
-        <h2 id="home-bells-h" className="u-h">Last bells</h2>
+        <h2 id="home-bells-h" className="u-h u-h-ic"><span className="u-h-badge" aria-hidden="true"><IcBell size={20} /></span>Last bells</h2>
         <Link className="u-link" to={`${coinPath(r.coin)}#days`}>All days</Link>
       </div>
       {rounds.length > 1 && (
@@ -118,7 +115,7 @@ function HouseRow({ coin }: { coin: Coin }) {
       <span className="u-row-ic"><img src={coin.logo} alt="" /></span>
       <span className="u-row-main"><span className="u-row-t">{coin.symbol} house</span><span className="u-cap">{cap}</span></span>
       {h.perRound && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v">{h.perRound}</span></span>}
-      <span className="u-row-go" aria-hidden="true">›</span>
+      <span className="u-row-go" aria-hidden="true"><IcChevron size={20} /></span>
     </Link>
   );
 }
@@ -128,7 +125,7 @@ export function EarnCard() {
   return (
     <section className="u-card home-earn" aria-labelledby="home-earn-h">
       <div className="u-card-head">
-        <h2 id="home-earn-h" className="u-h">Be the house</h2>
+        <h2 id="home-earn-h" className="u-h u-h-ic"><span className="u-h-badge" aria-hidden="true"><IcHouse size={20} /></span>Be the house</h2>
         <Link className="u-link" to="/earn">Earn</Link>
       </div>
       <p className="u-body">Take the other side of every call. Keep 90% of the fees.</p>

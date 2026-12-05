@@ -13,6 +13,7 @@ import { CONE_TABLES, coneDrain, coneOpen, RUSH } from "../../lib/rush";
 import { nyWhen } from "../../lib/time";
 import { LedRing } from "../LedRing";
 import { Pill, type Tone } from "../ui/Pill";
+import { IcChevron, IcCone, IcFloors, IcInfo, IcPlusCircle } from "../ui/icons";
 import { coneEntry, floorsEntry, GameChooser } from "./TableCard";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
@@ -70,9 +71,10 @@ function NextTable() {
       </Link>
       <div className="hf-games">
         <Link className="u-row hf-game" to="/list">
+          <span className="u-row-ic hf-game-ic"><IcPlusCircle /></span>
           <span className="u-row-main"><span className="u-row-t">Empty seat</span><span className="u-cap">Your coin could sit here</span></span>
           <span className="u-row-v hf-game-v">List a coin</span>
-          <span className="u-row-go" aria-hidden="true">›</span>
+          <span className="u-row-go" aria-hidden="true"><IcChevron size={20} /></span>
         </Link>
       </div>
     </div>
@@ -107,12 +109,13 @@ function coneRow(symbol: string, now: number): Pilled | null {
   return { cap: `Next round ${hm(now - (now % RUSH.periodSecs) + RUSH.periodSecs)} NY`, tone: "now", tag: "Live" };
 }
 
-function GameRow({ name, p, to }: { name: string; p: Pilled; to: string }) {
+function GameRow({ name, kind, p, to }: { name: string; kind: "floors" | "cone"; p: Pilled; to: string }) {
   return (
-    <Link className="u-row hf-game" to={to} aria-label={`${name}. ${p.tag}. ${p.cap}`}>
+    <Link className={`u-row hf-game hf-game-${kind}`} to={to} aria-label={`${name}. ${p.tag}. ${p.cap}`}>
+      <span className="u-row-ic hf-game-ic">{kind === "cone" ? <IcCone /> : <IcFloors />}</span>
       <span className="u-row-main"><span className="u-row-t">{name}</span><span className="u-cap">{p.cap}</span></span>
       <Pill tone={p.tone}>{p.tag}</Pill>
-      <span className="u-row-go" aria-hidden="true">›</span>
+      <span className="u-row-go" aria-hidden="true"><IcChevron size={20} /></span>
     </Link>
   );
 }
@@ -130,7 +133,7 @@ function FloorTable({ r, now, said }: { r: StreetRound; now: number; said: React
   return (
     <div className={`hf-post ${phase === "live" ? "hf-live" : ""}`}>
       <Link className="u-icon hf-info" to={coinPath(c)} aria-label={`${c.symbol} coin page`}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M10 9v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="10" cy="6.2" r="1.1" fill="currentColor" /></svg>
+        <IcInfo />
       </Link>
       <div className="hf-say" aria-hidden="true" />
       <button ref={body} className="hf-table" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}
@@ -145,8 +148,8 @@ function FloorTable({ r, now, said }: { r: StreetRound; now: number; said: React
         <LedRing symbol={c.symbol} usd={cq?.usd} change={cq?.change24h} />
       </button>
       <div className="hf-games">
-        <GameRow name="Floors" p={floorsRow(r, now)} to={floors.to} />
-        {cone && cRow && <GameRow name="The Cone" p={cRow} to={cone.to} />}
+        <GameRow name="Floors" kind="floors" p={floorsRow(r, now)} to={floors.to} />
+        {cone && cRow && <GameRow name="The Cone" kind="cone" p={cRow} to={cone.to} />}
       </div>
       {open && <GameChooser anchor={body.current} name={`${c.symbol} table`} sub={`Calls on ${r.anchor.name}`} floors={floors} cone={cone} onClose={() => setOpen(false)} />}
     </div>

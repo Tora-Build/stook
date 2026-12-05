@@ -427,3 +427,16 @@
 .yours-u-sm { height: 44px; padding: 0 var(--s4); font-size: 15px; }
 .yours-call-foot .yours-u-sm { flex: 1 1 auto; }
 @media (max-width: 639px) { .yours-u-acts .u-btn2 { width: 100%; min-width: 0; } }
+
+/* ── the soft look on Yours ───────────────────────────────────────────── */
+.yours-tile { border-radius: var(--u-r-lg); }
+.yours-tile-k { display: inline-flex; align-items: center; gap: var(--s2); }
+.yours-tile-k svg { flex: none; color: var(--ink2); }
+.yours-tile-ready.on .yours-tile-k svg { color: var(--up); }
+.yours-tabs button svg { flex: none; color: var(--ink3); }
+.yours-tabs button.on svg { color: var(--text); }
+.yours-acct-ic { flex: none; color: var(--ink2); }
+.yours-acct { border: 0; }
+/* a phone: the tabs are a 2 by 2 grid with little room, so the label and
+   its count keep the space and the icon steps out */
+@media (max-width: 640px) { .yours-tabs button svg { display: none; } }

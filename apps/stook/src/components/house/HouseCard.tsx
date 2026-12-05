@@ -7,6 +7,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import type { stook } from "@sooth/sdk-solana";
 import { Empty, Loading, Pill, Seg } from "../ui";
+import { IcDeposit, IcHouse, IcWithdraw } from "../ui/icons";
 import { MoneySheet, type MoneyTab } from "./MoneySheet";
 import { HouseStats } from "./HouseStats";
 import type { Pool } from "./usePools";
@@ -30,8 +31,6 @@ interface Props {
 
 const pctText = (p: number) => (p > 0 && p < 0.1 ? "under 0.1%" : `${p.toFixed(1)}%`);
 
-const InIcon = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
-const OutIcon = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
 
 export function HouseCard(p: Props) {
   const { publicKey } = useWallet();
@@ -49,7 +48,7 @@ export function HouseCard(p: Props) {
   return (
     <section className="u-card house-card" id="house" aria-labelledby="house-h">
       <div className="u-card-head">
-        <h2 id="house-h" className="u-h">House</h2>
+        <h2 id="house-h" className="u-h u-h-ic"><span className="u-h-badge" aria-hidden="true"><IcHouse size={20} /></span>House</h2>
         <span className="u-cap">You keep 90% of the fees</span>
       </div>
       {p.cone && <Seg wide label="Which pool" value={kind} onChange={pick} options={[{ id: "floors", label: "Floors house" }, { id: "cone", label: "Cone pot" }]} />}
@@ -113,8 +112,8 @@ function PoolView({ pool, symbol, anchor, floorsRound, onOpen, onRetry }: { pool
         </div>}
       </div>}
       <div className="u-pair">
-        <button type="button" className="u-btn2" onClick={() => onOpen("in")}><InIcon />Deposit</button>
-        <button type="button" className="u-btn2" onClick={() => onOpen("out")}><OutIcon />Withdraw</button>
+        <button type="button" className="u-btn2" onClick={() => onOpen("in")}><IcDeposit />Deposit</button>
+        <button type="button" className="u-btn2" onClick={() => onOpen("out")}><IcWithdraw />Withdraw</button>
       </div>
       {!floors && <p className="u-cap">The pot can lose. Each round uses 1% of it. New rounds stop if it falls 20% from its peak.</p>}
     </>

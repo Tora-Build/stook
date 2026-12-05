@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
+import { IcArrowDown } from "../ui/icons";
 import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
@@ -102,7 +103,7 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
           </div>
         </div>
         <div className="home-ctas">
-          <a className="u-btn" href="#floor" onClick={toTables}>Pick a table</a>
+          <a className="u-btn" href="#floor" onClick={toTables}>Pick a table<IcArrowDown /></a>
         </div>
       </div>
     </section>

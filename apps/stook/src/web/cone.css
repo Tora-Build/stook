@@ -68,7 +68,7 @@
 .cone-card {
   position: relative; display: flex; flex-direction: column;
   height: clamp(320px, 50svh, 440px);
-  border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden;
+  border: 1px solid var(--line); border-radius: 20px; background: var(--card); overflow: hidden;
   touch-action: pan-y;
 }
 @media (min-width: 1024px) { .cone-card { height: 520px; } }
@@ -329,7 +329,7 @@ body:has(.u-sheet .cone-go) .cone-dock .cone-go { visibility: hidden; }
   .cone-dock-rows { position: static; transform: none; opacity: 1; visibility: visible; transition: none; box-shadow: none; border: 0; border-radius: 0; padding: 0 0 12px; background: transparent; }
   .cone-dock:not(.open) .cone-dock-rows { display: none; }
   .cone-dock-bar { padding: 0; border: 0; background: transparent; }
-  .cone-ticket { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 16px; }
+  .cone-ticket { border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 16px; }
   .cone-seg { background: var(--bg2); }
 }
 
@@ -519,3 +519,15 @@ body:has(.u-sheet .cone-go) .cone-dock .cone-go { visibility: hidden; }
 .cone-loading { width: 160px; }
 .cone-back-pot { margin: 0; }
 .cone-back-pot .u-link { font-size: 13px; color: var(--ink2); }
+
+/* ── the soft look (CSS only; the page's logic is untouched) ──────────── */
+/* Bigger corners and softer edges on the chart box, the ticket and the side
+   cards. In day theme a soft lift takes the place of the hard line. */
+.cone-side > .card, .cone-ticket { border-radius: var(--u-r-lg, 24px); padding: var(--u-pad, 20px); }
+.cone-cell { border-radius: 12px; }
+.cone-seg { border-radius: 14px; }
+.cone-seg button { border-radius: 12px; }
+.cone-ps-chips button { border-radius: var(--u-r-md, 16px); }
+.cone-ps-small, .cone-ps-combo, .cone-empty, .cone-yl { border-radius: 14px; }
+.cone-go { box-shadow: none; border-radius: var(--u-r-md, 16px); }
+:root[data-theme="day"] .cone-side > .card, :root[data-theme="day"] .cone-ticket { border-color: transparent; box-shadow: var(--u-shadow); }

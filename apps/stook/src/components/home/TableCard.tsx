@@ -10,6 +10,7 @@ import { coinPath, type Coin } from "../../lib/coins";
 import { CONE_TABLES, coneDrain, coneOpen, conePath, RUSH } from "../../lib/rush";
 import { nyWhen } from "../../lib/time";
 import { clock } from "./Hero";
+import { IcChevron, IcClose, IcCone, IcFloors } from "../ui/icons";
 import { closeDay, closeHour } from "./closeDay";
 import { phaseOf, type StreetRound } from "./useStreet";
 
@@ -59,7 +60,7 @@ export function GameButton({ kind, e, short, onPick }: { kind: "floors" | "cone"
   const name = short ? e.title.split(":")[0] : e.title;
   return (
     <Link to={e.to} className={`gc-btn gc-${kind} ${e.live ? "gc-on" : ""}`} aria-label={`${e.title}. ${e.state}`} onClick={onPick}>
-      <span className="gc-btn-k">{name}</span>
+      <span className="gc-btn-k">{kind === "cone" ? <IcCone size={20} /> : <IcFloors size={20} />}{name}</span>
       <span className="gc-btn-s"><i aria-hidden="true" />{e.state}</span>
     </Link>
   );
@@ -135,7 +136,7 @@ export function GameChooser({ anchor, name, sub, floors, cone, onClose }: { anch
             <h3 id={id}>{name}</h3>
             {sub && <p>{sub}</p>}
           </div>
-          <button className="gc-x" onClick={onClose} aria-label="Close">×</button>
+          <button className="gc-x" onClick={onClose} aria-label="Close"><IcClose size={20} /></button>
         </div>
         <p className="gc-choose-q">How do you want to play?</p>
         <div className="gc-choose">
@@ -157,7 +158,7 @@ export function TableCard({ coin, anchorName, floors, cone }: { coin: Coin; anch
       <button ref={body} className="gc-body" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
         <span className="gc-logos" aria-hidden="true"><img src={coin.anchor.logo} alt="" /><img src={coin.logo} alt="" /></span>
         <span className="gc-id"><b>{coin.symbol} table</b><span>Calls on {anchorName}, paid in {coin.symbol}</span></span>
-        <span className="gc-go" aria-hidden="true">Play ›</span>
+        <span className="gc-go" aria-hidden="true">Play<IcChevron size={18} /></span>
       </button>
       <nav className="gc-tabs" aria-label="This table">
         <GameButton kind="floors" e={floors} />

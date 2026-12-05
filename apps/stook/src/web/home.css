@@ -494,3 +494,30 @@
 .earn-size { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; color: var(--text); margin-bottom: var(--s3); }
 .earn-tile .u-stats { padding-top: var(--s3); border-top: 1px solid var(--line); }
 .ss-main > .page.earn > p.earn-risk { margin: var(--s2) 0 0; font-size: 13px; line-height: 18px; color: var(--ink3); }
+
+/* ── the soft look on Main Street ─────────────────────────────────────── */
+/* the room's table cards: big corners; each game row has its icon in a chip */
+.hf-post { border-radius: var(--u-r-lg); }
+.hf .hf-game { border-radius: var(--u-r-md); padding: var(--s3); min-height: 64px; }
+.hf .hf-game-ic { width: 40px; height: 40px; background: #0d1528; color: #a9b4cc; }
+.hf .hf-game-cone .hf-game-ic { color: #62d0ff; }
+.hf .hf-game:hover .hf-game-ic { color: #f5eedb; }
+.hf .hf-game-cone:hover .hf-game-ic { color: #62d0ff; }
+.hf-info svg { width: 22px; height: 22px; }
+
+/* the game buttons (the chooser): flat soft tiles, the game's icon by its name */
+.gc-btn { border: 0; border-radius: var(--u-r-md); background: var(--u-ic-bg); gap: 6px; padding: 12px 14px; }
+.gc-btn:hover { background: color-mix(in srgb, var(--u-ic-bg) 85%, var(--text)); }
+.gc-cone:hover { background: color-mix(in srgb, var(--u-ic-bg) 85%, var(--now)); }
+.gc-btn-k { display: flex; align-items: center; gap: var(--s2); font-weight: 700; }
+.gc-btn-k svg { flex: none; color: var(--ink2); }
+.gc-cone .gc-btn-k svg { color: var(--now); }
+:root[data-theme="day"] .gc-btn { background: var(--u-ic-bg); }
+.gc-pop, .gc-sheet { border: 0; box-shadow: var(--u-shadow-pop); }
+.gc-pop { border-radius: var(--u-r-lg); padding: var(--u-pad); }
+.gc-sheet { border-radius: var(--u-r-xl) var(--u-r-xl) 0 0; }
+.gc-x { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: var(--u-ic-bg); }
+.gc-go { display: inline-flex; align-items: center; gap: 2px; }
+
+/* the hero's main button: its arrow sits after the words */
+.home-ctas .u-btn svg { width: 20px; height: 20px; }

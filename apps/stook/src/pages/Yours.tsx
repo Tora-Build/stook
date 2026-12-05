@@ -3,7 +3,7 @@
 // in the house, and every round they ever played. Amounts stay in each
 // round's own coin; dollars are an estimate at today's price, used to add
 // coins up, never sent anywhere.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
@@ -15,6 +15,7 @@ import { collectPlan, collectTxs } from "../lib/collect";
 import { EVERY_COIN, anchorOf, coinByMint } from "../lib/coins";
 import { useUsdRates } from "../lib/usd";
 import { Title } from "../components/Title";
+import { IcCollect, IcHistory, IcHouse, IcTicket } from "../components/ui/icons";
 import { History } from "../components/History";
 import { TelegramBell } from "../components/TelegramBell";
 import { YoursHero, type HeroNums } from "../components/yours/YoursHero";
@@ -161,6 +162,7 @@ export function Yours() {
   const houseStakes = stakes.filter((s) => pass(s.coin.symbol));
   const houseCount = stakes.length + running.filter((h) => h.tranches.length).length;
   const count: Record<Tab, number | null> = { calls: calls.length + liveLines.length, collect: dailyFinished.length + readyLines.length, house: houseCount, history: totals.data?.rounds ?? null };
+  const ICON: Record<Tab, ReactNode> = { calls: <IcTicket size={20} />, collect: <IcCollect size={20} />, house: <IcHouse size={20} />, history: <IcHistory size={20} /> };
   const LABEL: Record<Tab, string> = { calls: "Calls and lines", collect: "Ready to collect", house: "In the house", history: "History" };
 
   const empty = publicKey && !holdings.isLoading && !holdings.isError && rounds.length === 0 && stakes.length === 0 && !stakesQ.isLoading;
@@ -179,7 +181,7 @@ export function Yours() {
               <div className="yours-tabs" role="tablist" aria-label="Your desk">
                 {TABS.map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-                    {LABEL[t]}{count[t] ? <span className={`yours-count ${t === "collect" ? "yours-count-up" : ""}`}>{count[t]}</span> : null}
+                    {ICON[t]}{LABEL[t]}{count[t] ? <span className={`yours-count ${t === "collect" ? "yours-count-up" : ""}`}>{count[t]}</span> : null}
                   </button>
                 ))}
               </div>

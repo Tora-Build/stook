@@ -244,3 +244,83 @@ a.u-row:hover .u-row-go, button.u-row:hover .u-row-go { color: var(--text); }
 .ss-main > .page .sign { color: var(--ink3); }
 .u-pill[data-tone="taxi"]::before { background: var(--ink2); }
 .u-pill[data-tone="live"]::before { background: var(--text); }
+
+/* ── the soft look ────────────────────────────────────────────────────────
+   A calm wallet style: one icon set (components/ui/icons.tsx), soft flat
+   cards with big corners, more room inside them, one accent (the taxi gold)
+   for the main action and the selected tab, big clear numbers, quiet second
+   lines. The pixel city, the traders, the logo and the hero clock keep
+   their pixel look. The card rules here are plain class rules, so a part's
+   own state rule (a lit tile, a picked chip) still wins. */
+:root {
+  --u-r-sm: 10px; --u-r-md: 16px; --u-r-lg: 24px; --u-r-xl: 28px;
+  --r-md: 18px; --r-sm: 14px;
+  --u-accent: var(--taxi);
+  --u-accent-soft: var(--taxi-soft);
+  --u-on-accent: var(--on-taxi);
+  --u-ic-bg: var(--card2);
+  --u-shadow: none;
+  --u-shadow-pop: 0 24px 64px rgba(0, 0, 0, .45);
+  --u-pad: 20px;
+  --u-pad-lg: 28px;
+}
+:root[data-theme="day"] {
+  --u-ic-bg: #f3efe4;
+  --u-shadow: 0 1px 2px rgba(16, 26, 46, .04), 0 8px 24px rgba(16, 26, 46, .06);
+  --u-shadow-pop: 0 24px 64px rgba(16, 26, 46, .16);
+}
+
+/* cards: no hard line, a soft lift in day, big corners, more room */
+.u-card { border-radius: var(--u-r-lg); padding: var(--u-pad); box-shadow: var(--u-shadow); }
+:root[data-theme="day"] .u-card { border: 0; }
+@media (min-width: 1024px) { .u-card { padding: var(--u-pad-lg); } }
+.u-card .u-card { box-shadow: none; }
+.card { border-color: transparent; border-radius: var(--u-r-lg); box-shadow: var(--u-shadow); }
+.card:hover { border-color: transparent; box-shadow: var(--u-shadow); }
+a.card:hover, .card.link:hover { border-color: var(--line); }
+
+/* buttons: flat and round, no 3D ledge */
+.btn, .btn-sm { box-shadow: none; border-radius: var(--u-r-md); }
+.btn:active:not(:disabled) { transform: scale(.98); box-shadow: none; }
+.u-btn { background: var(--u-accent); color: var(--u-on-accent); }
+.u-btn svg, .u-btn2 svg { width: 20px; height: 20px; }
+.u-btn2 { border-radius: var(--u-r-md); }
+@media (prefers-reduced-motion: reduce) { .btn:active:not(:disabled) { transform: none; } }
+
+/* rows: the icon sits in a soft round chip */
+.u-row { gap: var(--s3); }
+.u-row-ic { width: 40px; height: 40px; background: var(--u-ic-bg); color: var(--ink2); }
+.u-row-ic svg { width: 20px; height: 20px; }
+.u-row-go { display: inline-flex; align-items: center; }
+.u-row-go svg { width: 20px; height: 20px; display: block; }
+
+/* a card title with its icon in a soft badge */
+.u-h-ic { display: inline-flex; align-items: center; gap: var(--s3); }
+.u-h-badge { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: none; border-radius: 12px; background: var(--u-accent-soft); color: var(--text); }
+.u-h-badge svg { width: 20px; height: 20px; }
+
+/* the switch, pill and sheet */
+.u-seg { background: var(--u-ic-bg); }
+.u-pill { height: 26px; padding: 0 10px; font-weight: 600; }
+.u-sheet { border-radius: var(--u-r-xl) var(--u-r-xl) 0 0; box-shadow: var(--u-shadow-pop); }
+:root[data-theme="day"] .u-sheet { border: 0; }
+@media (min-width: 1024px) { .u-sheet { border-radius: var(--u-r-xl); } }
+
+/* big clear numbers */
+.u-display { font-weight: 600; letter-spacing: -.03em; }
+
+/* the tab bar: the picked tab gets a soft gold pill behind its icon */
+@media (max-width: 767px) {
+  .u-tabbar { border-top: 0; box-shadow: 0 -1px 0 var(--line); }
+  :root[data-theme="day"] .u-tabbar { box-shadow: 0 -1px 0 var(--line), 0 -4px 16px rgba(16, 26, 46, .05); }
+}
+.u-tab-ic { width: 60px; height: 32px; }
+.u-tab-ic svg { width: 24px; height: 24px; }
+.u-tab[aria-current="page"] .u-tab-ic, :root[data-theme="day"] .u-tab[aria-current="page"] .u-tab-ic { background: var(--u-accent-soft); color: var(--text); }
+
+/* the More sheet: rows in soft cards, icons in round chips */
+.u-more { gap: var(--s4); }
+.u-more .u-card { border-radius: var(--u-r-lg); box-shadow: none; }
+.u-more .u-row-ic { width: 40px; height: 40px; }
+.u-more .u-ic-cone { color: var(--now); }
+.u-icon svg { width: 22px; height: 22px; }
