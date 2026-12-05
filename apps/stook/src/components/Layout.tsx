@@ -17,19 +17,20 @@ export function Layout() {
   // A hash in the address scrolls to that section once the page has rendered it.
   useEffect(() => { if (!location.hash) return; const t = setTimeout(() => document.querySelector(location.hash)?.scrollIntoView({ block: "start" }), 150); return () => clearTimeout(t); }, [location]);
   const on = (yes: boolean) => ({ className: yes ? "on" : "" });
-  // On a narrow phone the nav may still scroll: a fade at its right edge says so.
-  const nav = useRef<HTMLElement>(null);
-  const [more, setMore] = useState(false);
-  useEffect(() => {
-    const el = nav.current;
-    if (!el) return;
-    const check = () => setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
-    check();
-    el.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => { el.removeEventListener("scroll", check); window.removeEventListener("resize", check); };
-  }, []);
   const label = (long: string, short: string) => <><span className="ss-l-long">{long}</span><span className="ss-l-short" aria-hidden="true">{short}</span></>;
+  // On a phone, Board and How sit behind "More", so the nav never scrolls.
+  const [more, setMore] = useState(false);
+  const moreBox = useRef<HTMLDivElement>(null);
+  useEffect(() => setMore(false), [path]);
+  useEffect(() => {
+    if (!more) return;
+    const away = (e: PointerEvent) => { if (!moreBox.current?.contains(e.target as Node)) setMore(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setMore(false); moreBox.current?.querySelector<HTMLElement>("button")?.focus(); } };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [more]);
+  const inMore = path === "/board" || path === "/how" || path === "/list";
   return (
     <div className="app ss-app">
       <header className="ss-head">
@@ -37,14 +38,24 @@ export function Layout() {
           <img src="/stook-coin.svg" alt="" width={36} height={36} />
           <span className="pix">STOOK ST.</span>
         </Link>
-        <nav ref={nav} className={`ss-links ${more ? "ss-links-more" : ""}`} aria-label="Main">
+        <nav className="ss-links" aria-label="Main">
           <NavLink to="/" end {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Street</NavLink>
           <NavLink to="/cone" {...on(path === "/cone")} aria-label="The Cone">{label("The Cone", "Cone")}</NavLink>
+          <NavLink to="/earn" {...on(path === "/earn" || path.startsWith("/c/"))}>Earn</NavLink>
           <NavLink to="/yours" {...on(path === "/yours")}>Yours</NavLink>
-          <Link to="/#house" {...on(path.startsWith("/c/"))}>Earn</Link>
-          <NavLink to="/board" {...on(path === "/board")}>Board</NavLink>
-          {SHOW_LISTED && <NavLink to="/list" {...on(path === "/list")}>List a coin</NavLink>}
-          <NavLink to="/how" className={path === "/how" ? "on ss-how-link" : "ss-how-link"} aria-label="How it works">{label("How it works", "How")}</NavLink>
+          <NavLink to="/board" className={`ss-wide ${path === "/board" ? "on" : ""}`}>Board</NavLink>
+          {SHOW_LISTED && <NavLink to="/list" className={`ss-wide ${path === "/list" ? "on" : ""}`}>List a coin</NavLink>}
+          <NavLink to="/how" className={`ss-wide ss-how-link ${path === "/how" ? "on" : ""}`} aria-label="How it works">{label("How it works", "How")}</NavLink>
+          <div className="ss-more" ref={moreBox}>
+            <button type="button" className={inMore ? "on" : ""} aria-expanded={more} aria-haspopup="true" onClick={() => setMore((m) => !m)}>More</button>
+            {more && (
+              <div className="ss-more-pop">
+                <Link to="/board" aria-current={path === "/board" ? "page" : undefined}>Board</Link>
+                {SHOW_LISTED && <Link to="/list" aria-current={path === "/list" ? "page" : undefined}>List a coin</Link>}
+                <Link to="/how" aria-current={path === "/how" ? "page" : undefined}>How it works</Link>
+              </div>
+            )}
+          </div>
         </nav>
         <div className="ss-right">
           <Link to="/how" className={`ss-pill ss-how ${path === "/how" ? "on" : ""}`}>How it works</Link>
@@ -69,7 +80,7 @@ export function Layout() {
           </div>
           <div>
             <h2>Earn</h2>
-            <Link to="/#house">Be the house</Link>
+            <Link to="/earn">Be the house</Link>
             {COINS.map((c) => <Link key={c.symbol} to={coinPath(c)}>{c.symbol} coin page</Link>)}
             {SHOW_LISTED && <Link to="/list">List a coin</Link>}
           </div>

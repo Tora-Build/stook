@@ -11,7 +11,8 @@ import { useRush, type HeldCall, type RushData } from "../hooks/useRush";
 import { useHoldings, useSeries } from "../hooks/useChain";
 import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
 import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, type ConeTable } from "../lib/rush";
-import { coinBySymbol, keyOf, mintOf as mintOfCoin } from "../lib/coins";
+import { coinBySymbol, coinPath, keyOf, mintOf as mintOfCoin } from "../lib/coins";
+import { Loading } from "../components/ui";
 import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, type RushRound } from "../lib/rushGrid";
 import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
@@ -731,7 +732,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
                   </div>
                 </div>
               )}
-              {loading && <p className="cone-loading">Reading the market…</p>}
+              {loading && <div className="cone-loading"><Loading rows={2} /></div>}
               {active && score?.perfect && !drafting && (!replay || replay.done) && <p className="cone-perfect pix" aria-hidden="true">PERFECT LINE</p>}
               {replay?.done && score && !replay.still && <p className="cone-score pix" aria-hidden="true">{score.hits}/{score.of}</p>}
               {replay?.still && active && (
@@ -746,8 +747,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
           <Readout ref={readoutRef} cells={cells} selected={selected} onSelect={setSelected} onStep={stepNode} onAdd={addAt} />
           {/* The key sits right under the cells, not after the side panel. */}
           <footer className="cone-foot">
-            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Cyan: your line. <i className="k-cream" />Cream: the real price.{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
+            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Cyan: your line.{history.length > 1 && <> <i className="k-cream" />Cream: the real price.</>}{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
             {table.coin && <p className="cone-other-game">Prefer one call a day? <Link to={`/call/${keyOf(table.coin)}`}>Pick a floor ›</Link></p>}
+            {table.coin && <p className="cone-back-pot"><Link className="u-link" to={`${coinPath(table.coin)}?pot=cone#house`}>Back this pot</Link></p>}
             <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
           </footer>
         </div>

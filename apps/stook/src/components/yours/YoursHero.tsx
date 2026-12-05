@@ -57,7 +57,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
       </div>
 
       {!nums && loading && (
-        <div className="wrap yours-tiles" aria-busy="true" aria-label="Reading the books">
+        <div className="wrap yours-tiles" aria-busy="true" aria-label="Loading">
           {[0, 1, 2, 3].map((i) => <div key={i} className="card yours-tile yours-tile-skel"><i /><i /><i /></div>)}
         </div>
       )}
@@ -91,7 +91,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
             <button className="card yours-tile yours-tile-link" onClick={() => onTab("history")}>
               <div className="label">History</div>
               <div className="yours-tile-v dimmer">{nums.net ? "0" : "–"}</div>
-              <div className="yours-tile-s">{nums.net ? "No finished rounds yet" : "Reading the ledger"}</div>
+              <div className="yours-tile-s">{nums.net ? "No finished rounds yet" : "Loading"}</div>
             </button>
           )}
         </div>
@@ -109,7 +109,7 @@ function Money({ pot, rates, empty, signed }: { pot: Pot; rates: Record<string, 
   if (!rows.length) return <div className="yours-tile-v dimmer">{empty}</div>;
   return <>
     <div className={`yours-tile-v ${tone}`}>{usd !== null ? `${signed && usd > 0 ? "+" : ""}${fmtUsd(usd)}` : <MoneyText pot={pot} rates={rates} signed={signed} />}</div>
-    {rows.length > 1 && <div className="yours-chips">{rows.map(([s, x]) => { const c = coinOfSym(s); return <span key={s} className={`yours-chip ${signed ? (x.v > 0n ? "up" : "down") : ""}`} title={`$${s}`}>{c && <img src={c.logo} alt={`$${s}`} />}{signed && x.v > 0n ? "+" : ""}{coinText(x.v, x.dec, "").trim()}</span>; })}</div>}
+    {rows.length > 1 && <div className="yours-chips">{rows.map(([s, x]) => { const c = coinOfSym(s); return <span key={s} className={`yours-chip ${signed ? (x.v > 0n ? "up" : "down") : ""}`} title={s}>{c && <img src={c.logo} alt={s} />}{signed && x.v > 0n ? "+" : ""}{coinText(x.v, x.dec, "").trim()}</span>; })}</div>}
   </>;
 }
 
@@ -117,5 +117,5 @@ function MoneyText({ pot, rates, signed }: { pot: Pot; rates: Record<string, num
   const usd = potUsd(pot, rates);
   if (usd !== null) return <>{signed && usd > 0 ? "+" : ""}{fmtUsd(usd)}</>;
   const rows = [...pot.entries()];
-  return <>{rows.map(([s, x]) => `${signed && x.v > 0n ? "+" : ""}${coinText(x.v, x.dec, `$${s}`)}`).join(" + ")}</>;
+  return <>{rows.map(([s, x]) => `${signed && x.v > 0n ? "+" : ""}${coinText(x.v, x.dec, s)}`).join(" + ")}</>;
 }

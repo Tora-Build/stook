@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
-import { nyAt, nyDate } from "../../lib/time";
+import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
 const FLOORS = 18, MID = 9, BAND: [number, number] = [7, 11];
@@ -33,9 +33,14 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
   const bellAt = l ? Number(l.settlesAt) : round?.closesAt ?? nextBell(now);
 
   // The clock counts to the next thing that happens to this round.
-  const [until, what] = phase === "live" ? [Number(l!.locksAt), "left to call"]
-    : phase === "opening" ? [Number(l!.opensAt), "until it opens"]
-    : [bellAt, "to the bell"];
+  const [until, what] = phase === "live" ? [Number(l!.locksAt), "Calls close in"]
+    : phase === "opening" ? [Number(l!.opensAt), "Calls open in"]
+    : [bellAt, "Bell in"];
+  // "The bell rings at 4 PM NY (1:00 AM your time)": the local time only when it differs.
+  const nyBell = nyWhen(bellAt, { hour: "numeric", minute: "2-digit" }).replace(":00", "");
+  const myBell = new Date(bellAt * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const sameZone = new Date(bellAt * 1000).toLocaleTimeString("en-US", { timeZone: "America/New_York" }) === new Date(bellAt * 1000).toLocaleTimeString("en-US");
+  const bellLine = `The bell rings at ${nyBell} NY${sameZone ? "" : ` (${myBell} your time)`}`;
   const toTables = (e: React.MouseEvent) => {
     const el = document.getElementById("floor");
     if (!el) return;
@@ -90,13 +95,14 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
               {typeof q.change24h === "number" && <small className={q.change24h >= 0 ? "up" : "down"}>{fmtChange(q.change24h, 1)}</small>}
             </div>
           ) : round ? <div className="home-price home-price-wait">…</div> : null}
-          <div className="home-cd" role="timer" aria-label={`${clock(until - now)} ${what}`}>
-            <span className="count">{clock(until - now)}</span>
+          <div className="home-cd" role="timer" aria-label={`${what} ${clock(until - now)}. ${bellLine}`}>
             <span className="home-cd-k">{what}</span>
+            <span className="count num">{clock(until - now)}</span>
+            <span className="u-cap">{bellLine}</span>
           </div>
         </div>
         <div className="home-ctas">
-          <a className="btn" href="#floor" onClick={toTables}>Pick a table <span aria-hidden="true">↓</span></a>
+          <a className="u-btn" href="#floor" onClick={toTables}>Pick a table</a>
         </div>
       </div>
     </section>

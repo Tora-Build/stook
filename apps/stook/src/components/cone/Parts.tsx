@@ -2,6 +2,7 @@
 // result, Ghost Race and how it works.
 import { forwardRef, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ConnectWallet } from "../ConnectWallet";
+import { Loading } from "../ui";
 import { hm, mmss, money, multText, rangeText, ghostSoFar, type GhostLine, type LegResult } from "./model";
 import type { SureName } from "./pathApi";
 
@@ -37,6 +38,10 @@ export interface CellView {
 
 /** One cell per gate, in the chart's order. On a wide screen the page moves each cell under its gate (`--cx`). */
 export const Readout = forwardRef<HTMLDivElement, { cells: CellView[]; selected: number | null; onSelect(i: number | null): void; onStep(i: number, d: number): void; onAdd?(i: number): void }>(function Readout(p, ref) {
+  // Before a line exists every cell would read "draw here": show nothing, the chart says it.
+  // A gate that is already closing holds no point either, so it counts as empty here.
+  const idle = p.cells.length > 0 && p.cells.every((c) => (c.kind === "empty" && !c.add) || c.kind === "closing");
+  if (idle) return <div className="cone-readout cone-readout-idle" ref={ref} aria-hidden="true" />;
   return (
     <div className="cone-readout" role="group" aria-label={`Your ${p.cells.length} points`} ref={ref}>
       {p.cells.map((c, i) => {
@@ -132,11 +137,13 @@ export function Dock(p: DockProps) {
     const el = box.current, page = el?.closest<HTMLElement>(".cone");
     const rows = el?.querySelector<HTMLElement>(".cone-dock-rows"), bar = el?.querySelector<HTMLElement>(".cone-dock-bar");
     if (!page || !rows || !bar) return;
-    const set = () => page.style.setProperty("--dock-h", `${Math.ceil((open ? rows.offsetHeight : 0) + bar.offsetHeight)}px`);
+    // The root gets it too, so the site footer under the page can clear the fixed bar.
+    const root = document.documentElement;
+    const set = () => { const h = `${Math.ceil((open ? rows.offsetHeight : 0) + bar.offsetHeight)}px`; page.style.setProperty("--dock-h", h); root.style.setProperty("--cone-dock-h", h); };
     set();
     const ro = new ResizeObserver(set);
     ro.observe(rows); ro.observe(bar);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); root.style.removeProperty("--cone-dock-h"); };
   }, [open]);
   return (
     <div className={`cone-dock ${open ? "open" : ""} m-${p.mode}`} ref={box}>
@@ -179,8 +186,9 @@ export function Dock(p: DockProps) {
       <div className="cone-dock-bar">
         {p.mode === "empty" && <p className="cone-dock-empty">Swipe from the white dot, through the gold cone. Your four points and their odds show here.</p>}
         {p.note && <p className="cone-note">{p.note}</p>}
-        {p.button.connect ? <div className="cone-connect"><ConnectWallet>{p.button.text}</ConnectWallet></div>
-          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" || p.mode === "result" ? "btn-ghost" : ""} ${p.mode === "empty" ? "idle" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
+        {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p>
+          : p.button.connect ? <div className="cone-connect"><ConnectWallet>{p.button.text}</ConnectWallet></div>
+          : <button type="button" className={`btn btn-block cone-go ${p.button.tone === "warn" ? "warn" : ""} ${p.mode === "placed" || p.mode === "result" ? "btn-ghost" : ""}`} disabled={p.button.disabled} onClick={p.button.onClick}>{p.button.text}</button>}
       </div>
     </div>
   );
@@ -240,7 +248,7 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
     <section className="cone-ghosts card" aria-labelledby="cone-ghosts-t">
       <div className="cone-card-head"><h2 id="cone-ghosts-t">Ghost Race</h2>{p.practice && <span className="cone-pill">Practice</span>}</div>
       <p className="cone-sub">{p.practice ? "Made-up lines from the past hour. Race one to copy its shape." : "The best lines of the past hour. Race one to copy its shape."}</p>
-      {p.ghosts === null ? <p className="cone-dim">Reading the lines…</p>
+      {p.ghosts === null ? <Loading rows={3} />
         : <ol className="cone-ghost-list" ref={box}>
             {rows.map((r) => (
               <li key={r.id} data-id={r.id} className={`${r.you ? "you" : ""} ${r.id === leader && p.racing ? "lead" : ""}`}>

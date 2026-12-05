@@ -112,14 +112,14 @@ export function WallCalendar(p: Props) {
             <>
               <div className="hc-top"><span className="hc-num">{d}</span>{tagText && <span className={`hc-tag ${tagTone}`}>{tagText}</span>}</div>
               <div className="hc-mid">
-                {stamped === "passed" && <span className="hc-sub hc-none">no round</span>}
-                {goneLanded && <><b className="num">{fmtPrice(goneLanded[0], gone!.expo ?? -8, p.dp)}</b><span className="hc-sub">landed</span></>}
-                {l && landed && <><b className="num">{fmtPrice(landed[0], l.p0Expo, p.dp)}</b><span className="hc-sub">landed</span></>}
-                {l && !landed && <><b className="num" title={coinText(l.depositTotal, l.decimals, p.coinSymbol)}>{fmtCompact(l.depositTotal, l.decimals)}</b><span className="hc-sub">{l.curveSeq.toString()} trades</span></>}
-                {!l && !past && !early && !learning && !paused && (p.house === false ? <span className="hc-fund">+ Fund it</span> : p.house && index === houseNext && <span className="hc-sub">the house opens it next</span>)}
-                {early && p.house === false && <span className="hc-sub" title="A day can be funded up to 31 days ahead.">funding opens {nyWhen(terms.fundableFrom, { month: "short", day: "numeric" })}</span>}
-                {learning && <span className="hc-sub" title="The coin is still learning how its price moves. This day locks before it has learned enough, so its round could not open.">too soon to open</span>}
-                {paused && <span className="hc-sub">paused</span>}
+                {stamped === "passed" && <span className="hc-sub hc-none">No round</span>}
+                {goneLanded && <><span className="hc-sub">Landed</span><b className="num">{fmtPrice(goneLanded[0], gone!.expo ?? -8, p.dp)}</b></>}
+                {l && landed && <><span className="hc-sub">Landed</span><b className="num">{fmtPrice(landed[0], l.p0Expo, p.dp)}</b></>}
+                {l && !landed && <><span className="hc-sub">Pool</span><b className="num" title={coinText(l.depositTotal, l.decimals, p.coinSymbol)}>{fmtCompact(l.depositTotal, l.decimals)}<span className="hc-unit"> {p.coinSymbol}</span></b></>}
+                {!l && !past && !early && !learning && !paused && (p.house === false ? <span className="hc-fund">Start</span> : p.house && index === houseNext && <span className="hc-sub">Opens next</span>)}
+                {early && p.house === false && <span className="hc-sub" title="A day can be funded up to 31 days ahead.">Opens {nyWhen(terms.fundableFrom, { month: "short", day: "numeric" })}</span>}
+                {learning && <span className="hc-sub" title="The coin is still learning how its price moves. This day locks before it has learned enough, so its round could not open.">Too soon</span>}
+                {paused && <span className="hc-sub">Paused</span>}
               </div>
               {(closesIn || heldText) && <div className="hc-foot">
                 {closesIn && <span className="hc-left">closes in {closesIn.replace(/ (d|h|min)\b/g, "$1")}</span>}

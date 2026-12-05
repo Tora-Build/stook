@@ -33,7 +33,7 @@ export function floorsEntry(coin: Coin, r: StreetRound | undefined, now: number)
   const l = r?.round?.ladder;
   const closesAt = l ? Number(l.settlesAt) : r?.closesAt ?? null;
   const title = closesAt ? `Floors: ${closeDay(closesAt, now)} ${closeHour(closesAt)} close` : "Floors: the 4 PM close";
-  const to = r?.round ? `/m/${r.round.pubkey.toBase58()}` : `${coinPath(coin)}#calendar`;
+  const to = r?.round ? `/m/${r.round.pubkey.toBase58()}` : `${coinPath(coin)}#days`;
   const state = phase === "live" ? `${clock(Number(l!.locksAt) - now)} left to call`
     : phase === "locked" ? `Calls closed. Bell at ${hm(l!.settlesAt)}`
     : phase === "opening" ? `Opens ${hm(l!.opensAt)}`
@@ -148,8 +148,7 @@ export function GameChooser({ anchor, name, sub, floors, cone, onClose }: { anch
   );
 }
 
-/** A table's own card (top of its coin page): the coin, then the tab row
- *  Floors | The Cone | Earn. Earn is the page you are on. */
+/** A table's own card: the coin, then its two games, Floors and The Cone. */
 export function TableCard({ coin, anchorName, floors, cone }: { coin: Coin; anchorName: string; floors: Entry; cone: Entry | null }) {
   const [open, setOpen] = useState(false);
   const body = useRef<HTMLButtonElement>(null);
@@ -163,10 +162,6 @@ export function TableCard({ coin, anchorName, floors, cone }: { coin: Coin; anch
       <nav className="gc-tabs" aria-label="This table">
         <GameButton kind="floors" e={floors} />
         {cone && <GameButton kind="cone" e={cone} />}
-        <a href="#house" className="gc-btn gc-earn" aria-current="page">
-          <span className="gc-btn-k">Earn</span>
-          <span className="gc-btn-s"><i aria-hidden="true" />Back a house, keep 90% of fees</span>
-        </a>
       </nav>
       {open && <GameChooser anchor={body.current} name={`${coin.symbol} table`} sub={`Calls on ${anchorName}`} floors={floors} cone={cone} onClose={() => setOpen(false)} />}
     </section>

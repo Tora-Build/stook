@@ -5,10 +5,10 @@
 // all-coins board by season points, week by week to the Friday bell. The
 // houses are read from chain. The parts live in components/board/; the
 // styles in web/board.css.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { COINS, anchorOf, coinPath, isDevnet, keyOf, type Coin } from "../lib/coins";
+import { COINS, anchorOf, isDevnet, keyOf, type Coin } from "../lib/coins";
 import { fmtUsd, toUsd, useUsdRates } from "../lib/usd";
 import { nyWhen } from "../lib/time";
 import { Title } from "../components/Title";
@@ -36,7 +36,7 @@ export function BoardPage() {
   const b = q.data;
   const list = b ? (people ? b.peopleBoard : b.board) : [];
   const sym = coin?.symbol ?? null;
-  const callTo = coin ? coinPath(coin) : coinPath(COINS[0]!);
+  const callTo = coin ? `/call/${keyOf(coin)}` : "/#floor";
   const scored = b?.scoredAt ? nyWhen(b.scoredAt, { hour: "numeric", minute: "2-digit" }) : null;
   const week = b?.week ?? null;
   const score = all ? pointsScore(rates) : netScore(coin, b, rates[coin.symbol] ?? null);
@@ -46,7 +46,7 @@ export function BoardPage() {
   return (
     <div className="board-page">
       <Title text="The Board" />
-      <BoardHero sym={sym} callTo={callTo} players={b ? b.players : null} when={when} />
+      <BoardHero sym={sym} players={b ? b.players : null} when={when} />
 
       <div className="wrap board-body">
         <div className="board-filters">
@@ -77,7 +77,7 @@ export function BoardPage() {
         {all && race === "past" && (
           <div className="board-weeks" role="group" aria-label="Week">
             <button className="btn btn-sm btn-ghost" onClick={() => setBack(back + 1)} disabled={back >= 52} aria-label="An earlier week">‹</button>
-            <span>{week ? <>Week to the bell on <b>{nyWhen(week.to, { month: "short", day: "numeric" })}</b></> : "Reading the week"}</span>
+            <span>{week ? <>Week to the bell on <b>{nyWhen(week.to, { month: "short", day: "numeric" })}</b></> : "Loading"}</span>
             <button className="btn btn-sm btn-ghost" onClick={() => setBack(back - 1)} disabled={back <= 1} aria-label="A later week">›</button>
           </div>
         )}
@@ -85,7 +85,7 @@ export function BoardPage() {
         <Stage
           left={<>{all ? "ALL COINS" : sym} · {label}</>}
           mid={all ? (race === "past" ? "THE WEEK'S WINNERS" : "MOST POINTS FIRST") : "BEST NET FIRST"}
-          right={all && race === "week" && week ? <Countdown to={week.to} /> : scored ? <>SCORED {scored} NY</> : q.isLoading ? "READING THE LEDGER" : "LEDGER OFFLINE"}>
+          right={all && race === "week" && week ? <Countdown to={week.to} /> : scored ? <>SCORED {scored} NY</> : q.isLoading ? "LOADING" : "LEDGER OFFLINE"}>
           {q.isLoading ? <PodiumSkeleton />
             : q.isError || !b ? <Closed onRetry={() => void q.refetch()} busy={q.isFetching} />
             : <>
@@ -97,7 +97,7 @@ export function BoardPage() {
                     ? <p>No round settled with a call in it that week, so it has no winners.</p>
                     : <>
                       <p>Three spots are open. Make a call, and when the bell rings at 4 PM New York, your record lands here.</p>
-                      <Link className="btn" to={callTo}>Make the first call <span aria-hidden="true">→</span></Link>
+                      <Link className="u-btn board-first" to={callTo}>Make the first call</Link>
                     </>}
                 </div>
               )}
@@ -108,7 +108,8 @@ export function BoardPage() {
         {b && list.length > 0 && <Ladder rows={list.slice(3)} all={list} total={people ? b.people : b.players} score={score} col={all ? "Points" : `Net, ${sym}`} where={all ? "any coin" : sym ?? ""} me={me} callTo={callTo} />}
 
         {b && (
-          <p className="board-foot">
+          <BoardFine>
+          <p className="board-foot" id="board-fine">
             <b>{b.players}</b> {b.players === 1 ? "caller" : "callers"} in this period{isDevnet ? <>, <b>{b.people}</b> of them people, the rest the devnet sim's bots</> : ""}.
             {all
               ? <>{" "}Each settled round you call in earns 10 points, 30 more when a call paid, and 1 more for each 5% it returned on what you put in, up to 60. Weeks end at the Friday bell, 4 PM New York. {isDevnet ? "Season 0 runs on devnet, and your points are kept by wallet for the mainnet launch." : ""}</>
@@ -117,9 +118,10 @@ export function BoardPage() {
             {scored ? ` Scored ${scored} New York.` : ""}
             {b.indexed && !b.indexed.complete ? " Older rounds are still being read." : ""}
           </p>
+          </BoardFine>
         )}
 
-        <Houses rates={rates} />
+        <Houses />
       </div>
     </div>
   );
@@ -157,6 +159,19 @@ function Countdown({ to }: { to: number }) {
   const [, tick] = useState(0);
   useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 60_000); return () => clearInterval(id); }, []);
   return <>BELL FRI 4 PM NY · {left(to)}</>;
+}
+
+/** The fine print under the board, folded behind a 44 px "i" until asked for. */
+function BoardFine({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`board-fine-fold ${open ? "on" : ""}`}>
+      <button type="button" className="board-info" aria-expanded={open} aria-controls="board-fine" onClick={() => setOpen(!open)}>
+        <i aria-hidden="true">i</i><span>How the board counts</span>
+      </button>
+      {open && children}
+    </div>
+  );
 }
 
 /** The ledger did not answer: a shuttered booth and one way back. */

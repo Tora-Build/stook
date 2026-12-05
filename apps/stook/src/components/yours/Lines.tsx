@@ -128,7 +128,7 @@ function LineRow({ g, finished, own, rateOf, busy, onCollect }: {
       <div className="yours-line-foot">
         <span className="dim">{paid > 0n ? `Paid ${money(paid)}` : " "}{ready > 0n && <> · <b className="up">Pays {money(ready)}</b></>}</span>
         <span className="yours-line-acts">
-          {own && plan.length > 0 && <button className="btn btn-sm" disabled={busy} onClick={() => onCollect(plan)}>{ready > 0n ? `Collect ${money(ready)}` : "Close out"}</button>}
+          {own && plan.length > 0 && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onCollect(plan)}>{ready > 0n ? `Collect ${money(ready)}` : "Close out"}</button>}
           <Link to={to} className="yours-link">{g.id ? "See the line ›" : "Open The Cone ›"}</Link>
         </span>
       </div>

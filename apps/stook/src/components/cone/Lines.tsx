@@ -3,6 +3,7 @@
 // point at once, collect what settled, or show a line on the chart.
 import { useEffect, useState, type ReactNode } from "react";
 import { hm, money, rangeShort } from "./model";
+import { Loading } from "../ui";
 import type { PointState, YourLine, YourPoint } from "./yours";
 
 const STATE: Record<PointState, string> = { open: "Open", locked: "Locked", waiting: "Waiting for price", hit: "Hit", miss: "Miss", void: "Void" };
@@ -31,7 +32,7 @@ export function YourLines(p: LinesProps) {
         <h2 id="cone-lines-t">Your lines</h2>
         {list.length > 0 && <span className="cone-lines-n">{list.length}</span>}
       </div>
-      {p.lines === null ? <p className="cone-empty">Reading your calls…</p>
+      {p.lines === null ? <Loading rows={2} />
         : !list.length ? <p className="cone-empty">{p.practice ? "Lines you place in practice show here." : "No lines yet. Place one and it shows here, with what it is worth now."}</p>
         : <ul className="cone-yl-list">
             {list.map((l) => (

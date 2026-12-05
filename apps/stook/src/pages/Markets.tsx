@@ -1,6 +1,6 @@
-// The home page, top to bottom: a short hero, the tables (one per coin, each
-// with its two games), a two-line explainer of the games, then the last
-// bells with the house beside them.
+// The home page, top to bottom: a short hero with the one clock, the tables
+// (one card per coin, each with its two games), then the last bells beside
+// the house, and one link to how it works.
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { anchorOf, coinBySymbol, coinPath, COINS, seriesOf, SHOW_LISTED } from "../lib/coins";
@@ -8,9 +8,8 @@ import { useListed } from "../lib/listed";
 import { useNow } from "../hooks/useNow";
 import { Title } from "../components/Title";
 import { Hero } from "../components/home/Hero";
-import { HouseCard, LastBells, Listed } from "../components/home/Sections";
+import { EarnCard, LastBells, Listed } from "../components/home/Sections";
 import { FloorStage } from "../components/home/FloorStage";
-import { Explainer } from "../components/home/Products";
 import { featured, useStreetRounds, type StreetRound } from "../components/home/useStreet";
 
 // Until the chain answers, the tables show each coin with no round state.
@@ -36,17 +35,17 @@ export function Markets() {
       <div className="wrap home-body">
         <FloorStage rounds={all} now={now} />
 
-        {SHOW_LISTED && <section>
-          <div className="sec"><h2>Listed by their communities</h2><Link to="/list">List a coin <span aria-hidden="true">→</span></Link></div>
+        {SHOW_LISTED && <section className="u-list">
+          <div className="u-card-head"><h2 className="u-title">Listed by their communities</h2><Link className="u-link" to="/list">List a coin</Link></div>
           <Listed coins={listed} ready={listedQ.ready} />
         </section>}
 
-        <Explainer now={now} />
-
         <div className="home-duo">
-          {top && <LastBells r={top} />}
-          <HouseCard />
+          <LastBells rounds={all} />
+          <EarnCard />
         </div>
+
+        <div className="home-end"><Link className="u-link" to="/how">How it works</Link></div>
       </div>
     </div>
   );

@@ -17,6 +17,8 @@ import "./web/yours.css";
 import "./web/board.css";
 import "./web/list.css";
 import "./web/how.css";
+// The simple kit (u- classes) last, so its parts win ties.
+import "./web/ui.css";
 import { RPC_URL, WS_URL } from "./lib/config";
 import { ToastProvider } from "./components/Toast";
 import { ThemeProvider } from "./components/Theme";
@@ -31,6 +33,7 @@ const CallLink = lazy(() => import("./pages/CallLink").then((m) => ({ default: m
 const Yours = lazy(() => import("./pages/Yours").then((m) => ({ default: m.Yours })));
 const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.BoardPage })));
 const List = lazy(() => import("./pages/List").then((m) => ({ default: m.List })));
+const Earn = lazy(() => import("./pages/Earn").then((m) => ({ default: m.Earn })));
 const Cone = lazy(() => import("./pages/Cone").then((m) => ({ default: m.Cone })));
 const NotFound = lazy(() => import("./pages/NotFound").then((m) => ({ default: m.NotFound })));
 /** The old /rush page is gone: its links land on /cone, query kept. */
@@ -70,6 +73,7 @@ function App() {
                     <Route path="/how" element={<Page><How /></Page>} />
                     <Route path="/c/:symbol" element={<Page><Coin /></Page>} />
                     <Route path="/call/:symbol" element={<Page><CallLink /></Page>} />
+                    <Route path="/earn" element={<Page><Earn /></Page>} />
                     <Route path="/yours" element={<Page><Yours /></Page>} />
                     <Route path="/board" element={<Page><BoardPage /></Page>} />
                     <Route path="/list" element={<Page><List /></Page>} />

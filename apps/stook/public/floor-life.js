@@ -97,8 +97,21 @@
     return c.lines;
   }
 
+  // A slot is the space a table keeps above its ring for one bubble, so two
+  // bubbles never sit on top of each other or on a table's name.
+  function slotBubble(slot, text) {
+    const el = document.createElement("div"); el.className = "floor-bubble";
+    el.textContent = String(text).replace(/\$(?=[A-Za-z])/g, "");
+    slot.appendChild(el);
+    return el;
+  }
+
   function mount(container, opts) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+    // Reduced motion: no walking, no new lines. One still bubble per table.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const still = opts.tables().filter((t) => t.say).map((t) => slotBubble(t.say, pick(GENERIC)));
+      return () => still.forEach((el) => el.remove());
+    }
     refill();
     const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
     canvas.className = "floor-life"; Object.assign(canvas.style, { position: "absolute", inset: 0, width: "100%", height: "100%", imageRendering: "pixelated", pointerEvents: "none", zIndex: 2 });
@@ -112,7 +125,7 @@
     function layout() {
       const b = box(); W = Math.ceil(b.width / P); H = Math.ceil(b.height / P); canvas.width = W; canvas.height = H;
       const prev = agents;
-      tables = opts.tables().map((t) => { const r = t.el.getBoundingClientRect(); return { coin: t.coin, cx: (r.left - b.left + r.width / 2) / P, cy: (r.top - b.top + r.height / 2) / P, r: r.width / 2 / P + 4 }; });
+      tables = opts.tables().map((t) => { const r = t.el.getBoundingClientRect(); return { coin: t.coin, say: t.say || null, cx: (r.left - b.left + r.width / 2) / P, cy: (r.top - b.top + r.height / 2) / P, r: r.width / 2 / P + 4 }; });
       agents = [];
       tables.forEach((t, ti) => {
         const n = 6 + Math.floor(Math.random() * 3);
@@ -216,7 +229,10 @@
           if (c.a.state === "home") c.a.partner = null; if (c.b.state === "home") c.b.partner = null;
           continue;
         }
-        const [who, text] = c.lines[c.i++]; c.el = bubble(who, text); c.until = now + 1400 + text.length * 40;
+        // One bubble per table: the talk happens at b's table; wait while its slot is in use.
+        const slot = tables[c.b.table]?.say;
+        if (slot && slot.childElementCount) { c.until = now + 300; continue; }
+        const [who, text] = c.lines[c.i++]; c.el = slot ? slotBubble(slot, text) : bubble(who, text); c.until = now + 1400 + text.length * 40;
       }
       draw();
     }
@@ -236,7 +252,7 @@
     document.addEventListener("visibilitychange", () => { visible = !document.hidden; });
     const ro = new ResizeObserver(() => layout()); ro.observe(container);
     layout(); raf = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); canvas.remove(); bubbles.remove(); };
+    return () => { cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); canvas.remove(); bubbles.remove(); for (const c of convos) c.el?.remove(); };
   }
   window.StookFloor = { mount };
 })();

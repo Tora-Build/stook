@@ -6,7 +6,8 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { stook } from "@sooth/sdk-solana";
 import type { Holding } from "../../lib/chain";
 import { ataOf, ensureAta } from "../../lib/chain";
-import { anchorOf, coinByMint, coinPath, COINS } from "../../lib/coins";
+import { anchorOf, coinByMint, coinPath } from "../../lib/coins";
+import { Empty } from "../ui";
 import { useMint, useSend } from "../../hooks/useChain";
 import { coinText, fmtUsd, toUsd } from "../../lib/usd";
 import { nyWhen } from "../../lib/time";
@@ -17,14 +18,9 @@ import type { Stake } from "./useStakes";
 export function HouseShelf({ stakes, rounds, now, own, rates }: { stakes: Stake[]; rounds: Holding[]; now: number; own: boolean; rates: Record<string, number> }) {
   const deps = rounds.filter((h) => h.tranches.length > 0);
   if (!stakes.length && !deps.length) return (
-    <div className="card yours-empty">
-      <PixelVault className="yours-empty-art" />
-      <div>
-        <span className="kicker taxi">THE HOUSE</span>
-        <h3>Nothing in the house yet</h3>
-        <p className="dim">The house takes the other side of every call and keeps <b className="taxi">90% of the fees</b>. Stake a coin and it works every day's round.</p>
-        <Link className="btn btn-sm" to={`${coinPath(COINS[0])}#house`}>Back the house <span aria-hidden="true">→</span></Link>
-      </div>
+    <div className="u-card yours-u-empty">
+      <Empty art={<PixelVault className="yours-u-art" />} title="Nothing in the house yet" line="The house takes the other side of every call and keeps 90% of the fees."
+        action={<Link className="u-btn2" to="/earn">Back the house</Link>} />
     </div>
   );
   return (
@@ -70,9 +66,9 @@ function StakeCard({ s, own, rate }: { s: Stake; own: boolean; rate: number | nu
       </dl>}
       <footer className="yours-call-foot">
         {own && canClaim
-          ? <button className="btn btn-sm" disabled={!info || claim.isPending} onClick={doClaim}>{claim.isPending ? "Claiming…" : mine.claimable > 0n ? `Claim ${money(mine.claimable)}` : "Claim your withdrawal"}</button>
+          ? <button type="button" className="u-btn2 yours-u-sm" disabled={!info || claim.isPending} onClick={doClaim}>{claim.isPending ? "Claiming…" : mine.claimable > 0n ? `Claim ${money(mine.claimable)}` : "Claim your withdrawal"}</button>
           : <span className="dimmer yours-clock-word">Keeps 90% of every fee</span>}
-        <Link className="btn btn-sm btn-ghost" to={`${coinPath(coin)}#house`}>Add or withdraw <span aria-hidden="true">→</span></Link>
+        <Link className="u-btn2 yours-u-sm" to={`${coinPath(coin)}#house`}>Add or withdraw</Link>
       </footer>
     </article>
   );

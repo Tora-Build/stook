@@ -1,22 +1,41 @@
-// The coin page's header: the pixel night city with the house's tower lit,
-// and the one line that says what the page is for.
-import { City } from "../City";
+// The coin page's header: the coin, the price it plays on with its 24 hour
+// move, and the two games as two plain buttons.
+import { Link } from "react-router-dom";
 import type { Coin } from "../../lib/coins";
 
-export function HouseHero({ coin, house }: { coin: Coin; house: boolean | null }) {
+export interface Game { to: string; caption: string }
+
+interface Props {
+  coin: Coin;
+  price?: number;
+  change?: number | null;
+  floors: Game;
+  cone: Game | null;
+}
+
+export function HouseHero({ coin, price, change, floors, cone }: Props) {
+  const dp = coin.anchor.dp;
+  const up = typeof change === "number" && change >= 0;
   return (
     <header className="house-hero">
-      <City className="house-hero-city" fade="both" px={4} place={{ exchange: 0.86, bull: 0.58, cart: 0.95, sign: 0.5 }}
-        tower={{ x: 0.7, w: 190, h: 236, floors: 8, band: house ? [2, 7] : null, sign: "THE HOUSE" }} />
-      <div className="wrap house-hero-in">
-        <div className="kicker taxi house-kick">EARN WITH {coin.symbol}</div>
-        <h1>Be the house</h1>
-        <p className="house-hero-line">{house === false ? "Fund a day's round. Keep" : "Back Floors or The Cone, keep"} <b>90% of the fees</b>.</p>
-        <div className="house-coin">
-          <span className="house-logos"><img src={coin.anchor.logo} alt="" /><img src={coin.logo} alt="" /></span>
-          <b>{coin.anchor.name}</b><span className="dimmer">rounds in</span><b>{coin.symbol}</b>
-        </div>
+      <div className="house-id">
+        <span className="house-logos" aria-hidden="true"><img src={coin.anchor.logo} alt="" /><img src={coin.logo} alt="" /></span>
+        <span className="house-id-t">
+          <h1 className="u-title">{coin.symbol}</h1>
+          <span className="u-cap">Plays {coin.anchor.symbol}, paid in {coin.symbol}</span>
+        </span>
       </div>
+      <div className="house-price">
+        <span className="u-display">{price !== undefined ? `$${price.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}` : "..."}</span>
+        <span className="u-cap">
+          {typeof change === "number" && <b className={`u-num ${up ? "u-up" : "u-down"}`}>{up ? "▲ +" : "▼ −"}{Math.abs(change).toFixed(2)}%</b>}
+          {" "}{coin.anchor.symbol}, last 24 hours
+        </span>
+      </div>
+      <nav className={`house-games ${cone ? "" : "house-games-one"}`} aria-label="Play">
+        <Link to={floors.to} className="u-btn2 house-game"><span className="house-game-k">Floors</span><span className="u-cap">{floors.caption}</span></Link>
+        {cone && <Link to={cone.to} className="u-btn2 house-game"><span className="house-game-k">The Cone</span><span className="u-cap">{cone.caption}</span></Link>}
+      </nav>
     </header>
   );
 }

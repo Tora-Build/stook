@@ -1,0 +1,115 @@
+// The coin's house as one card. Floors and the Cone are a switch inside it,
+// not two houses: the big number, two stats, one status line, what to do now,
+// and Deposit and Withdraw, which open the same sheet for either pool.
+import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { Empty, Loading, Pill, Seg, Stat } from "../ui";
+import { MoneySheet, type MoneyTab } from "./MoneySheet";
+import type { Pool } from "./usePools";
+
+type Kind = Pool["kind"];
+
+/** The card's state when there is no Floors pool to show. */
+export type FloorsState = "ready" | "loading" | "error" | "none" | "nonet";
+
+interface Props {
+  symbol: string;
+  anchor: string;
+  floors: Pool | null;
+  floorsState: FloorsState;
+  cone: Pool | null;
+  onPickDay: () => void;
+  onRetry: () => void;
+}
+
+const pctText = (p: number) => (p > 0 && p < 0.1 ? "under 0.1%" : `${p.toFixed(1)}%`);
+
+const InIcon = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
+const OutIcon = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>;
+
+export function HouseCard(p: Props) {
+  const { publicKey } = useWallet();
+  const modal = useWalletModal();
+  const [params, setParams] = useSearchParams();
+  const kind: Kind = params.get("pot") === "cone" && p.cone ? "cone" : "floors";
+  const [sheet, setSheet] = useState<MoneyTab | null>(null);
+  const pick = (k: Kind) => {
+    setSheet(null);
+    setParams((prev) => { const n = new URLSearchParams(prev); if (k === "cone") n.set("pot", "cone"); else n.delete("pot"); return n; }, { replace: true, preventScrollReset: true });
+  };
+  const pool = kind === "cone" ? p.cone : p.floors;
+  const open = (t: MoneyTab) => { if (!publicKey) modal.setVisible(true); else setSheet(t); };
+
+  return (
+    <section className="u-card house-card" id="house" aria-labelledby="house-h">
+      <div className="u-card-head">
+        <h2 id="house-h" className="u-h">House</h2>
+        <span className="u-cap">You keep 90% of the fees</span>
+      </div>
+      {p.cone && <Seg wide label="Which pool" value={kind} onChange={pick} options={[{ id: "floors", label: "Floors house" }, { id: "cone", label: "Cone pot" }]} />}
+      <div className="house-card-body" role={p.cone ? "tabpanel" : undefined}>
+        {pool ? <PoolView pool={pool} symbol={p.symbol} anchor={p.anchor} onOpen={open} onRetry={pool.retry} />
+          : p.floorsState === "none" ? <Empty title="No house yet" line="Fund one day and you are its house." action={<button type="button" className="u-btn" onClick={p.onPickDay}>Pick a day</button>} />
+          : p.floorsState === "error" ? <Trouble onRetry={p.onRetry} />
+          : p.floorsState === "nonet" ? <Empty title="No rounds here yet" line="This coin has no rounds on this network." />
+          : <Loading rows={3} />}
+      </div>
+      {pool && <MoneySheet pool={pool} tab={sheet ?? "in"} open={sheet !== null} onTab={setSheet} onClose={() => setSheet(null)} />}
+    </section>
+  );
+}
+
+function Trouble({ onRetry }: { onRetry: () => void }) {
+  return <div className="house-trouble"><p className="u-body">Can't read the house.</p><button type="button" className="u-link" onClick={onRetry}>Try again</button></div>;
+}
+
+function PoolView({ pool, symbol, anchor, onOpen, onRetry }: { pool: Pool; symbol: string; anchor: string; onOpen: (t: MoneyTab) => void; onRetry: () => void }) {
+  if (pool.error) return <Trouble onRetry={onRetry} />;
+  if (!pool.ready) return <Loading rows={3} />;
+  const m = pool.mine;
+  const big = m ? m.worth : pool.size;
+  const floors = pool.kind === "floors";
+  const after = floors ? "after the bell" : "at 00:00 UTC";
+  const earned = pool.feePerRound > 0n ? `+${pool.money(pool.feePerRound)}` : "None yet";
+  return (
+    <>
+      <div className="house-big">
+        <span className="u-cap">{m ? "Your money" : floors ? "House size" : "Pot size"}</span>
+        <span className="u-display">{pool.money(big)}</span>
+        {pool.rate !== null && <span className="u-cap u-num">{pool.coin(big)}</span>}
+      </div>
+      <div className="u-stats">
+        <Stat label="Earned per round" value={earned} tone={pool.feePerRound > 0n ? "up" : undefined} />
+        {m ? <Stat label="Your share" value={pctText(m.sharePct)} /> : <Stat label="Rounds played" value={pool.rounds.toLocaleString("en-US")} />}
+      </div>
+      <div className="house-status">
+        <Pill tone={pool.status.tone}>{pool.status.tag}</Pill>
+        <span className="u-body">{pool.status.line}</span>
+      </div>
+      <p className="u-cap house-how">
+        {floors ? `Takes the other side of every Floors call on ${symbol}. Money in or out moves after the 4 PM bell.`
+          : `Takes the other side of every Cone line on ${anchor}. Money in or out moves at the daily reset, 00:00 UTC.`}
+      </p>
+      {m && (m.canClaim || m.queuedIn > 0n || m.leaving > 0n) && <div className="house-acts">
+        {m.canClaim && <div className="u-row">
+          <div className="u-row-main"><span className="u-row-t">{m.claimable > 0n ? "Ready to claim" : "Your withdrawal is ready"}</span>{m.claimable > 0n && <span className="u-cap u-num">{pool.coin(m.claimable)}</span>}</div>
+          <button type="button" className="u-btn2" disabled={pool.pending.claim} onClick={pool.claim}>{pool.pending.claim ? <><span className="u-spin" aria-hidden="true" />Claiming</> : "Claim"}</button>
+        </div>}
+        {m.queuedIn > 0n && <div className="u-row">
+          <div className="u-row-main"><span className="u-row-t">Joins {after}</span><span className="u-cap u-num">{pool.coin(m.queuedIn)}</span></div>
+          {m.canTakeBack && <button type="button" className="u-link u-nochev" disabled={pool.pending.takeBack} onClick={pool.takeBack}>{pool.pending.takeBack ? "Taking back" : "Take back"}</button>}
+        </div>}
+        {m.leaving > 0n && <div className="u-row">
+          <div className="u-row-main"><span className="u-row-t">Leaving {after}</span><span className="u-cap u-num">{pool.coin(m.leaving)}</span></div>
+        </div>}
+      </div>}
+      <div className="u-pair">
+        <button type="button" className="u-btn2" onClick={() => onOpen("in")}><InIcon />Deposit</button>
+        <button type="button" className="u-btn2" onClick={() => onOpen("out")}><OutIcon />Withdraw</button>
+      </div>
+      {!floors && <p className="u-cap">The pot can lose. Each round uses 1% of it. New rounds stop if it falls 20% from its peak.</p>}
+    </>
+  );
+}

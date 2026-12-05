@@ -361,3 +361,20 @@
 .board-weeks .btn { min-width: 40px; font-size: 18px; }
 .board-pts { color: var(--taxi); }
 :root[data-theme="day"] .board-row .board-pts { color: #8a6200; }
+
+/* ── simpler board (Dec 2026): no buttons up top, one link to the houses, fine print behind an "i" ── */
+.board-houses { margin-top: var(--s6, 32px); }
+.board-houses .board-house-link { display: flex; padding: var(--s3) var(--s4); }
+.board-house-link:hover { text-decoration: none; color: var(--text); }
+.board-house-link:focus-visible { outline: 2px solid var(--taxi); outline-offset: 2px; }
+.board-houses .u-row-t.board-house-t { white-space: normal; }
+.board-fine-fold { margin-top: var(--s3, 12px); }
+.board-info { display: inline-flex; align-items: center; gap: var(--s2, 8px); min-height: 44px; padding: 0 var(--s2, 8px) 0 0; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.board-info i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--card2); color: var(--text); font-style: normal; font-weight: 700; font-size: 14px; font-family: Georgia, serif; }
+.board-info:focus-visible { outline: 2px solid var(--taxi); outline-offset: 2px; border-radius: 8px; }
+.board-fine-fold .board-foot { margin: var(--s2, 8px) 0 0; }
+.board-hero-act { margin-top: var(--s5, 24px); }
+.board-first { margin-top: var(--s4, 16px); }
+/* The hero grows with its words, so the note never runs into the filters under it. */
+.board-hero { height: auto; min-height: 440px; padding-bottom: var(--s6); }
+.board-hero-note { margin-top: var(--s3); }

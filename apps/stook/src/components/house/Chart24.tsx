@@ -5,9 +5,9 @@ import type { ReactNode } from "react";
 export function Chart24({ points, dp, title, state, note }: { points: [number, number][]; dp: number; title: string; state: "loading" | "none" | "ready"; note?: string | null }) {
   const W = 520, H = 216, P = { l: 0, r: 64, t: 12, b: 24 };
   const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
-  const head = (extra?: ReactNode) => <><div className="house-chart-head"><span className="label">{title}</span>{extra}</div>{note && <p className="house-chart-note">{note}</p>}</>;
+  const head = (extra?: ReactNode) => <><div className="house-chart-head"><h2 className="u-h">{title}</h2>{extra}</div>{note && <p className="house-chart-note">{note}</p>}</>;
   if (points.length < 2) {
-    return <div className="house-chart">{head()}<div className="house-chart-empty dimmer">{state === "none" ? "No price chart for this coin yet." : "Loading the last 24 hours"}</div></div>;
+    return <div className="house-chart">{head()}<div className="house-chart-empty dimmer">{state === "none" ? "No price chart for this coin yet." : "Loading"}</div></div>;
   }
   const ys = points.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
   const t0 = points[0]![0], t1 = points[points.length - 1]![0], tspan = t1 - t0 || 1;
@@ -17,7 +17,6 @@ export function Chart24({ points, dp, title, state, note }: { points: [number, n
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ");
   const last = points[points.length - 1]!, first = points[0]!;
   const up = last[1] >= first[1];
-  const change = first[1] ? ((last[1] - first[1]) / first[1]) * 100 : 0;
   // Every sixth New York hour inside the range, kept clear of the edges.
   const nyHour = (t: number) => Number(new Date(t * 1000).toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/New_York" }));
   const ticks: number[] = [];
@@ -27,7 +26,7 @@ export function Chart24({ points, dp, title, state, note }: { points: [number, n
   const labels = [{ v: hi, c: "" }, { v: lo, c: "" }, { v: last[1], c: "live" }].filter((a, _i, all) => a.c === "live" || Math.abs(ly(a.v) - ly(all[2]!.v)) > 14);
   return (
     <div className="house-chart">
-      {head(<b className={`num ${up ? "up" : "down"}`}>{up ? "+" : "−"}{Math.abs(change).toFixed(2)}%</b>)}
+      {head()}
       <svg viewBox={`0 0 ${W} ${H}`} className="house-chart-svg" role="img" aria-label={`${title}: from ${fmt(first[1])} to ${fmt(last[1])}`}>
         <defs>
           <linearGradient id="house-area" x1="0" y1="0" x2="0" y2="1">

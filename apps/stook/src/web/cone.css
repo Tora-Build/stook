@@ -446,3 +446,18 @@
 .cone-other-game { font-size: 13px; color: var(--ink2); }
 .cone-other-game a { color: var(--now); font-weight: 700; text-decoration: none; }
 .cone-other-game a:hover { text-decoration: underline; }
+
+/* ── simpler Cone panel (Dec 2026) ─────────────────────────────────────── */
+/* No four "draw here" boxes before a line: the chart says where to draw. */
+.cone-readout.cone-readout-idle { display: none !important; }
+/* The bar before a line: a plain hint, not a dashed button that does nothing. */
+.cone-dock-hint { display: flex; align-items: center; justify-content: center; min-height: 44px; margin: 0; text-align: center; color: var(--ink2); }
+@media (min-width: 1024px) { .cone-dock-hint { justify-content: flex-start; min-height: 0; text-align: left; } }
+/* The fixed bar must never sit over the site footer: the footer clears it on a phone. */
+@media (max-width: 1023px) {
+  .ss-main > .page.cone.wrap, .page.cone.wrap { padding-bottom: var(--s5); }
+  body:has(.cone-dock) .ss-foot { padding-bottom: calc(var(--cone-dock-h, 76px) + var(--s4) + env(safe-area-inset-bottom)); }
+}
+.cone-loading { width: 160px; }
+.cone-back-pot { margin: 0; }
+.cone-back-pot .u-link { font-size: 13px; color: var(--ink2); }

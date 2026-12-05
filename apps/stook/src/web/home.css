@@ -187,12 +187,8 @@
 :root[data-theme="day"] .home-open-table { background: radial-gradient(circle at 35% 28%, #1d2742, #0a1020 72%); }
 
 /* ── one rhythm for the whole stack ────────────────────────────────────
-   Every block below the hero sits 64px (40px on a phone) under the one
-   before it. Headings inside a block add no space of their own on top. */
-.home-body > * { margin-top: 0; }
-.home-body > * + * { margin-top: 64px; }
-.home-body > section > .sec:first-child { margin-top: 0; }
-@media (max-width: 640px) { .home-body > * + * { margin-top: 40px; } }
+   Sections sit 32px apart on a phone and 48px from 1024px (see the end of
+   this file). Inside a section, parts sit 16px apart. */
 
 /* ── the two products (components/home/Products.tsx) ─────────────────── */
 .hp { position: relative; z-index: 4; }
@@ -406,3 +402,94 @@
 .gc-body { border: 1px solid transparent; box-shadow: none; height: auto; min-height: 0; }
 .gc-body:focus-visible { outline: 3px solid var(--taxi); outline-offset: 2px; }
 :root[data-theme="day"] .hf .gc-btn { background: rgba(17, 27, 49, .92); }
+
+/* ── the simpler home (builder B) ─────────────────────────────────────────
+   One rhythm: 32px between sections on a phone, 48px from 1024px. Inside a
+   section, 16px. Tables are cards in the dark room, 12px apart. */
+.home-body { display: flex; flex-direction: column; gap: var(--s6); padding-top: var(--s6); }
+.home-body > * + * { margin-top: 0; }
+.home-body > .hf, .home-body > .hf:first-child { margin-top: 0; }
+@media (min-width: 1024px) { .home-body { gap: var(--s7); padding-top: var(--s7); } }
+@media (max-width: 640px) { .home-hero { padding-bottom: var(--s5); } .home-ctas { margin-top: var(--s5); } }
+
+/* the hero clock: label, count, one caption */
+.home-cd { gap: 4px; }
+.home-cd .count { font-size: 28px; line-height: 32px; font-weight: 600; }
+.home-cd-k { font-size: 13px; line-height: 18px; letter-spacing: 0; text-transform: none; font-weight: 600; color: var(--ink2); }
+.home-ctas .u-btn { min-width: 200px; }
+
+/* the room and its table cards */
+.hf { padding: var(--s4); }
+.hf-board { justify-content: space-between; }
+.hf-posts { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--s3); padding: var(--s4) 0 0; justify-items: stretch; }
+.hf-post {
+  position: relative; max-width: none; width: 100%; min-width: 0; gap: var(--s2); align-items: stretch;
+  padding: var(--s4); border-radius: var(--u-r-lg); background: rgba(17, 27, 49, .72); border: 1px solid #1c2944;
+}
+.hf-live { border-color: rgba(255, 198, 41, .28); }
+@media (min-width: 1024px) { .hf { padding: var(--s5) var(--s6) var(--s6); } .hf-post { padding: var(--s5); } }
+.hf-table { width: min(236px, 72%); margin: 22px auto; max-width: none; }
+.hf-info { position: absolute; top: var(--s2); right: var(--s2); z-index: 5; color: #a9b4cc; }
+.hf-info:hover { background: #17233e; color: #f5eedb; }
+
+/* one bubble slot per table, above its ring: two lines at most, never on another table */
+.hf-say { position: relative; z-index: 4; min-height: 56px; display: flex; align-items: flex-end; justify-content: center; padding: 0 44px; pointer-events: none; }
+.hf .hf-say .floor-bubble {
+  position: relative; max-width: 220px; width: max-content; text-align: center;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  padding-block: 0; border-block: 8px solid #f5eedb;
+}
+.hf .hf-say .floor-bubble::after { content: none; }
+/* the old rule hid all bubbles on a small phone; slots have room, so show them */
+@media (max-width: 480px) { .hf .hf-say .floor-bubble { display: -webkit-box; } }
+
+/* the two games as rows, in the room's own colors in either theme */
+.hf-games { display: flex; flex-direction: column; gap: var(--s2); position: relative; z-index: 4; }
+.hf .hf-game { padding: var(--s2) var(--s3); border-radius: var(--u-r-md); background: #17233e; color: #f5eedb; }
+.hf .hf-game:hover { background: #1d2b4a; color: #f5eedb; }
+.hf .hf-game .u-row-t { color: #f5eedb; }
+.hf .hf-game .u-cap { color: #a9b4cc; }
+.hf .hf-game .u-row-go { color: #6f7c99; }
+.hf .hf-game:hover .u-row-go { color: #f5eedb; }
+.hf .hf-game .u-pill { background: #0d1528; color: #a9b4cc; }
+.hf .hf-game .u-pill[data-tone="up"] { color: #5ef0a0; }
+.hf .hf-game .u-pill[data-tone="up"]::before { background: #3ddc84; }
+.hf .hf-game .u-pill[data-tone="taxi"]::before { background: #ffc629; }
+.hf .hf-game .u-pill[data-tone="now"]::before { background: #62d0ff; }
+.hf-game-v { color: #ffc629; }
+.hf-note { margin-top: var(--s4); }
+@media (max-width: 640px) {
+  .hf { padding: var(--s3); }
+  .hf-posts { grid-template-columns: minmax(0, 1fr); gap: var(--s3); padding-top: var(--s3); }
+  .hf-post { gap: var(--s2); }
+  .hf-table { width: min(220px, 66%); }
+}
+@media (max-width: 480px) { .hf-posts { gap: var(--s3); } .hf-post { max-width: none; } }
+
+/* last bells and the house: side by side from 1024px, tops aligned */
+.home-duo { grid-template-columns: minmax(0, 1fr); gap: var(--s4); align-items: start; }
+@media (min-width: 1024px) { .home-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.home-bells .u-seg { margin-bottom: var(--s2); }
+.home-bell-v { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; text-align: right; }
+.home-none { padding: var(--s4) 0; }
+.home-earn .u-body { margin-bottom: var(--s2); }
+.home-bells, .home-earn { scroll-margin-top: 96px; }
+.home-end { display: flex; justify-content: center; }
+
+/* ── /earn (pages/Earn.tsx) ───────────────────────────────────────────── */
+.ss-main > .page.earn { max-width: calc(880px + 2 * var(--gutter)); display: flex; flex-direction: column; gap: var(--s4); }
+.ss-main > .page.earn .earn-h1 { font-size: 34px; line-height: 40px; letter-spacing: -.02em; margin: 0 0 var(--s2); font-weight: 700; }
+.ss-main > .page.earn > .earn-top p { margin: 0; max-width: 56ch; }
+.earn-top { margin-bottom: var(--s4); }
+.earn-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+@media (min-width: 768px) { .earn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.u-card.earn-tile { display: flex; flex-direction: column; gap: var(--s1); }
+.earn-tile-head { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+.earn-logos { position: relative; flex: none; width: 52px; height: 44px; }
+.earn-logos img { position: absolute; border-radius: 50%; object-fit: cover; background: var(--card2); }
+.earn-logos img:first-child { left: 0; top: 0; width: 40px; height: 40px; }
+.earn-logos img + img { right: 0; bottom: 0; width: 22px; height: 22px; border: 2px solid var(--card); }
+.earn-id { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.earn-size { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -.02em; color: var(--text); margin-bottom: var(--s3); }
+.earn-tile .u-stats { padding-top: var(--s3); border-top: 1px solid var(--line); }
+.ss-main > .page.earn > p.earn-risk { margin: var(--s2) 0 0; font-size: 13px; line-height: 18px; color: var(--ink3); }

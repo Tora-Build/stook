@@ -1,56 +1,46 @@
 // The desk before there is anything on it: no wallet yet, a wallet with no
-// rounds, the chain still reading, or the chain out of reach.
+// rounds, the chain still reading, or the chain out of reach. These use the
+// kit (components/ui). The old `Empty` stays for List and NotFound.
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ConnectWallet } from "../ConnectWallet";
 import { Faucet } from "../Faucet";
 import { FAUCET_AUTHORITY_BYTES } from "../../lib/config";
-import { coinPath, COINS } from "../../lib/coins";
-import { PixelBell, PixelCall, PixelCoins, PixelDesk, PixelVault } from "./art";
+import { ConnectEmpty, Empty as UEmpty, Loading } from "../ui";
+import { PixelDesk, PixelVault } from "./art";
 
-/** No wallet: the empty desk, what lands on it, and the one way in. */
+/** No wallet: one card, one line, the one way in, and quiet links for a look around. */
 export function Invite() {
   return (
-    <div className="yours-invite">
-      <div className="card yours-invite-main">
-        <PixelDesk lit={false} className="yours-invite-art" />
-        <div className="yours-invite-copy">
-          <span className="kicker taxi">AN EMPTY DESK</span>
-          <h2>Connect to open your desk</h2>
-          <p className="dim">Your calls, your Cone lines, your house stakes and every payout, in one place. Nothing to sign to look.</p>
-          <div className="yours-connect"><ConnectWallet>Connect a wallet</ConnectWallet></div>
-          <p className="yours-invite-links dimmer">Just looking? <Link to="/#floor">Pick a floor ›</Link>, <Link to="/cone">draw a line ›</Link> or <Link to="/how">see how it works ›</Link></p>
-        </div>
-      </div>
-      <ol className="yours-preview" aria-label="What your desk shows">
-        <li className="card"><span className="yours-ico yours-ico-now"><PixelCall /></span><div><b>Calls and lines</b><p className="dimmer">Each call on its floors and each line on its cone, with the price now and what it is worth.</p></div></li>
-        <li className="card"><span className="yours-ico yours-ico-up"><PixelCoins /></span><div><b>Ready to collect</b><p className="dimmer">Finished rounds on one payout slip. One button collects them all.</p></div></li>
-        <li className="card"><span className="yours-ico yours-ico-taxi"><PixelBell size={36} /></span><div><b>Every bell</b><p className="dimmer">A ticket for each round you played: paid, got back, won or lost.</p></div></li>
-      </ol>
+    <div className="u-card yours-u-empty">
+      <ConnectEmpty title="Connect to open your desk" line="Your calls, Cone lines, house money and payouts, in one place. Nothing to sign to look." />
+      <p className="yours-u-links"><Link className="u-link" to="/#floor">Pick a floor</Link><Link className="u-link" to="/cone">Draw a line</Link><Link className="u-link" to="/how">How it works</Link></p>
     </div>
   );
 }
 
-/** Connected, nothing on the books yet: the ways in, in order. */
+/** Connected, nothing on the books yet: the ways in, as rows. */
 export function FirstSteps() {
-  const steps = [
-    FAUCET_AUTHORITY_BYTES && { t: "Get test coins", d: "Free on devnet: each table's coin, enough to try a few calls.", act: <Faucet /> },
-    { t: "Make a call", d: "Pick a table, then the floor where you think today's price closes. Or draw where it goes in the next hour.", act: <span className="yours-empty-acts"><Link className="btn btn-sm" to="/#floor">Pick a floor <span aria-hidden="true">→</span></Link><Link className="btn btn-sm btn-ghost" to="/cone">Draw a line <span aria-hidden="true">→</span></Link></span> },
-    { t: "Or back the house", d: "Each coin's house funds every one of its rounds and keeps 90% of every fee.", act: <Link className="btn btn-sm btn-ghost" to={`${coinPath(COINS[0])}#house`}>Back the house <span aria-hidden="true">→</span></Link> },
-  ].filter(Boolean) as { t: string; d: string; act: ReactNode }[];
   return (
-    <div className="yours-invite">
-      <div className="card yours-invite-main">
-        <PixelDesk className="yours-invite-art" />
-        <div className="yours-invite-copy">
-          <span className="kicker taxi">YOUR DESK IS OPEN</span>
-          <h2>Nothing on the books yet</h2>
-          <p className="dim">Make your first call or draw your first line. It shows up here, with the price now and what it pays.</p>
-        </div>
+    <div className="u-list">
+      <div className="u-card yours-u-empty">
+        <UEmpty art={<PixelDesk className="yours-u-art" />} title="Nothing on the books yet" line="Make your first call or draw your first line. It shows here, with the price now and what it pays."
+          action={<Link className="u-btn" to="/#floor">Pick a floor</Link>} />
       </div>
-      <ol className="yours-steps">
-        {steps.map((x, i) => <li key={x.t} className="card"><span className="yours-step-n pix">{i + 1}</span><div><b>{x.t}</b><p className="dimmer">{x.d}</p><div className="yours-step-act">{x.act}</div></div></li>)}
-      </ol>
+      <div className="u-card yours-u-rows">
+        {FAUCET_AUTHORITY_BYTES && <div className="u-row"><span className="u-row-main"><span className="u-row-t">Get test coins</span><span className="u-cap">Free on devnet, enough for a few calls.</span></span><Faucet /></div>}
+        <Link className="u-row" to="/cone"><span className="u-row-main"><span className="u-row-t">Draw a line</span><span className="u-cap">The next hour, four calls in one swipe.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
+        <Link className="u-row" to="/earn"><span className="u-row-main"><span className="u-row-t">Back a house</span><span className="u-cap">It takes the other side of every call and keeps 90% of the fees.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
+      </div>
+    </div>
+  );
+}
+
+/** An empty tab: the kit's empty state, with one secondary action and an optional link. */
+export function TabEmpty({ art, title, line, go, alt }: { art: ReactNode; title: string; line: string; go: EmptyGo; alt?: EmptyGo }) {
+  const btn = go.onGo || !go.to ? <button type="button" className="u-btn2" onClick={go.onGo}>{go.label}</button> : <Link className="u-btn2" to={go.to}>{go.label}</Link>;
+  return (
+    <div className="u-card yours-u-empty">
+      <UEmpty art={art} title={title} line={line} action={<div className="yours-u-acts">{btn}{alt?.to && <Link className="u-link" to={alt.to}>{alt.label.replace(/^or /, "Or ")}</Link>}</div>} />
     </div>
   );
 }
@@ -82,15 +72,15 @@ export function Empty({ art, kicker, title, line, go, alt, page }: { art: ReactN
   );
 }
 
-export function Skeleton({ n = 4 }: { n?: number }) {
-  return <div className="yours-grid" aria-busy="true" aria-label="Reading the books">{Array.from({ length: n }, (_, i) => <div key={i} className="card yours-skel"><i /><i /><i /><i /></div>)}</div>;
+export function Skeleton({ n = 2 }: { n?: number }) {
+  return <div className="yours-grid">{Array.from({ length: n }, (_, i) => <div key={i} className="u-card"><Loading rows={3} /></div>)}</div>;
 }
 
 export function Trouble({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="card yours-empty">
-      <PixelVault className="yours-empty-art yours-dim-art" />
-      <div><h3>The chain is out of reach</h3><p className="dim">We could not read this account just now. Nothing has moved; try again in a moment.</p><button className="btn btn-sm btn-ghost" onClick={onRetry}>Try again</button></div>
+    <div className="u-card yours-u-empty">
+      <UEmpty art={<PixelVault className="yours-u-art yours-dim-art" />} title="Can't read this account" line="Nothing has moved. Try again in a moment."
+        action={<button type="button" className="u-btn2" onClick={onRetry}>Try again</button>} />
     </div>
   );
 }

@@ -413,3 +413,17 @@
 /* The page that does not exist, and the closed list page: one empty card, centred. */
 .notfound { padding-block: 48px 72px; }
 @media (max-width: 640px) { .notfound { padding-block: 56px 48px; } .yours-empty h1 { font-size: 26px; } .yours-empty-acts { width: 100%; } .yours-empty-acts .btn { flex: 1 1 100%; justify-content: center; } }
+
+/* ── simpler desk (Dec 2026): kit empty states, rows for first steps, secondary buttons on cards ── */
+.yours-u-empty { padding-top: var(--s5); padding-bottom: var(--s5); }
+.yours-u-art { width: 64px; height: auto; image-rendering: pixelated; }
+.yours-u-acts { display: flex; flex-direction: column; align-items: center; gap: var(--s1); margin-top: var(--s3); }
+.yours-u-acts .u-btn2 { min-width: 200px; }
+.yours-u-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--s5); margin: 0; }
+.yours-u-rows { padding-top: var(--s1); padding-bottom: var(--s1); }
+.yours-u-rows > .u-row + .u-row { box-shadow: inset 0 1px 0 var(--line); }
+.yours-u-rows .u-row .u-cap, .yours-u-rows .u-row .u-row-t { white-space: normal; }
+.yours-u-rows .wallet-adapter-button, .yours-u-rows button { flex: none; }
+.yours-u-sm { height: 44px; padding: 0 var(--s4); font-size: 15px; }
+.yours-call-foot .yours-u-sm { flex: 1 1 auto; }
+@media (max-width: 639px) { .yours-u-acts .u-btn2 { width: 100%; min-width: 0; } }

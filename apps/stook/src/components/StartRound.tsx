@@ -61,13 +61,13 @@ export function StartRound({ coin, seriesKey, series, index, onClose }: { coin: 
 
   return (
     <div className="house-modal-back" onClick={onClose}>
-      <section className="card house-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="fund-title">
+      <section className="house-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="fund-title">
         <header className="house-modal-head">
           <div>
-            <div className="kicker taxi">FUND A ROUND</div>
-            <h3 id="fund-title">${coin.symbol} · {when} NY</h3>
+            <div className="u-micro">Fund a round</div>
+            <h3 id="fund-title">{coin.symbol} · {when} NY</h3>
           </div>
-          <button className="btn btn-sm btn-ghost house-modal-x" onClick={onClose} aria-label="Close">×</button>
+          <button type="button" className="u-icon" onClick={onClose} aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg></button>
         </header>
 
         <div className="house-modal-times">
@@ -100,9 +100,9 @@ export function StartRound({ coin, seriesKey, series, index, onClose }: { coin: 
         </div>}
         {!!seed && rising && <p className="house-note taxi">The issuer will raise the transfer fee to {next!.bps / 100}%. If that comes first, this fails and nothing moves.</p>}
         {short && <p className="house-note down">Not enough {coin.symbol}: you hold {fmtCompact(balance.data!, dec)}, this needs {fmtCompact(gross!, dec)}.{isDevnet ? " Get test coins with Faucet in the header." : ""}</p>}
-        {!publicKey ? <button className="btn btn-block" onClick={() => modal.setVisible(true)}>Connect a wallet</button>
-          : <button className="btn btn-block" disabled={!seed || !mint.data || send.isPending || short} onClick={start}>
-              {send.isPending ? "Funding…" : `Fund the round${seed ? ` with ${coinText(seed, dec, coin.symbol)}` : ""}`}
+        {!publicKey ? <button className="u-btn" onClick={() => modal.setVisible(true)}>Connect wallet</button>
+          : <button className="u-btn" disabled={!seed || !mint.data || send.isPending || short} onClick={start}>
+              {send.isPending ? "Funding..." : `Fund the round${seed ? ` with ${coinText(seed, dec, coin.symbol)}` : ""}`}
             </button>}
         <p className="house-risk" title={`Account rent for the round, not a payment: about 0.009 SOL comes back when you claim your deposit, the rest when the round closes.${isDevnet ? " Devnet SOL: set your wallet to devnet." : ""}`}>Plus about 0.026 {isDevnet ? "devnet " : ""}SOL rent, returned to you later</p>
       </section>

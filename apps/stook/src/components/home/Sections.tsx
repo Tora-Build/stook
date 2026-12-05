@@ -1,32 +1,32 @@
-// The home page below the tables: the coins communities listed, the last
-// bells, and the house beside them.
+// The home page under the tables: the coins communities listed (off for
+// now), the last bells of each table, and the house.
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { stook } from "@sooth/sdk-solana";
-import { coinPath, COINS, keyOf } from "../../lib/coins";
+import { coinPath, COINS, keyOf, type Coin } from "../../lib/coins";
 import { nyWhen } from "../../lib/time";
 import type { ListedCoin } from "../../lib/listed";
+import { Seg } from "../ui/Seg";
+import { Loading } from "../ui/Loading";
+import { useHouseSummary } from "./useHouseSummary";
 import { fmtAnchor, type Bell, type StreetRound } from "./useStreet";
 
 export function Listed({ coins, ready }: { coins: ListedCoin[]; ready: boolean }) {
   if (!coins.length) return (
-    <div className="home-open">
-      <div className="home-open-table" aria-hidden="true"><span className="pix">+</span></div>
-      <div className="home-open-copy">
-        <span className="kicker taxi">AN EMPTY TABLE</span>
-        <h3>Your coin could be here</h3>
-        <p className="dim">{ready ? "Lock some of your coin as its house. Its holders get a daily round." : "Reading the chain…"}</p>
-      </div>
-      <Link className="btn btn-sm" to="/list">List a coin <span aria-hidden="true">→</span></Link>
+    <div className="u-card u-empty">
+      <p className="u-h">Your coin could be here</p>
+      <p className="u-cap">{ready ? "Lock some of your coin as its house. Its holders get a daily round." : "Loading"}</p>
+      <Link className="u-btn2" to="/list">List a coin</Link>
     </div>
   );
   return (
     <div className="home-listed">
       {coins.map((c) => (
-        <Link key={c.mint} to={`/c/${c.symbol}`} className="card home-chip" title={c.mint}>
+        <Link key={c.mint} to={`/c/${c.symbol}`} className="u-card home-chip">
           <img src={c.logo} alt="" />
-          <span className="home-chip-id"><b>{c.symbol}</b><span className="label">on {c.anchor.symbol}</span></span>
-          {c.listing.state === "pending" && <span className="tag2">Live {nyWhen(Number(c.listing.opensAfter), { weekday: "short", hour: "numeric" })}</span>}
+          <span className="home-chip-id"><b>{c.symbol}</b><span className="u-cap">on {c.anchor.symbol}</span></span>
+          {c.listing.state === "pending" && <span className="u-cap">Live {nyWhen(Number(c.listing.opensAfter), { weekday: "short", hour: "numeric" })}</span>}
         </Link>
       ))}
     </div>
@@ -35,9 +35,9 @@ export function Listed({ coins, ready }: { coins: ListedCoin[]; ready: boolean }
 
 interface LedgerDay { index: number; status: "settled" | "void"; bin: number | null; p0: string | null; expo: number | null; stepBps: number | null }
 
-/** The featured coin's last bells: settled rounds still on chain, plus the
- *  ledger's (/days) for rounds already closed. Nothing shows without either. */
-export function LastBells({ r }: { r: StreetRound }) {
+/** A table's last 5 bells: settled rounds still on chain, plus the ledger's
+ *  (/days) for rounds already closed. */
+function useBells(r: StreetRound): { bells: Bell[]; loading: boolean } {
   const s = r.series;
   const to = r.index !== null ? r.index - 1 : 0;
   const ledger = useQuery({
@@ -58,53 +58,81 @@ export function LastBells({ r }: { r: StreetRound }) {
     byIndex.set(d.index, { index: d.index, settlesAt: Number(stook.closeOf(s, d.index)), lo: lo * sc, hi: hi * sc });
   }
   for (const b of r.bells) byIndex.set(b.index, b);
-  const bells = [...byIndex.values()].sort((x, y) => y.index - x.index).slice(0, 5);
-  if (!bells.length) return null;
+  return { bells: [...byIndex.values()].sort((x, y) => y.index - x.index).slice(0, 5), loading: !s || ledger.isLoading };
+}
+
+const BellIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true"><g fill="var(--taxi)"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /></g><rect x="7" y="13" width="2" height="2" fill="currentColor" /></svg>
+);
+
+function BellRows({ r }: { r: StreetRound }) {
+  const { bells, loading } = useBells(r);
   const dp = r.anchor.dp;
+  if (!bells.length) return loading ? <Loading rows={3} /> : <p className="u-cap home-none">No bells yet on this table.</p>;
   return (
-    <section className="home-bells-sec">
-      <div className="sec"><h2>Last bells <span className="home-sec-sub">{r.anchor.symbol} at 4 PM</span></h2><Link to={`${coinPath(r.coin)}#calendar`}>All days <span aria-hidden="true">→</span></Link></div>
-      <div className="home-stubs">
-        {bells.map((b, i) => (
-          <div key={b.index} className={`home-stub ${i === 0 ? "home-stub-last" : ""}`}>
-            <svg className="home-stub-bell" width="28" height="28" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true"><g fill="#ffc629"><rect x="7" y="0" width="2" height="2" /><rect x="5" y="2" width="6" height="2" /><rect x="4" y="4" width="8" height="6" /><rect x="2" y="10" width="12" height="2" /></g><rect x="7" y="13" width="2" height="2" fill="#f5eedb" /><rect x="5" y="5" width="1" height="4" fill="#fff4c4" /></svg>
-            <span className="home-stub-day">{nyWhen(b.settlesAt, { weekday: "short", month: "short", day: "numeric" })} · 4 PM</span>
-            <span className="home-stub-k">LANDED</span>
-            <b className="home-stub-px num">{b.lo > 0 ? fmtAnchor(b.lo, dp) : "below"}</b>
-            <span className="home-bell-to">{!Number.isFinite(b.hi) ? "and up" : b.lo > 0 ? `to ${fmtAnchor(b.hi, dp)}` : fmtAnchor(b.hi, dp)}</span>
+    <div>
+      {bells.map((b) => {
+        const where = b.lo <= 0 ? `Below ${fmtAnchor(b.hi, dp)}` : !Number.isFinite(b.hi) ? `${fmtAnchor(b.lo, dp)} and up` : `${fmtAnchor(b.lo, dp)} to ${fmtAnchor(b.hi, dp)}`;
+        return (
+          <div key={b.index} className="u-row">
+            <span className="u-row-ic"><BellIcon /></span>
+            <span className="u-row-main">
+              <span className="u-row-t">{nyWhen(b.settlesAt, { weekday: "short", month: "short", day: "numeric" })}</span>
+              <span className="u-cap">4 PM bell</span>
+            </span>
+            <span className="home-bell-v">
+              <span className="u-cap">Landed</span>
+              <span className="u-row-v">{where}</span>
+            </span>
           </div>
-        ))}
+        );
+      })}
+    </div>
+  );
+}
+
+/** Where each table's price landed at the last 5 bells. A switch picks the table. */
+export function LastBells({ rounds }: { rounds: StreetRound[] }) {
+  const [sym, setSym] = useState(rounds[0]?.coin.symbol ?? "");
+  const r = rounds.find((x) => x.coin.symbol === sym) ?? rounds[0];
+  if (!r) return null;
+  return (
+    <section className="u-card home-bells" aria-labelledby="home-bells-h">
+      <div className="u-card-head">
+        <h2 id="home-bells-h" className="u-h">Last bells</h2>
+        <Link className="u-link" to={`${coinPath(r.coin)}#days`}>All days</Link>
       </div>
+      {rounds.length > 1 && (
+        <Seg label="Table" value={r.coin.symbol} onChange={setSym} options={rounds.map((x) => ({ id: x.coin.symbol, label: x.coin.symbol }))} wide />
+      )}
+      <BellRows key={r.coin.symbol} r={r} />
     </section>
   );
 }
 
-
-/** The house, beside the last bells: back a table and keep 90% of its
- *  fees. On a phone it is a slim strip. Home's "Earn" link lands here. */
-export function HouseCard() {
+function HouseRow({ coin }: { coin: Coin }) {
+  const h = useHouseSummary(coin);
+  const cap = !h.ready ? "Loading" : h.none ? "No house yet" : h.mine ? `Your money ${h.mine}` : `Size ${h.size}`;
   return (
-    <section className="card home-house" id="house" aria-labelledby="home-house-h">
-      <svg className="home-vault" viewBox="0 0 64 44" shapeRendering="crispEdges" aria-hidden="true">
-        <rect x="4" y="40" width="56" height="4" fill="#0a1020" />
-        <rect x="8" y="14" width="48" height="26" fill="#127a4a" /><rect x="8" y="14" width="48" height="2" fill="#3ddc84" />
-        <rect x="6" y="10" width="52" height="4" fill="#f5eedb" /><rect x="24" y="2" width="16" height="8" fill="#f5eedb" /><rect x="26" y="4" width="12" height="4" fill="#127a4a" />
-        <g fill="#0d5c38">{[12, 20, 40, 48].map((x) => <rect key={x} x={x} y="18" width="4" height="20" />)}</g>
-        <rect x="27" y="22" width="10" height="18" fill="#0a1020" /><rect x="29" y="24" width="6" height="16" fill="#1d2d50" /><rect x="33" y="31" width="1" height="2" fill="#ffc629" />
-        <g className="home-vault-coins">{[[4, 34], [10, 36], [52, 34], [58, 36]].map(([x, y]) => <g key={x}><rect x={x! - 3} y={y} width="6" height="2" fill="#ffc629" /><rect x={x! - 3} y={y! - 2} width="6" height="2" fill="#c88a14" /><rect x={x! - 3} y={y! - 4} width="6" height="2" fill="#ffc629" /></g>)}</g>
-      </svg>
-      <div className="home-house-copy">
-        <span className="kicker taxi">EARN</span>
-        <h3 id="home-house-h">Be the house</h3>
-        <p className="dim">Take the other side of every call. Keep <b>90% of the fees</b>.</p>
+    <Link className="u-row" to={`${coinPath(coin)}#house`}>
+      <span className="u-row-ic"><img src={coin.logo} alt="" /></span>
+      <span className="u-row-main"><span className="u-row-t">{coin.symbol} house</span><span className="u-cap">{cap}</span></span>
+      {h.perRound && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v u-up">{h.perRound}</span></span>}
+      <span className="u-row-go" aria-hidden="true">›</span>
+    </Link>
+  );
+}
+
+/** Be the house: one line on what it means, then one row per coin. */
+export function EarnCard() {
+  return (
+    <section className="u-card home-earn" aria-labelledby="home-earn-h">
+      <div className="u-card-head">
+        <h2 id="home-earn-h" className="u-h">Be the house</h2>
+        <Link className="u-link" to="/earn">Earn</Link>
       </div>
-      <div className="home-house-chips">
-        {COINS.map((c) => (
-          <Link key={c.symbol} className="home-house-chip" to={`${coinPath(c)}#house`}>
-            <img src={c.logo} alt="" />Back {c.symbol} <span aria-hidden="true">›</span>
-          </Link>
-        ))}
-      </div>
+      <p className="u-body">Take the other side of every call. Keep 90% of the fees.</p>
+      <div>{COINS.map((c) => <HouseRow key={c.symbol} coin={c} />)}</div>
     </section>
   );
 }

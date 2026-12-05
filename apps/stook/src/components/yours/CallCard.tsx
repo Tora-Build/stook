@@ -58,7 +58,7 @@ export function CallCard({ h, line, now, rate }: { h: Holding; line: Line; now: 
 
       {l.p0 > 0n && <Strip shape={shape} nowBin={nowBin} lo={lo} hi={hi} p0={l.p0} expo={l.p0Expo} stepBps={l.stepBps} dp={dp} nowPx={nowPx} landed={l.settledBin} />}
       {where !== null ? <div className={`yours-call-where ${inside ? "up" : ""}`}>{where}</div>
-        : l.p0 > 0n && <div className="yours-call-where" aria-busy="true" aria-label="Reading the price"><i className="yours-skel-line" /></div>}
+        : l.p0 > 0n && <div className="yours-call-where" aria-busy="true" aria-label="Loading the price"><i className="yours-skel-line" /></div>}
 
       <dl className="yours-call-nums">
         <div><dt>Paid</dt><dd>{money(line.cost)}</dd>{sub(line.cost) && <small>{sub(line.cost)}</small>}</div>
@@ -70,7 +70,7 @@ export function CallCard({ h, line, now, rate }: { h: Holding; line: Line; now: 
 
       <footer className="yours-call-foot">
         {until !== null ? <span className="yours-clock"><span className="count">{clock(until - now)}</span><span className="dimmer">{what}</span></span> : <span className="dimmer yours-clock-word">{what}</span>}
-        <Link className={stage === "trading" ? "btn btn-sm" : "btn btn-sm btn-ghost"} to={to}>{stage === "trading" ? "Sell or add" : "Open the round"} <span aria-hidden="true">→</span></Link>
+        <Link className="btn btn-sm btn-ghost" to={to}>{stage === "trading" ? "Sell or add" : "Open the round"} <span aria-hidden="true">→</span></Link>
       </footer>
     </article>
   );

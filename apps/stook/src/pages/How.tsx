@@ -6,7 +6,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
-import { coinPath, COINS } from "../lib/coins";
+import { COINS } from "../lib/coins";
 import { CONE_TABLES, coneHoursText } from "../lib/rush";
 import { Slider } from "../components/Slider";
 import { Tower, type HeldMark, type Phase, type RoofSign, type TickerItem } from "../components/Tower";
@@ -37,6 +37,8 @@ export function How() {
   const [params] = useSearchParams();
   const [i, setI] = useState(() => { const k = params.get("step") ?? ""; return Math.max(0, KEYS.indexOf(ALIAS[k] ?? k)); });
   const go = (n: number) => { setI(Math.max(0, Math.min(STOPS.length - 1, n))); document.getElementById("how-walk")?.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  // An old link to #cone opens the details, where the Cone steps now sit.
+  const coneLink = typeof location !== "undefined" && location.hash === "#cone";
   const jump = (id: string) => (e: React.MouseEvent) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" }); };
   return (
     <div className="how">
@@ -47,9 +49,8 @@ export function How() {
           <span className="kicker taxi how-kick">HOW IT WORKS</span>
           <h1 className="how-h1">Where will it <em>close?</em></h1>
           <p className="how-hero-line">One question a day, at every table. Call a floor on the tower, the bell rings at <b>4 PM New York</b>, and the floor the close lands on gets paid, in the coin.</p>
-          <p className="how-hero-line">Want it faster? <Link to="/cone">The Cone</Link>: draw where {CONE_TABLES.length > 1 ? "a price" : CONE_TABLES[0]!.anchor} goes in the next hour, and get a result every 15 minutes.</p>
           <div className="how-hero-ctas">
-            <a className="btn" href="#how-walk" onClick={jump("how-walk")}>Walk the street</a>
+            <a className="u-link" href="#how-walk" onClick={jump("how-walk")}>Walk the street</a>
           </div>
           <dl className="how-hero-facts">
             <div><dt>The bell</dt><dd>4 PM NY</dd></div>
@@ -61,6 +62,22 @@ export function How() {
       </section>
 
       <div className="wrap how-body">
+        <section className="how-sec how-ways" aria-labelledby="how-ways-h">
+          <h2 className="u-h" id="how-ways-h">Two ways to play</h2>
+          <div className="u-card how-ways-card">
+            <Link to="/#floor" className="u-row how-way">
+              <span className="u-row-ic how-way-floors" aria-hidden="true" />
+              <span className="u-row-main"><span className="u-row-t">Floors</span><span className="u-cap how-way-cap">Once a day. Pick the floor where the 4 PM New York close lands.</span></span>
+              <span className="u-row-go" aria-hidden="true">›</span>
+            </Link>
+            <Link to="/cone" className="u-row how-way">
+              <span className="u-row-ic how-way-cone" aria-hidden="true" />
+              <span className="u-row-main"><span className="u-row-t">The Cone</span><span className="u-cap how-way-cap">Every 15 minutes. Draw the next hour: four calls in one swipe.</span></span>
+              <span className="u-row-go" aria-hidden="true">›</span>
+            </Link>
+          </div>
+        </section>
+
         <section className="how-sec" id="how-walk" aria-labelledby="how-walk-h">
           <div className="how-sec-head"><span className="kicker taxi">A WALK THROUGH THE EXCHANGE</span><h2 id="how-walk-h">Six stops, two minutes</h2><p>Every stop is a live drawing of the real thing. Poke it.</p></div>
           <ol className="how-stops">
@@ -110,7 +127,7 @@ export function How() {
                   <p>Right after each bell the house collects the round that ended and opens the next day's round. It puts in as much as the trading it gets can carry, about fifteen times what it earns in fees a round, and the rest waits in the vault for busier days. Nothing moves between rounds: one vault per coin funds them all. Each round trades for the 24 hours before its close and stops an hour before it.</p>
                   <p>Deposit or withdraw from the coin's page at any time. While the house is in a round, your deposit or withdrawal waits for the bell and goes through at the price the round leaves; until then you can take a waiting deposit back.</p>
                   <p>Trades pay 2%, rising to 5% over the last six hours: 90% to the house, 5% to whoever rings the bell, 5% to the protocol. A house round also gets thinner as the bell nears: its depth falls from full at the open to a quarter by the lock, so a late call moves the price more and costs more. Late traders know the most, and this keeps them from taking the house's money cheaply. A close far from the open can cost the house a large part of that round; an ordinary one costs it little. A round that cannot open in time is void and the house gets its money back.</p>
-                  <p>Any coin can get its own house. Whoever lists it locks $200 or more of the coin as the house's first money, for a week, and picks the price it follows. Its rounds start a day later. A listed coin's page always shows its mint, because anyone can list any coin.</p>
+                  <p>Any coin can get a house. Whoever lists it locks $200 or more of the coin as the house's first money, for a week, and picks the price it follows. Its rounds start a day later. A listed coin's page always shows its mint, because anyone can list any coin.</p>
                 </Details>
                 <p className="how-try"><span className="how-try-tag">TRY IT</span>Move the deposit.</p>
               </>}
@@ -132,31 +149,38 @@ export function How() {
           </div>
         </section>
 
-        <section className="how-sec" aria-labelledby="how-day-h">
-          <div className="how-sec-head"><span className="kicker taxi">A DAY ON THE STREET</span><h2 id="how-day-h">Open, lock, bell</h2><p>Every round runs the same clock, every day.</p></div>
-          <ol className="how-day">
-            <li><span className="kicker">01 · OPEN</span><span className="how-day-t">THE DAY BEFORE</span><b>The tower opens</b><p>A new round opens at 4 PM NY on the price then. Call a floor any time, or sell a call back before the lock.</p></li>
-            <li className="now"><span className="kicker">02 · LOCK</span><span className="how-day-t">3 PM NY</span><b>Trading closes</b><p>An hour before the bell the book locks. Every call rides to the close as it stands.</p></li>
-            <li className="up"><span className="kicker">03 · BELL</span><span className="how-day-t">4 PM NY</span><b>The close lands</b><p>The anchor's close picks one floor. Calls that pay there win; collect from Yours or the round page.</p></li>
-          </ol>
-        </section>
+        <section className="how-sec" aria-label="The details">
+          <details className="u-card how-details" open={coneLink || undefined}>
+            <summary className="how-details-sum"><span className="u-h">The details</span><span className="u-cap">The daily clock and the Cone</span><span className="how-details-caret" aria-hidden="true">›</span></summary>
+          <div className="how-detail" aria-labelledby="how-day-h">
+            <div className="how-sec-head"><h3 className="u-h" id="how-day-h">Floors: open, lock, bell</h3><p className="u-cap">Every round runs the same clock, every day.</p></div>
+            <ol className="how-day">
+              <li><span className="kicker">01 · OPEN</span><span className="how-day-t">THE DAY BEFORE</span><b>The tower opens</b><p>A new round opens at 4 PM NY on the price then. Call a floor any time, or sell a call back before the lock.</p></li>
+              <li className="now"><span className="kicker">02 · LOCK</span><span className="how-day-t">3 PM NY</span><b>Trading closes</b><p>An hour before the bell the book locks. Every call rides to the close as it stands.</p></li>
+              <li className="up"><span className="kicker">03 · BELL</span><span className="how-day-t">4 PM NY</span><b>The close lands</b><p>The anchor's close picks one floor. Calls that pay there win; collect from Yours or the round page.</p></li>
+            </ol>
+          </div>
 
-        <section className="how-sec" id="cone" aria-labelledby="how-cone-h">
-          <div className="how-sec-head"><span className="kicker taxi">THE FAST GAME</span><h2 id="how-cone-h">The Cone in 3 steps</h2><p>Same tables, a new round every 15 minutes.</p></div>
-          <ol className="how-day how-cone">
-            <li><span className="kicker">01 · DRAW</span><span className="how-day-t">ONE SWIPE</span><b>Draw the next hour</b><p>Swipe where you think the price goes. Your line sets 4 points, one for each 15 minutes.</p></li>
-            <li className="now"><span className="kicker">02 · WATCH</span><span className="how-day-t">EVERY 15 MIN</span><b>The price reaches a point</b><p>Each time a point comes due, you see where the price really is. Near your point or far.</p></li>
-            <li className="up"><span className="kicker">03 · SCORE</span><span className="how-day-t">OUT OF 4</span><b>Points that land pay</b><p>Each point the price lands on pays, in the coin. Collect it from Yours or the Cone page.</p></li>
-          </ol>
-          <ul className="how-cone-tables">
-            {CONE_TABLES.map((t) => <li key={t.sym}><b>{t.sym}</b> follows {t.anchor}{coneHoursText(t) ? `, ${coneHoursText(t)}` : ""}.</li>)}
-          </ul>
+          <div className="how-detail" id="cone" aria-labelledby="how-cone-h">
+            <div className="how-sec-head"><h3 className="u-h" id="how-cone-h">The Cone in 3 steps</h3><p className="u-cap">Same tables, a new round every 15 minutes.</p></div>
+            <ol className="how-day how-cone">
+              <li><span className="kicker">01 · DRAW</span><span className="how-day-t">ONE SWIPE</span><b>Draw the next hour</b><p>Swipe where you think the price goes. Your line sets 4 points, one for each 15 minutes.</p></li>
+              <li className="now"><span className="kicker">02 · WATCH</span><span className="how-day-t">EVERY 15 MIN</span><b>The price reaches a point</b><p>Each time a point comes due, you see where the price really is. Near your point or far.</p></li>
+              <li className="up"><span className="kicker">03 · SCORE</span><span className="how-day-t">OUT OF 4</span><b>Points that land pay</b><p>Each point the price lands on pays, in the coin. Collect it from Yours or the Cone page.</p></li>
+            </ol>
+            <ul className="how-cone-tables">
+              {CONE_TABLES.map((t) => <li key={t.sym}><b>{t.sym}</b> follows {t.anchor}{coneHoursText(t) ? `, ${coneHoursText(t)}` : ""}.</li>)}
+            </ul>
+          </div>
+
+          </details>
         </section>
 
         <section className="how-sec" aria-label="Where to go next">
           <div className="how-door">
-            <div><span className="kicker taxi">READY</span><h2>Make your call</h2><p>Pick a floor for today's close, or draw the next hour. Or back a house and earn its fees.</p></div>
-            <div className="how-door-ctas"><Link className="btn" to="/#floor">Pick a floor <span aria-hidden="true">→</span></Link><Link className="btn" to="/cone">Draw a line <span aria-hidden="true">→</span></Link><Link className="btn btn-ghost" to={`${coinPath(COINS[0])}#house`}>Be the house</Link></div>
+            <div><h2 className="u-title">Make your call</h2><p className="u-cap">Pick a floor for today's close, or draw the next hour.</p></div>
+            <div className="how-door-ctas"><Link className="u-btn" to="/#floor">Pick a floor</Link><Link className="u-btn2" to="/cone">Draw a line</Link></div>
+            <Link className="u-link how-door-house" to="/earn">Be the house</Link>
           </div>
         </section>
       </div>

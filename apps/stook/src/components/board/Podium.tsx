@@ -78,7 +78,7 @@ function Sparks() {
 /** The podium's shape while the ledger is read: grey steps, no names. */
 export function PodiumSkeleton() {
   return (
-    <div className="board-podium" aria-busy="true" aria-label="Reading the ledger">
+    <div className="board-podium" aria-busy="true" aria-label="Loading">
       <ol className="board-steps">
         {ORDER.map((place) => (
           <li key={place} className={`board-place board-place-${place}`} style={{ order: place === 1 ? 2 : place === 2 ? 1 : 3 }}>

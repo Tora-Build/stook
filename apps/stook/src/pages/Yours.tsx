@@ -21,7 +21,7 @@ import { YoursHero, type HeroNums } from "../components/yours/YoursHero";
 import { CallCard } from "../components/yours/CallCard";
 import { CollectDesk, slipOf } from "../components/yours/CollectDesk";
 import { HouseShelf } from "../components/yours/HouseShelf";
-import { Empty, FirstSteps, Invite, Skeleton, Trouble } from "../components/yours/Invite";
+import { FirstSteps, Invite, Skeleton, TabEmpty, Trouble } from "../components/yours/Invite";
 import { useStakes } from "../components/yours/useStakes";
 import { PixelCall, PixelCoins } from "../components/yours/art";
 import { YourLines, groupLines, groupLive, groupReady, quickOf, quickSeries } from "../components/yours/Lines";
@@ -195,11 +195,11 @@ export function Yours() {
               : tab === "calls" ? <>{lines(liveLines)}{shownCalls.length
                 ? <div className="yours-grid">{shownCalls.map((x) => <CallCard key={x.line.key} h={x.h} line={x.line} now={now} rate={rates[x.sym] ?? null} />)}</div>
                 : liveLines.some(linePass) ? null
-                : <Empty art={<PixelCall size={48} />} title={coinF === "all" ? "No calls or lines running" : `No ${coinF} calls or lines running`} line="Call where today's price closes, or draw where it goes in the next hour." go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "or draw a line", to: "/cone" }} />}</>
+                : <TabEmpty art={<PixelCall size={56} />} title={coinF === "all" ? "No calls or lines running" : `No ${coinF} calls or lines running`} line="Call where today's price closes, or draw where it goes in the next hour." go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "or draw a line", to: "/cone" }} />}</>
               : tab === "collect" ? <>{lines(readyLines)}{slip.length
                 ? <CollectDesk slip={slip} now={now} own={own} progress={progress} onCollectAll={() => void collectAll(dailyFinished)} />
                 : readyLines.some(linePass) ? null
-                : <Empty art={<PixelCoins size={48} />} title="Nothing to collect" line="When a round you are in ends, what it pays waits here until you collect it." go={calls.length || liveLines.length ? { label: "See what is running", onGo: () => setTab("calls") } : { label: "Pick a floor", to: "/#floor" }} alt={calls.length || liveLines.length ? undefined : { label: "or draw a line", to: "/cone" }} />}</>
+                : <TabEmpty art={<PixelCoins size={56} />} title="Nothing to collect" line="When a round you are in ends, what it pays waits here until you collect it." go={calls.length || liveLines.length ? { label: "See what is running", onGo: () => setTab("calls") } : { label: "Pick a floor", to: "/#floor" }} alt={calls.length || liveLines.length ? undefined : { label: "or draw a line", to: "/cone" }} />}</>
               : <HouseShelf stakes={houseStakes} rounds={houseRounds} now={now} own={own} rates={rates} />}
 
             {own && <TelegramBell wallet={acct} />}

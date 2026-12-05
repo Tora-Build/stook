@@ -28,7 +28,7 @@ export function CollectDesk({ slip, now, own, progress, onCollectAll }: {
   // the slip lists each coin, so it never reads "$0" with coins owed.
   const priced = paying.length > 0 && paying.every((x) => x.usd !== null) && usd > 0;
   const perCoin = [...paying.reduce((m, x) => { const k = x.c?.symbol ?? ""; const t = m.get(k); m.set(k, { dec: x.h.ladder.decimals, v: (t?.v ?? 0n) + x.ready }); return m; }, new Map<string, { dec: number; v: bigint }>())]
-    .map(([k, x]) => `${fmtCompact(x.v, x.dec)} $${k}`).join(" + ");
+    .map(([k, x]) => `${fmtCompact(x.v, x.dec)} ${k}`).join(" + ");
   const total = one ? coinText(paying.reduce((a, x) => a + x.ready, 0n), one.h.ladder.decimals, one.c?.symbol ?? "") : priced ? `≈ ${fmtUsd(usd)}` : perCoin;
   const nothing = slip.length - paying.length;
   const [more, setMore] = useState(false);
@@ -106,7 +106,7 @@ function SlipRound({ x, now, own }: { x: SlipItem; now: number; own: boolean }) 
           {cost > 0n && <div className="yours-slip-sub yours-slip-net"><span>Net on this round</span><i /><b className={net < 0n ? "down" : "up"}>{net >= 0n ? "+" : "−"}{money(net >= 0n ? net : -net)}</b></div>}
           <div className="yours-slip-act">
             {collectable
-              ? <button className={v.ready > 0n ? "btn btn-sm" : "btn btn-sm btn-ghost"} disabled={!publicKey || !mint.data || send.isPending} onClick={() => void collect()}>
+              ? <button className="btn btn-sm btn-ghost" disabled={!publicKey || !mint.data || send.isPending} onClick={() => void collect()}>
                   {send.isPending ? (v.ready > 0n ? "Collecting…" : "Closing…") : v.ready > 0n ? `Collect ${money(v.ready)}` : "Nothing won: close these out"}
                 </button>
               : <span className="dimmer">Only the account's own wallet can collect.</span>}
