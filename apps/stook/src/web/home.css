@@ -547,3 +547,53 @@
 .hf-say { min-height: 48px; }
 /* the day chip is white: a darker gold for the word, so it reads */
 :root[data-theme="day"] .home-live { color: #8a5a00; }
+
+/* ── the two games in the hero, as equal cards (Hero.tsx GameCard) ──────
+   Each card: a small picture, one line on how it works, its live clock and
+   one gold button. Same size, same weight: neither game looks like an extra. */
+.home-hero { height: 820px; }
+.home-hero-in { padding-top: calc(var(--header-h) + 56px); }
+.home-sub { font-size: 22px; }
+.home-now { margin-top: var(--s5); }
+.home-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); max-width: 720px; margin-top: var(--s5); }
+.home-game {
+  display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: var(--s4);
+  border-radius: var(--u-r-lg, var(--r)); background: rgba(17, 27, 49, .9); border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .3); backdrop-filter: blur(6px);
+}
+.home-game-top { display: flex; align-items: center; gap: var(--s2); }
+.home-game-top h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 800; letter-spacing: -.3px; color: var(--text); }
+.home-game-top .u-pill { margin-left: auto; background: rgba(8, 14, 28, .6); color: var(--taxi); }
+.home-mark { flex: none; width: 32px; height: 32px; padding: 4px; border-radius: 10px; background: #0d1528; }
+.home-game-line { margin: 0; font-size: 15px; line-height: 21px; color: var(--ink2); min-height: 42px; }
+.home-game .home-cd.home-game-stat { padding: 0; background: none; border: 0; box-shadow: none; gap: 4px; margin-top: var(--s1); }
+.home-game .home-cd .count { font-size: 22px; line-height: 28px; white-space: nowrap; }
+.home-game-stat .u-cap { font-size: 12px; line-height: 16px; color: var(--ink3); }
+.home-game-go { margin-top: auto; width: 100%; height: 48px; }
+.home-game-stat { flex: 1; }
+:root[data-theme="day"] .home-game { background: #fffdf7; border-color: #d2cab4; box-shadow: 0 4px 16px rgba(16, 26, 46, .1); }
+:root[data-theme="day"] .home-game .home-cd.home-game-stat { background: none; border: 0; box-shadow: none; }
+:root[data-theme="day"] .home-game-top .u-pill { background: #f4ecd4; color: #8a5a00; }
+:root[data-theme="day"] .home-now .home-cd-k { text-shadow: 0 1px 8px rgba(255, 253, 247, .9); }
+@media (max-width: 1023px) { .home-hero { height: 760px; } }
+@media (max-width: 640px) {
+  .home-hero { height: auto; }
+  .home-hero-in { padding-top: calc(var(--header-h) + 24px); }
+  .home-sub { font-size: 18px; }
+  .home-now { margin-top: var(--s4); }
+  .home-games { gap: var(--s2); margin-top: var(--s4); }
+  .home-game { padding: var(--s3); gap: 6px; }
+  .home-game-top { flex-wrap: wrap; gap: 6px; }
+  .home-game-top h2 { font-size: 18px; line-height: 24px; }
+  .home-mark { width: 28px; height: 28px; padding: 3px; }
+  .home-game-line { font-size: 13px; line-height: 18px; min-height: 54px; }
+  .home-game .home-cd .count { font-size: 15px; line-height: 20px; }
+  .home-game-stat .u-cap { font-size: 11px; line-height: 15px; }
+  .home-game-go { height: 44px; font-size: 14px; padding: 0 8px; }
+}
+/* the room's title: the hero picks a game, the room picks a coin */
+.hf-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: var(--s3); }
+.hf-head h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 800; color: #f5eedb; }
+.hf-head p { margin: 0; font-size: 14px; color: #a9b4cc; }
+.home-game-top .u-pill::before { background: var(--taxi); box-shadow: 0 0 6px var(--taxi); }
+:root[data-theme="day"] .home-game-top .u-pill::before { background: #c88a14; box-shadow: none; }

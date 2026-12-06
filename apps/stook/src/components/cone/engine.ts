@@ -60,7 +60,7 @@ export interface EngineHooks {
   onOther?(id: string): void;
   onSure(c: number): void;
   sure(): number;
-  onReplay(step: number, done: boolean): void;
+  onReplay?(step: number, done: boolean): void;
   fmtTime(t: number): string;
   fmtPrice(p: number): string;
   fmtRange(lo: number, hi: number): string;
@@ -355,7 +355,7 @@ export class ConeEngine {
     this.kick();
   }
   replayStep(k: number) { if (this.rp) { this.rp.step = k; this.kick(); } }
-  stopReplay() { if (!this.rp) return; this.rp = null; this.fxClear(); this.hooks.onReplay(4, true); this.kick(); }
+  stopReplay() { if (!this.rp) return; this.rp = null; this.fxClear(); this.hooks.onReplay?.(4, true); this.kick(); }
   get replaying() { return !!this.rp && !this.rp.still; }
 
   // ── coordinates ────────────────────────────────────────────────────────────
@@ -587,9 +587,6 @@ export class ConeEngine {
       if (this.rp && pts.length) { const last = this.truthAt(this.rp.truth, now); if (last !== null) pts.push({ t: now, p: last }); }
       this.drawPolyline(pts, m, col.text, 1, 2, false);
     }
-    // 8b. Where no price trace was kept (a line from before this page loaded), the known prices
-    // (where the line started, and each close) are joined by a dotted line, so the line never floats alone.
-    if (!this.rp && s.placed && !s.drafting) this.drawKnown(s.placed, hist, m);
     // 9. Gate tags: a shut gate says it is shut, with a lock; a gate not priced yet says "soon".
     if (!this.rp && !s.loading && !s.dim) for (const g of s.gates) this.gateTag(g, m, t);
     this.drawNowEdge(m);
@@ -612,19 +609,6 @@ export class ConeEngine {
       if (x < 12 || x > pw + 4 || x - lastX < 34) continue;
       c.fillStyle = col.ink2; c.fillText(this.hooks.fmtTime(g.t), clamp(x, 16, pw - 4), ph + 15); lastX = x;
     }
-  }
-
-  private drawKnown(line: FocusLine, hist: Pt[], m: { t0: number; k: number }) {
-    const c = this.ctx, from = hist.length ? hist[0]!.t : Infinity;
-    const known = [...(line.guess ? [] : [line.start]), ...line.legs.filter((l) => l.closed !== null).map((l) => ({ t: l.t, p: l.closed! }))].filter((p) => p.t < from + 30).sort((a, b) => a.t - b.t);
-    if (!known.length) return;
-    // Join up to the trace when it starts within the line, so the two read as one price.
-    const lastT = line.legs[line.legs.length - 1]?.t ?? 0;
-    if (Number.isFinite(from) && from <= lastT + 60 && known[known.length - 1]!.t < from) known.push(hist[0]!);
-    c.setLineDash([2, 4]); this.drawPolyline(known, m, this.col.text, 0.6, 1.5, false); c.setLineDash([]);
-    c.fillStyle = this.col.text; c.globalAlpha = 0.9;
-    for (const p of known.slice(line.guess ? 0 : 1)) if (p.t < from) { c.beginPath(); c.arc(this.X(p.t, m), this.Y(p.p), 3, 0, Math.PI * 2); c.fill(); }
-    c.globalAlpha = 1;
   }
 
   /** The live price when it is right of the view (an older line in focus): a tag on the right edge, held to the plot, with an arrow when the price is above or below it. */
@@ -992,7 +976,7 @@ export class ConeEngine {
       if (e < a + 1250) { this.replayGate(i, t); return to; }
     }
     this.replayGate(legs.length - 1, t);
-    if (e >= 6400 && r.step < 99) { r.step = 99; this.hooks.onReplay(legs.length, true); if (r.line.perfect) this.perfect(t); setTimeout(() => { if (this.rp && this.rp.step === 99) { this.rp.still = true; this.rp.step = legs.length; this.kick(); } }, 1300); }
+    if (e >= 6400 && r.step < 99) { r.step = 99; this.hooks.onReplay?.(legs.length, true); if (r.line.perfect) this.perfect(t); setTimeout(() => { if (this.rp && this.rp.step === 99) { this.rp.still = true; this.rp.step = legs.length; this.kick(); } }, 1300); }
     return legs[legs.length - 1]!.t;
   }
   private replayGate(i: number, t: number) {
@@ -1001,7 +985,7 @@ export class ConeEngine {
     r.step = i + 1;
     const l = r.line.legs[i]!;
     if (l.state === "hit" || l.state === "miss") this.settleFx(i, l, 0.7, t);
-    this.hooks.onReplay(i + 1, false);
+    this.hooks.onReplay?.(i + 1, false);
   }
   private replayDone(t: number) { const r = this.rp!; return r.still ? r.step >= r.line.legs.length : t - r.t0 >= 5900; }
   private replayVis(i: number, _t: number): LegVis {

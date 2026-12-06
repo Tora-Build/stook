@@ -151,7 +151,7 @@ export function TowerGuide(p: { step: number; go: (n: number) => void; bell: str
       const box = around(rows, sc);
       return rows[0] && box ? { el: rows[0], box } : null;
     };
-    text = "The gold band is your call. The bars on the right are the crowd's odds.";
+    text = "The gold band is your call. The bars on the right show the chance it closes there.";
     foot = <><button className="sl-go" onClick={() => p.go(3)}>Next</button>{skip}</>;
   } else if (p.step === 3) {
     find = () => {

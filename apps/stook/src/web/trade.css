@@ -215,7 +215,8 @@
 /* The day theme paints every input white; the amount sits on its box. */
 :root .tk-amt-box input, :root[data-theme="day"] .tk-amt-box input { background: transparent; box-shadow: none; }
 .tk-amt-box input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; padding: 0; color: var(--text); font: 800 34px/1 var(--sans); letter-spacing: -.5px; font-variant-numeric: tabular-nums; outline: none; }
-.tk-cur { font-size: 34px; font-weight: 800; color: var(--text); line-height: 1; }
+.tk-cur { font: 800 34px/1 var(--sans); letter-spacing: -.5px; color: var(--text); }
+.tk-cur:not(.after) { margin-right: -3px; }
 .tk-cur.after { font-size: 15px; font-weight: 700; color: var(--ink3); margin-right: 8px; }
 .tk-other { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--ink3); }
 .tk-presets .chip { height: 40px; }

@@ -10,7 +10,7 @@ import "../web/cone.css";
 import "../web/combo.css";
 import { useRush, type HeldCall, type RushData } from "../hooks/useRush";
 import { useBalance, useHoldings, useSeries } from "../hooks/useChain";
-import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
+import { buildCone, coneAt, liveFrom, trimLine, type Cone as ConeShape } from "../lib/cone";
 import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, type ConeTable } from "../lib/rush";
 import { coinBySymbol, coinPath, keyOf, mintOf as mintOfCoin } from "../lib/coins";
 import { Loading } from "../components/ui";
@@ -19,10 +19,10 @@ import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, ty
 import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
-import type { ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, GhostDraw, Pt } from "../components/cone/engine";
+import type { CanvasLine, ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, FocusLine, Pt } from "../components/cone/engine";
 import { bandFor, cOf, fewText, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
 import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
-import { focusOf, ghostPath, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
+import { focusOf, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
 import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type BetMode, type CallRow, type CellView, type ComboView, type DockProps } from "../components/cone/Parts";
 import { comboWhyText, type ComboCtx } from "../lib/comboPath";
 import { comboItem, saveCombo, settleDue, useComboBook, useComboSettle, useMyCombos, type ComboItem } from "../hooks/useComboBook";
@@ -169,11 +169,11 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     return undefined;
   };
   const reason: Reason | null = !warming ? null
-    : learned !== null && learned < LEARN_CLOSES ? { kind: "learning", title: "The Cone opens soon", short: "Learning", text: `Learning ${A}. ${learned} of ${LEARN_CLOSES} closes.`, detail: `The 15-minute rounds are learning ${A}'s moves. They need ${LEARN_CLOSES} closes first.` }
+    : learned !== null && learned < LEARN_CLOSES ? { kind: "learning", title: "Cone opens soon", short: "Learning", text: `Learning ${A}. ${learned} of ${LEARN_CLOSES} closes.`, detail: `The 15-minute rounds are learning ${A}'s moves. They need ${LEARN_CLOSES} closes first.` }
     : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label} NY`, text: `Closed now. Opens ${hoursNow.label} New York.`, detail: `Opens ${hoursNow.label} New York.` }
     : !practice && tableState.status === "paused" ? { kind: "paused", title: "Paused for now", short: "Paused", text: "Paused for now.", detail: "No new rounds start for now. Rounds you are in still settle." }
     : drainNow ? { kind: "reset", title: "Daily reset", short: "Daily reset", text: `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`, detail: `The pot settles up once a day. Full cone back at ${nyClock(drainNow.until)} New York.` }
-    : { kind: "soon", title: "The Cone opens soon", short: "Opens soon", text: "The Cone opens soon.", detail: "The next round opens in a few minutes." };
+    : { kind: "soon", title: "Cone opens soon", short: "Opens soon", text: "Cone opens soon.", detail: "The next round opens in a few minutes." };
   // Another table that is open now, for a player who came to a closed one.
   const otherOpen = reason && reason.kind !== "reset" ? tables.find((t) => t.sym !== table.sym && coneOpen(t, now).open) ?? null : null;
   const mockQ = new URLSearchParams(loc.search).get("mock");
@@ -382,6 +382,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     return m ? placedOf(m, truthAt) : null;
   }, [focusId, lines, mine]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = !drafting ? focusLine ?? lines[lines.length - 1] ?? null : null;
+  /** A line is done when every point has its result. A done line leaves the chart: its result stays under Your lines. */
+  const doneLine = (l: YourLine) => l.settled === l.points.length;
   // The line on the chart is gone (collected, or sold out): back to the live view, so the chart takes a stroke again.
   useEffect(() => { if (!drafting && !active) setDrafting(true); }, [drafting, active]);
   const resultsOf = useCallback((l: PlacedLine): LegResult[] => l.legs.map((leg) => legResult(leg, roundOf(leg.key, leg.roundIndex), now, truthAt(leg.settlesAt), usdOf)), [roundOf, now, truthAt, usdOf]);
@@ -396,7 +398,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     rebuilt.current = who;
     if (practice) return;
     const want = new URLSearchParams(loc.search).get("line");
-    const back = (want && mine.find((l) => l.id === want)) || mine.find((l) => !l.single && l.settled < l.points.length);
+    const back = (want && mine.find((l) => l.id === want && !doneLine(l))) || mine.find((l) => !l.single && !doneLine(l));
     if (back) { setFocusId(back.id); setDrafting(false); }
   }, [practice, wallet, mine, data.state, lines.length, price, loc.search]);
 
@@ -433,8 +435,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     }));
   }, [practice, pCombos, myCombos.items, now, usdOf, data.decimals, data.transferFee, table.sym, walletKey, settler.busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const sellPoints = (l: YourLine, pts: YourPoint[]) => { void seller.sell(l.id, pts.map((x) => ({ ladder: x.ladder, shape: x.shape, shares: x.shares }))); };
+  // Only a line still in play goes on the chart. A done line opens in the list, with its result.
   const focusMine = (l: YourLine) => {
-    eng.current?.stopReplay(); setReplay(null);
+    if (doneLine(l)) return;
     setFocusId(l.id); setDrafting(false); setSelected(null);
     document.querySelector(".cone-card")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
   };
@@ -447,7 +450,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       onDone={() => { if (practice) setPHeld((by) => Object.fromEntries(Object.entries(by).map(([k, v]) => [k, keys.includes(k) ? [] : v]))); setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, collected: true } : x))); }} />;
   };
 
-  // ?mock=result / ?mock=perfect: a finished line, played back on load.
+  // ?mock=result / ?mock=perfect: a finished line, its result in the dock.
   const finished = useMemo(() => (mock === "result" || mock === "perfect" ? mockFinished(now, mock === "perfect") : null), [mock]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (finished) { setLines([finished.line]); setDrafting(false); } }, [finished]);
 
@@ -476,7 +479,6 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   useEffect(() => { addEventListener("resize", placeCells); return () => removeEventListener("resize", placeCells); }, [placeCells]);
 
   // ── engine hooks ───────────────────────────────────────────────────────────
-  const [replay, setReplay] = useState<{ step: number; done: boolean; ghosts: boolean; still: boolean } | null>(null);
   const placeRef = useRef<() => void>(() => {});
   const hooks: EngineHooks = useMemo(() => ({
     clock,
@@ -504,7 +506,6 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     onOther: (id) => otherRef.current(id),
     onSure: (c) => setSure((Object.entries(SURE_C).find(([, v]) => Math.abs(v - c) < 0.001)?.[0] as SureName | undefined) ?? c),
     sure: () => cOf(sureRef.current),
-    onReplay: (step, done) => setReplay((r) => (r ? { ...r, step, done } : r)),
     fmtTime: hm,
     fmtPrice: (p) => money(p),
     fmtRange: rangeText,
@@ -515,33 +516,33 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const ghostsLive = useGhosts(table.series, now, practice, data.state === "ready" || !!finished);
   // While the rounds warm up no lines are drawn: the race shows an empty list, not a loader.
   const ghosts = warming && !finished ? [] : ghostsLive;
-  // The price for Watch it back. Where no trace was kept (before this page loaded), the known prices stand in: the start and each close.
-  const lineTruth = useCallback((l: PlacedLine): Pt[] => {
-    const end = Math.min(now, l.legs[l.legs.length - 1]!.settlesAt + 30);
-    const hist = practice && mock !== "fresh" ? mockHistory(l.placedAt - 900, end, 10) : (practice ? history : liveHist.current).filter((h) => h.t >= l.placedAt - 900 && h.t <= end);
-    const first = hist[0]?.t ?? Infinity;
-    const known = [...(l.guess ? [] : [l.start]), ...resultsOf(l).flatMap((r, i) => (r.closed !== null ? [{ t: l.legs[i]!.settlesAt, p: r.closed }] : []))].filter((p) => p.t < first - 30);
-    return [...known, ...hist];
-  }, [practice, now, mock, history, resultsOf]);
-  const ghostDraws = useCallback((l: PlacedLine, upTo: number): GhostDraw[] => {
-    if (!ghosts?.length) return [];
-    const closes = l.legs.map((leg) => ({ t: leg.settlesAt, truth: leg.settlesAt <= upTo ? truthAt(leg.settlesAt) : null }));
-    return ghosts.slice(0, 5).map((g, k) => ({ pts: ghostPath(g, l.start, closes), lead: k === 0 }));
-  }, [ghosts, truthAt]);
-  const focus = useMemo(() => (active && results && score ? focusOf(active, results, score.perfect) : null), [active, results, score]);
-  // Your other open lines show grey only in the live view. A line in focus draws alone.
-  const others = useMemo(() => (!drafting ? [] : mine ?? []).filter((l) => !l.single && l.start && l.id !== active?.id && `held-${l.id}` !== active?.id && l.settled === 0 && l.placedAt !== null && l.placedAt > now - 1800).slice(0, 3)
-    .map((l) => ({ id: l.id, tag: hm(l.placedAt!), start: l.start!, pts: l.points.map((x) => ({ t: x.settlesAt, p: x.price })), gold: false })), [mine, active, drafting]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The chart shows only now: the live price, the live cone, your draft and your lines still in play.
+  // A done line is never drawn. A line in play is cut to where the real price trace starts,
+  // so no part of it floats in empty space (after a reload the trace starts at the reload).
+  const from = liveFrom(history, now);
+  const liveLine = !!active && !!score && !score.done;
+  const focus: FocusLine | null = useMemo(() => {
+    if (!liveLine || !active || !results || !score) return null;
+    const f = focusOf(active, results, score.perfect);
+    const cut = trimLine(f.start, f.legs.map((l) => ({ t: l.t, p: l.closed ?? l.price })), from);
+    return cut ? { ...f, start: cut.start, legs: cut.keep.map((k) => f.legs[k]!) } : null;
+  }, [liveLine, active, results, score, from]);
+  // Your other lines in play show grey while no line is in focus: only the part still ahead, joined to the live price.
+  const others: CanvasLine[] = useMemo(() => (liveLine ? [] : mine ?? []).filter((l) => !l.single && l.start && l.id !== active?.id && `held-${l.id}` !== active?.id && !doneLine(l) && l.placedAt !== null).slice(0, 3)
+    .flatMap((l) => {
+      const pts = l.points.map((x) => ({ t: x.settlesAt, p: x.price })), cut = trimLine(l.start!, pts, Math.max(from, now));
+      const start = cut && cut.start !== l.start && price !== null ? { t: now, p: price } : cut?.start;
+      return cut && start ? [{ id: l.id, tag: hm(l.placedAt!), start, pts: cut.keep.map((k) => pts[k]!), gold: false }] : [];
+    }), [mine, active, liveLine, from, now, price]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sending, setSending] = useState(false);
   const state: EngineState = useMemo(() => ({
     now, price: warming ? price ?? 420 : price, cone, history, gates, drafting, placed: focus, others,
     ghosts: [],
-    // A line in focus fills the plot: its start to its last close. The lead-in before the start is up to 15 minutes of
-    // kept price, and only 2 minutes when none was kept (a line from before this page loaded), so no empty space opens up.
-    window: active ? [active.placedAt - Math.max(120, Math.min(900, active.placedAt - (history[0]?.t ?? now))), active.legs[active.legs.length - 1]!.settlesAt] : null,
+    // Always the live view: 15 minutes back, then the four closes ahead.
+    window: null,
     sending: sending || path.stage === "wallet" || path.stage === "sending", dim: warming, loading: data.state === "loading" || (!cone && !warming), selected,
     late: !!results?.some((r) => r.state === "late"),
-  }), [now, price, cone, history, gates, drafting, focus, others, active, sending, path.stage, warming, data.state, selected, results]);
+  }), [now, price, cone, history, gates, drafting, focus, others, sending, path.stage, warming, data.state, selected, results]);
 
   // ── actions ────────────────────────────────────────────────────────────────
   const stepNode = useCallback((i: number, d: number) => {
@@ -641,21 +642,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   };
   placeRef.current = () => { void place(); };
   // A draft left when a line was shown comes back.
-  const drawAnother = () => { path.reset(); setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); setReplay(null); eng.current?.stopReplay(); };
-  const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const watch = (withGhosts: boolean) => {
-    if (!active || !results || !score) return;
-    const f = focusOf(active, results, score.perfect);
-    setReplay({ step: 0, done: false, ghosts: withGhosts, still: reduced });
-    eng.current?.replay({ line: f, truth: lineTruth(active), cone: active.cone, win: [active.placedAt - 900, active.legs[active.legs.length - 1]!.settlesAt], ghosts: withGhosts ? ghostDraws(active, Infinity) : [], step: reduced ? 0 : undefined });
-    document.querySelector(".cone-card")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
-  };
-  // The finished practice line plays back once the engine is up.
-  const autoPlayed = useRef(false);
-  const watchRef = useRef(watch); watchRef.current = watch;
-  useEffect(() => { if (finished && active && results && !autoPlayed.current && eng.current) { autoPlayed.current = true; setTimeout(() => watchRef.current(true), 700); } });
-  // The replay's score lands, holds, and goes.
-  useEffect(() => { if (replay?.done && !replay.still) { const t = setTimeout(() => setReplay(null), 2200); return () => clearTimeout(t); } }, [replay?.done, replay?.still]);
+  const drawAnother = () => { path.reset(); setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); };
 
   const onNodeKey = (i: number, e: KeyboardEvent<SVGGElement>) => {
     const k = e.key;
@@ -704,12 +691,6 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   // Warming up: the card on the chart says why, so the bot stays quiet.
   if (warming) bot = "";
   else if (hint) bot = hint;
-  else if (replay && active && results && score) {
-    const k = Math.min(replay.step, active.legs.length);
-    if (replay.done) bot = active.collected ? `${score.hits} of ${score.of} hit. Collected.` : collectText;
-    else if (k > 0) { const r = results[k - 1]!, t = hm(active.legs[k - 1]!.settlesAt), sofar = results.slice(0, k).filter((x) => x.state === "hit").length, of = results.slice(0, k).filter((x) => x.state === "hit" || x.state === "miss").length; bot = r.state === "hit" ? `${t} hit. ${sofar} of ${of} so far.` : r.state === "miss" ? `${t} missed by ${money(r.offUsd ?? 0)}. ${sofar} of ${of} so far.` : `${t} is void.`; }
-    else bot = replay.still ? "Tap Next close to see each check." : "Watch it back. Tap to skip.";
-  }
   else if (path.stage === "wallet") bot = comboMode ? "Check your wallet. One signature places the combo." : `Check your wallet. One signature places all ${included.length}.`;
   else if (path.error?.kind === "unsure") bot = path.error.text;
   else if (path.stage === "sending" || sending) bot = comboMode ? "Placing your combo…" : `Placing ${included.length} calls…`;
@@ -817,7 +798,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const result = active && score?.done ? (
     <ResultCard hits={score.hits} of={score.of} payUsd={score.payUsd} perfect={score.perfect} collected={active.collected}
       collect={<CollectButton mint={coinMint} keys={lineKeys} payUsd={score.payUsd} practice={practice} done={active.collected} onDone={() => setLines((ls) => ls.map((l) => (l.id === active.id ? { ...l, collected: true } : l)))} />}
-      onWatch={() => watch(false)} onRace={() => watch(true)} canRace={!!ghosts?.length} />
+ />
   ) : null;
 
   // ── top rail ───────────────────────────────────────────────────────────────
@@ -828,8 +809,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   // While drawing, the real cutoff is 90 s before the lock: count to it first, then to the lock.
   const railText = !railGate ? "" : railLocked ? `closes ${mmss(railGate.t - now)}` : !active && railGate.lock - 90 - now > 0 ? `${mmss(railGate.lock - 90 - now)} left to draw` : `locks ${mmss(railGate.lock - now)}`;
 
-  const youRace = active && results && score ? { hits: results.slice(0, replay ? replay.step : 4).filter((r) => r.state === "hit").length, marks: results.map((r) => (r.state === "hit" || r.state === "miss" || r.state === "void" || r.state === "out" ? r.state : null)) } : null;
-  const raceStep = replay ? replay.step : results ? results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) === -1 ? 4 : results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) : 0;
+  const youRace = active && results && score ? { hits: results.filter((r) => r.state === "hit").length, marks: results.map((r) => (r.state === "hit" || r.state === "miss" || r.state === "void" || r.state === "out" ? r.state : null)) } : null;
+  const raceStep = results ? results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) === -1 ? 4 : results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) : 0;
 
   const loading = data.state === "loading";
   // The same table outside practice, and practice from the live game, for a visitor with no wallet.
@@ -853,7 +834,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         <ConeTables tables={tables} current={table} now={now} practice={practice ? tables.map((t, i): { price: number; status: TableStatus } => ({ price: mockPrice(now) * (i ? 0.45 : 1), status: !coneOpen(t, now).open ? "closed" : t.sym === table.sym && reason ? (reason.kind === "learning" ? "learning" : reason.kind === "reset" ? "reset" : reason.kind === "paused" ? "paused" : "soon") : "open" })) : null} />
         <p className="kicker">{table.sym} · NEXT HOUR</p>
         <div className="cone-title">
-          <h1>The Cone</h1>
+          <h1>Cone</h1>
           <div className="cone-now" aria-live="off">
             <span className="label">{A} now</span>
             <b>{price !== null ? money(price) : "…"}</b>
@@ -865,7 +846,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
 
       <div className="cone-layout">
         <div className="cone-main">
-          <section className="cone-card" aria-label={`The Cone: ${A}'s next hour`}>
+          <section className="cone-card" aria-label={`Cone: ${A}'s next hour`}>
             <div className="cone-rail">
               {railGate ? <span className="cone-rail-g"><b><span className="cone-rail-k">Next close </span>{hm(railGate.t)} NY</b><span className={railLocked ? "locked" : ""}>· {railText}</span></span>
                 : active && score?.done ? <span className="cone-rail-g"><b>{hm(active.legs[active.legs.length - 1]!.settlesAt)}</b><span className="locked">line closed</span></span>
@@ -877,7 +858,6 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
                 {hasDraft && <button type="button" className="cone-x" aria-label="Clear the line" onClick={clear}>×</button>}
               </span>
             </div>
-            {!!mine?.length && <LineSwitch lines={mine} on={onChart} live={drafting} onNow={() => { if (!drafting) drawAnother(); }} onLine={focusMine} />}
             <div className="cone-plotwrap">
               <ConePlot ref={eng} state={state} hooks={hooks} nodes={nodeAria} onNodeKey={onNodeKey} onNodeFocus={(i) => setSelected(i)}
                 label={`The crowd's forecast for ${A}. Draw your line to the right of now.`} />
@@ -897,14 +877,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
                 </div>
               )}
               {loading && <div className="cone-loading"><Loading rows={2} /></div>}
-              {active && score?.perfect && !drafting && (!replay || replay.done) && <p className="cone-perfect pix" aria-hidden="true">PERFECT LINE</p>}
-              {replay?.done && score && !replay.still && <p className="cone-score pix" aria-hidden="true">{score.hits}/{score.of}</p>}
-              {replay?.still && active && (
-                <div className="cone-stepper">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { const k = Math.min(active.legs.length, replay.step + 1); eng.current?.replayStep(k); setReplay({ ...replay, step: k, done: k >= active.legs.length }); }} disabled={replay.step >= active.legs.length}>Next close</button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { eng.current?.stopReplay(); setReplay(null); }}>Done</button>
-                </div>
-              )}
+              {active && score?.perfect && !drafting && <p className="cone-perfect pix" aria-hidden="true">PERFECT LINE</p>}
             </div>
             {bot && <Bot text={bot} />}
           </section>
@@ -924,7 +897,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
           {showLines && <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
             onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />}
           {dockMode !== "draft" && dockMode !== "empty" && ticket}
-          <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!replay?.ghosts || (!!active && !score?.done)} onRaceThem={raceThem} canDraw={!!cone && !warming} closed={warming && reason?.kind === "closed"} />
+          <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!active && !score?.done} onRaceThem={raceThem} canDraw={!!cone && !warming} closed={warming && reason?.kind === "closed"} />
           <HowCone anchor={A} coin={table.sym} />
         </aside>
       </div>
@@ -936,34 +909,6 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         note={note} button={sheetButton} combo={comboView} bet={canCombo ? { value: comboMode ? "combo" : "normal", onChange: changeBet } : null}
         anchor={A} tryHref={tryHref} />
       <SampleCount onSamples={setSamples} />
-    </div>
-  );
-}
-
-/**
- * The chart's line picker: "Now" (the live cone and your draft) and each of
- * your lines. A tap puts that line alone on the chart, scaled to fit it.
- */
-function LineSwitch(p: { lines: YourLine[]; on: string | null; live: boolean; onNow(): void; onLine(l: YourLine): void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Keep the chosen chip in view when the row scrolls.
-  useEffect(() => { ref.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [p.on, p.live]);
-  const status = (l: YourLine) => {
-    if (l.settled === l.points.length) { const of = l.points.filter((x) => x.state !== "void").length; return `${l.points.filter((x) => x.state === "hit").length}/${of} hit`; }
-    return l.open ? `${l.open} open` : "in play";
-  };
-  return (
-    <div className="cone-sw" ref={ref} role="group" aria-label="Show on the chart">
-      <button type="button" className="cone-sw-b now" aria-pressed={p.live} onClick={p.onNow}>{p.live ? "Now" : "‹ Back to now"}</button>
-      {p.lines.map((l) => {
-        const name = l.single ? `Call at ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`, st = status(l);
-        return (
-          <button key={l.id} type="button" className={`cone-sw-b ${l.settled === l.points.length ? "done" : ""}`} aria-pressed={p.on === l.id}
-            aria-label={`${l.single ? `Single call at ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`}, ${st}. Show it on the chart.`} onClick={() => p.onLine(l)}>
-            <b>{name}</b> · {st}
-          </button>
-        );
-      })}
     </div>
   );
 }

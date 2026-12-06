@@ -6,6 +6,7 @@ import { aboutMultiple, clamp, fx, MAX_S, nearAt, nudgeCall, SURE, toShape, type
 import type { Desk } from "../hooks/useDesk";
 import type { CallOrder } from "../hooks/useCallOrder";
 import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useFaucet } from "./Faucet";
 
 /** A small picture of the kind: a peak for "near a price" (most in the
  *  middle), a flat bar for "between two prices". */
@@ -159,11 +160,17 @@ export function CallBar(p: { order: CallOrder; symbol: string; money: (u: bigint
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, []);
-  const opts = o.unit === "usd" ? [1, 5, 10, 25, 50, 100] : [10, 50, 100, 250, 500, 1000];
+  const faucet = useFaucet();
+  // Three amounts to tap. An amount typed on the order card shows as a fourth chip.
+  const usd = o.unit === "usd";
+  const opts = usd ? [1, 5, 25] : [10, 100, 1000];
   const typed = Number(o.text.replace(/,/g, ""));
-  const all = opts.includes(typed) || !(typed > 0) ? opts : [...opts, typed].sort((a, b) => a - b);
+  const all = opts.includes(typed) || !(typed > 0) ? opts : [...opts, typed];
+  const amt = (v: number) => (usd ? `$${v.toLocaleString("en-US")}` : v.toLocaleString("en-US", { notation: "compact" }));
+  // Not enough coins in the wallet: the button gets test coins, not a dead "Short".
+  const needCoins = p.state === "open" && o.connected && o.short && faucet.ready;
   const win = p.state === "closed" ? <span className="dim">{p.closedText}</span>
-    : o.toWin !== null && o.mult !== null && !o.stale ? <span>{p.money(o.toWin)} · {fx(o.mult)}</span>
+    : o.toWin !== null && o.mult !== null && !o.stale ? <span>{p.money(o.toWin)} <small>{fx(o.mult)}</small></span>
     : <span className="dim">{p.pending ? "tap the other end" : p.hasCall ? "type a spend" : "pick a price"}</span>;
   const label = p.state === "closed" ? "Closed" : !o.connected ? "Connect" : o.send.isPending ? "Sending…" : o.short ? "Short" : p.held || o.existing ? "Add" : "Place";
   return (
@@ -171,14 +178,14 @@ export function CallBar(p: { order: CallOrder; symbol: string; money: (u: bigint
       {p.controls && p.state === "open" && <div className={`trade-mbar-ctl${folded ? " folded" : ""}`}>{p.controls}</div>}
       {p.controls && p.state === "open" && folded && <button className="trade-mbar-unfold" onClick={(e) => { e.stopPropagation(); setFolded(false); }} aria-expanded={false} aria-label="Show near or between and how sure">▴</button>}
       <div className="trade-mbar-row">
-        <label className="sp"><span className="label">Spend {o.unit === "usd" ? "$" : p.symbol}</span>
-          <select value={typed > 0 ? String(typed) : ""} onChange={(e) => o.setText(e.target.value)} aria-label={`Spend in ${o.unit === "usd" ? "dollars" : p.symbol}`} disabled={p.state === "closed"}>
-            {!(typed > 0) && <option value="">…</option>}
-            {all.map((v) => <option key={v} value={String(v)}>{v.toLocaleString("en-US")}</option>)}
-          </select>
-        </label>
+        <div className="mb-amt" role="group" aria-label={`Spend in ${usd ? "dollars" : p.symbol}`}>
+          {all.map((v) => <button key={v} className={`mb-chip${typed === v ? " on" : ""}`} aria-pressed={typed === v} aria-label={usd ? `Spend ${v} dollars` : `Spend ${v.toLocaleString("en-US")} ${p.symbol}`}
+            disabled={p.state === "closed"} onClick={(e) => { e.stopPropagation(); o.setText(String(v)); }}>{amt(v)}</button>)}
+        </div>
         <div className="tw"><span className="label">To win</span>{win}</div>
-        <button className="btn btn-sm" data-coach="place-m" disabled={p.state === "closed" || (o.connected && (!o.q || o.stale || o.send.isPending || o.short))} onClick={() => (o.connected ? o.submit() : modal.setVisible(true))}>{label}</button>
+        {needCoins
+          ? <button className="btn btn-sm mb-faucet" disabled={faucet.busy} onClick={(e) => { e.stopPropagation(); void faucet.mint(); }}>{faucet.busy ? "Sending…" : "Get test coins"}</button>
+          : <button className="btn btn-sm" data-coach="place-m" disabled={p.state === "closed" || (o.connected && (!o.q || o.stale || o.send.isPending || o.short))} onClick={() => (o.connected ? o.submit() : modal.setVisible(true))}>{label}</button>}
       </div>
     </div>
   );

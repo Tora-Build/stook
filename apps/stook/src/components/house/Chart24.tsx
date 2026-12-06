@@ -1,13 +1,29 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+
+/** The width of an element in CSS pixels, kept up to date. */
+function useWidth<T extends HTMLElement>(start: number) {
+  const [el, ref] = useState<T | null>(null);
+  const [w, setW] = useState(start);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => { const n = Math.round(e!.contentRect.width); if (n > 0) setW(n); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [ref, w] as const;
+}
 
 // The anchor over the last day: a stepped line with its area, the last, high
 // and low prices on the right, and New York hours underneath, placed by time.
+// The chart is drawn at its real width, one unit to one pixel, so its labels
+// stay 12px on a phone and the line does not grow tall on a wide screen.
 export function Chart24({ points, dp, title, state, note }: { points: [number, number][]; dp: number; title: string; state: "loading" | "none" | "ready"; note?: string | null }) {
-  const W = 520, H = 216, P = { l: 0, r: 64, t: 12, b: 24 };
+  const [box, W] = useWidth<HTMLDivElement>(520);
+  const H = W < 480 ? 176 : 216, P = { l: 0, r: 64, t: 12, b: 24 };
   const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
   const head = (extra?: ReactNode) => <><div className="house-chart-head"><h2 className="u-h">{title}</h2>{extra}</div>{note && <p className="house-chart-note">{note}</p>}</>;
   if (points.length < 2) {
-    return <div className="house-chart">{head()}<div className="house-chart-empty dimmer">{state === "none" ? "No price chart for this coin yet." : "Loading"}</div></div>;
+    return <div className="house-chart" ref={box}>{head()}<div className="house-chart-empty dimmer">{state === "none" ? "No price chart for this coin yet." : "Loading"}</div></div>;
   }
   const ys = points.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1;
   const t0 = points[0]![0], t1 = points[points.length - 1]![0], tspan = t1 - t0 || 1;
@@ -25,9 +41,9 @@ export function Chart24({ points, dp, title, state, note }: { points: [number, n
   const ly = (v: number) => y(v) + 4;
   const labels = [{ v: hi, c: "" }, { v: lo, c: "" }, { v: last[1], c: "live" }].filter((a, _i, all) => a.c === "live" || Math.abs(ly(a.v) - ly(all[2]!.v)) > 14);
   return (
-    <div className="house-chart">
+    <div className="house-chart" ref={box}>
       {head()}
-      <svg viewBox={`0 0 ${W} ${H}`} className="house-chart-svg" role="img" aria-label={`${title}: from ${fmt(first[1])} to ${fmt(last[1])}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="house-chart-svg" role="img" aria-label={`${title}: from ${fmt(first[1])} to ${fmt(last[1])}`}>
         <defs>
           <linearGradient id="house-area" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={up ? "#3ddc84" : "#ff6b5e"} stopOpacity=".22" />

@@ -1,7 +1,7 @@
 // The price picture: the round as a chart you pick on. Each row is one band
 // of the ladder (a "floor"), its price on the axis. Across the left part runs
 // today's price, from the open to now; the shaded part on its right is the
-// time left to the bell. The crowd's chance for each floor is a bar on the
+// time left to the bell. The chance for each floor is a bar on the
 // right. A call is a gold band across the chart: tap a row to call it, drag
 // the gold tabs to change it. The two thin tails fold into one rooftop and
 // one basement row, each a row you can call.
@@ -73,7 +73,7 @@ export interface TickerItem { k: string; v: string; d?: string; tone?: "up" | "d
 // ── metrics: the columns of a row, set from the chart's width ───────────────
 interface Metrics {
   W: number; small: boolean; coarse: boolean;
-  /** chart area, price axis and crowd column widths */
+  /** chart area, price axis and chance column widths */
   cw: number; axW: number; crW: number; barMax: number;
   fh: number; th: number; tabW: number;
 }
@@ -218,6 +218,7 @@ function TowerView(p: Props) {
   const carY = p.phase === "void" ? null : p.phase === "settled" && settledRow !== null && (tipPrice === null || g.rowOf[g.binOf(tipPrice)] !== settledRow) ? yTop(settledRow) + M.fh / 2 : tipPrice !== null ? yOfPrice(tipPrice) : null;
   // The axis tag names a price only when it is the price the dot stands on.
   const tagPrice = tipPrice !== null && (!final || (p.phase === "settled" && g.rowOf[g.binOf(tipPrice)] === settledRow)) ? tipPrice : null;
+  const hideAxisNear = carY !== null && tagPrice !== null ? carY : null;
 
   // ── latest values for pointer and key handlers ──
   const cur = useRef({ g, desk, M, interactive, yTop, onPicked: p.onPicked });
@@ -410,7 +411,7 @@ function TowerView(p: Props) {
     if (!interactive) return "";
     if (desk.pending) return `Start set at ${g.fmt(g.edge(Math.max(1, desk.pending.a)))}. Pick the other end.`;
     if (!c) return "No call";
-    return `If it closes ${callWords(g, c)}${p.win.toWin !== null && p.win.mult !== null ? `, ${p.win.held ? "your call pays" : "you win"} ${p.money(p.win.toWin)}, ${fx(p.win.mult).replace("×", " times")}` : ""}. The crowd gives that ${pctText(callChance(g, c)).replace("%", " percent")}.`;
+    return `If it closes ${callWords(g, c)}${p.win.toWin !== null && p.win.mult !== null ? `, ${p.win.held ? "your call pays" : "you win"} ${p.money(p.win.toWin)}, ${fx(p.win.mult).replace("×", " times")}` : ""}. Chance: ${pctText(callChance(g, c)).replace("%", " percent")}.`;
   }, [desk.call, desk.pending, interactive, g, p.win.toWin, p.win.mult, p.win.held]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The line under the chart: what to do next, what the row under the pointer
@@ -434,7 +435,7 @@ function TowerView(p: Props) {
     const R = g.rows[aimRow]!, name = R.g ? `${R.g === "roof" ? "Rooftop" : "Basement"}, ${rowWords(g, aimRow)}` : rowWords(g, aimRow);
     let tail = "";
     if (call && interactive) { const { l } = rowLevel(call, aimRow); tail = l ? (p.win.toWin !== null ? ` ${p.win.held ? "Your call pays" : "You win"} ${p.money(p.win.at(l))} here.` : "") : " Your call wins nothing here."; }
-    const words = `${name}: the crowd gives it ${pctText(R.p)}.${tail}`;
+    const words = `${name}: ${pctText(R.p)} chance.${tail}`;
     aim = words;
     if (aimRow === cursor) floorSay = words;
   }
@@ -520,7 +521,7 @@ function TowerView(p: Props) {
       <div className="tc-strip" aria-hidden="true">
         <span className="tc-t0">{p.opened ? `Open ${clock(p.opensAt)}` : "Last 24 h"}</span>
         <span className="tc-t1" style={{ right: M.axW + M.crW + 8 }}>{lockText && !final ? <><span className="dim">Calls close {lockText}</span> · </> : null}<b>{final ? "Rang" : "Bell"} {bell}</b></span>
-        <span className="tc-t2" style={{ left: M.cw + M.axW }}>Crowd</span>
+        <span className="tc-t2" style={{ left: M.cw + M.axW }}>Chance</span>
       </div>
       <div ref={sc} className="tc-sc" style={{ height: scH }} tabIndex={0} role="group" aria-label="The price chart. Each row is a price. Arrow keys move between rows, Enter picks one." aria-disabled={!interactive}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { ptr.current = null; stopAuto(); }}
@@ -529,7 +530,8 @@ function TowerView(p: Props) {
         <div ref={inner} className="tc-inner" style={{ height: HT }}>
           {/* the time left to the bell, and the lock */}
           {!final && <div className="tc-left" style={{ left: nowX, width: Math.max(0, M.cw - nowX) }} />}
-          {floors.map((f, k) => <Floor key={NR - 1 - k} {...f} cls={f.cls + (NR - 1 - k === cursor ? " cur" : NR - 1 - k === hover ? " hov" : "")} />)}
+          {/* An axis price under the price-now tag is hidden, so the two never print over each other. */}
+          {floors.map((f, k) => <Floor key={NR - 1 - k} {...f} label={hideAxisNear !== null && Math.abs(f.top + M.fh - hideAxisNear) < 19 ? "" : f.label} cls={f.cls + (NR - 1 - k === cursor ? " cur" : NR - 1 - k === hover ? " hov" : "")} />)}
           <svg className={`tc-chart ${up ? "tc-up" : "tc-down"}`} width={M.cw} height={HT} viewBox={`0 0 ${M.cw} ${HT}`} aria-hidden="true">
             <defs><linearGradient id={gid} x1="0" x2="0" y1="0" y2="1"><stop offset="0" className="tc-g0" /><stop offset="1" className="tc-g1" /></linearGradient></defs>
             {lockText && lockX > 0 && lockX < M.cw - 4 && !final && <line className="tc-lock" x1={lockX} x2={lockX} y1={0} y2={HT} />}
@@ -561,7 +563,7 @@ function TowerView(p: Props) {
       </div>
       {p.demo?.legend && <div className="tc-legend">
         <span><i className="lg-line" /> the price today</span>
-        <span><i className="lg-bar" /> the crowd's chance</span>
+        <span><i className="lg-bar" /> the chance it closes there</span>
         <span><i className="lg-band" /> what your call pays</span>
         {p.held.length > 0 && <span><i className="lg-held" /> a call you hold</span>}
       </div>}

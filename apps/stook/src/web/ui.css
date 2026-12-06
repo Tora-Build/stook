@@ -235,7 +235,7 @@ a.u-row:hover .u-row-go, button.u-row:hover .u-row-go { color: var(--text); }
 /* Big display numbers: in the mono every dot and comma takes a full cell, so
    "$813.29" reads as "$813 . 29". They use the sans with plain figures.
    Small numbers in rows and lists keep the mono and tabular figures. */
-.u-display, .u-stat .u-h, .home-price, .earn-size { font-family: var(--sans); font-variant-numeric: proportional-nums; font-feature-settings: normal; }
+.u-display, .u-stat .u-h, .home-price, .earn-size, .hf-px.num { font-family: var(--sans); font-variant-numeric: proportional-nums; font-feature-settings: normal; }
 .num, .u-num, .u-row-v, .count { font-variant-numeric: tabular-nums; }
 .u-row-v { font-weight: 500; }
 .home-price { font-weight: 500; }

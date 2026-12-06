@@ -378,3 +378,31 @@
 /* The hero grows with its words, so the note never runs into the filters under it. */
 .board-hero { height: auto; min-height: 440px; padding-bottom: var(--s6); }
 .board-hero-note { margin-top: var(--s3); }
+
+/* Dec 6: phone fixes. Three coin buttons fit in one row with no side scroll,
+   the period and the test-trader switch share a row, and each caller's row
+   stays two lines tall whatever its labels. */
+@media (max-width: 640px) {
+  .board-coins { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; margin: 0; padding: 0; width: 100%; gap: 6px; }
+  .board-coin { height: 52px; padding: 0 6px 0 4px; gap: 4px; min-width: 0; }
+  .board-coin img, .board-coin .board-all-ico { width: 28px; height: 28px; font-size: 14px; }
+  .board-coin span { min-width: 0; }
+  .board-coin b { font-size: 14px; white-space: nowrap; }
+  .board-coin small { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .board-coin-all small { display: none; }
+  .board-filters { gap: 12px; }
+  .board-filters-r { gap: 8px; }
+  .board-switch { height: 44px; width: 100%; justify-content: center; }
+  .board-who-txt { flex-wrap: nowrap; }
+  .board-addr { white-space: nowrap; }
+  .board-bot { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 20px; padding: 0 6px; font-size: 11px; }
+  .board-c-net small { font-size: 12px; white-space: nowrap; }
+  .board-c-hit { margin-left: 80px; }
+}
+
+/* where you stand, over the podium */
+.board-you-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 12px 16px; border-radius: 16px; background: var(--taxi-soft); border: 1px solid color-mix(in srgb, var(--taxi) 50%, transparent); color: var(--ink2); font-size: 15px; }
+.board-you-strip b { color: var(--text); }
+.board-you-rank { font-family: var(--pix); font-size: 18px; color: var(--taxi); }
+:root[data-theme="day"] .board-you-rank { color: #8a6200; }
+.board-you-strip .u-link, .board-you-strip a { margin-left: auto; font-weight: 700; }

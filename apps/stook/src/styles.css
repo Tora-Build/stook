@@ -1876,3 +1876,25 @@ a.wallet-adapter-button { text-decoration: none; display: inline-flex; align-ite
 .watch-link { background: none; border: 0; padding: 0 0 0 .25rem; font: inherit; color: var(--taxi-ink, var(--taxi)); cursor: pointer; }
 .watch-link:hover { text-decoration: underline; }
 .watch-link .watch-play { color: inherit; font-size: .8em; }
+
+/* ── Floors: numbers, the phone's amount chips, the tower's edges ─────────
+   ui.css sets every .num in IBM Plex Mono. In the mono the dot takes a full
+   cell, so a big price reads "$811 . 25". The round's big price and the
+   call's two ends use the sans with tabular figures. These selectors are
+   more specific than ".num", so they win though ui.css loads later. */
+.th-p b.num, .tk-range .tk-range-v.num { font-family: var(--sans); font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; letter-spacing: -.01em; }
+
+/* The phone's call bar: three amounts to tap, 44 px each. */
+.trade-mbar .mb-amt { display: flex; gap: 6px; flex: none; }
+.trade-mbar .mb-chip { min-width: 44px; height: 44px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font: 700 15px/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.trade-mbar .mb-chip.on { background: var(--taxi-soft); border-color: var(--taxi); color: var(--taxi); }
+:root[data-theme="day"] .trade-mbar .mb-chip.on { color: #8a6200; }
+.trade-mbar .mb-chip:disabled { opacity: .5; cursor: default; }
+.trade-mbar .mb-chip:focus-visible { outline: 2px solid var(--taxi); outline-offset: 2px; }
+.trade-mbar .tw small { font-size: 12px; font-weight: 600; opacity: .8; }
+.trade-mbar .trade-mbar-row > .mb-faucet { padding: 0 14px; white-space: nowrap; }
+
+/* The tower: a price label cut in half at the panel's top or bottom fades
+   out fully, and the "open" label sits on a small card over the price line. */
+.tc .tc-sc { -webkit-mask-image: linear-gradient(to bottom, transparent 0 8px, #000 18px, #000 calc(100% - 18px), transparent calc(100% - 8px)); mask-image: linear-gradient(to bottom, transparent 0 8px, #000 18px, #000 calc(100% - 18px), transparent calc(100% - 8px)); }
+.tc .tc-opentag { left: 4px; padding: 0 5px; border-radius: 5px; line-height: 16px; background: var(--bg); opacity: .92; }

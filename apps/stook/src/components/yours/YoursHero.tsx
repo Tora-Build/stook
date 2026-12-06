@@ -110,7 +110,7 @@ function Money({ pot, rates, empty, signed }: { pot: Pot; rates: Record<string, 
   if (!rows.length) return <div className="yours-tile-v dimmer">{empty}</div>;
   return <>
     <div className={`yours-tile-v ${tone}`}>{usd !== null ? `${signed && usd > 0 ? "+" : ""}${fmtUsd(usd)}` : <MoneyText pot={pot} rates={rates} signed={signed} />}</div>
-    {rows.length > 1 && <div className="yours-chips">{rows.map(([s, x]) => { const c = coinOfSym(s); return <span key={s} className={`yours-chip ${signed ? (x.v > 0n ? "up" : "down") : ""}`} title={s}>{c && <img src={c.logo} alt={s} />}{signed && x.v > 0n ? "+" : ""}{coinText(x.v, x.dec, "").trim()}</span>; })}</div>}
+    {rows.length > 1 && <div className="yours-chips">{rows.map(([s, x]) => { const c = coinOfSym(s); return <span key={s} className={`yours-chip ${signed ? (x.v > 0n ? "up" : "down") : ""}`} title={s}>{c && <img src={c.logo} alt={s} />}{signed && x.v > 0n ? "+" : ""}{coinText(x.v, x.dec, c ? "" : s).trim()}</span>; })}</div>}
   </>;
 }
 

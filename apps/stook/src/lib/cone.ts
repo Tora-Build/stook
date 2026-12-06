@@ -222,3 +222,26 @@ const bez = (x1: number, y1: number, x2: number, y2: number) => (x: number) => {
 export const easeOut = bez(0.2, 0.8, 0.2, 1);
 export const easeIO = bez(0.65, 0, 0.35, 1);
 export const easePop = bez(0.34, 1.56, 0.64, 1);
+
+// ── the live chart ───────────────────────────────────────────────────────────
+
+/**
+ * A line as the live chart may draw it: only the part from `from` on (where the
+ * real price trace starts, or the left edge of the view). Points before it are
+ * dropped, and the start moves to the line's own height at `from`, so nothing
+ * is drawn where there is no price to read it against. `keep` lists the kept
+ * points by index. Null when no point is left after `from`.
+ */
+export function trimLine(start: { t: number; p: number }, pts: { t: number; p: number }[], from: number): { start: { t: number; p: number }; keep: number[] } | null {
+  const keep = pts.flatMap((q, i) => (q.t > from ? [i] : []));
+  if (!keep.length) return null;
+  if (start.t >= from) return { start, keep };
+  // The last point at or before `from` (or the start), joined straight to the first kept one.
+  const before = [start, ...pts.filter((q) => q.t <= from)].reduce((a, q) => (q.t >= a.t ? q : a), start);
+  const after = pts[keep[0]!]!;
+  const w = after.t > before.t ? (from - before.t) / (after.t - before.t) : 1;
+  return { start: { t: from, p: before.p + (after.p - before.p) * Math.max(0, Math.min(1, w)) }, keep };
+}
+
+/** Where the live chart's lines may start: the first kept price, or the left edge of the view (15 minutes back). */
+export const liveFrom = (history: { t: number }[], now: number): number => Math.max(now - 900, history[0]?.t ?? now);

@@ -124,8 +124,14 @@ export function Yours() {
   })() : null;
 
   // Tabs, in the address (?tab=). With none picked, open where the money is.
+  // Nothing on chain now, but the ledger has finished rounds: the desk is not
+  // empty, it is all collected. Open on History, so a past player (or anyone
+  // who taps a caller on the Board) sees their record, not a first-time card.
+  const nothingHeld = !!publicKey && !holdings.isLoading && !holdings.isError && rounds.length === 0 && stakes.length === 0 && !stakesQ.isLoading;
+  const pastRounds = totals.data?.rounds ?? 0;
+  const pastWait = nothingHeld && totals.isLoading;
   const picked = params.get("tab") as Tab | null;
-  const auto: Tab = finished.length ? "collect" : calls.length || liveLines.length ? "calls" : stakes.length || running.some((h) => h.tranches.length) ? "house" : "calls";
+  const auto: Tab = finished.length ? "collect" : calls.length || liveLines.length ? "calls" : stakes.length || running.some((h) => h.tranches.length) ? "house" : nothingHeld && pastRounds ? "history" : "calls";
   const tab: Tab = picked && TABS.includes(picked) ? picked : auto;
   const setTab = (t: Tab) => {
     const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true });
@@ -165,17 +171,17 @@ export function Yours() {
   const ICON: Record<Tab, ReactNode> = { calls: <IcTicket size={20} />, collect: <IcCollect size={20} />, house: <IcHouse size={20} />, history: <IcHistory size={20} /> };
   const LABEL: Record<Tab, string> = { calls: "Calls and lines", collect: "Ready to collect", house: "In the house", history: "History" };
 
-  const empty = publicKey && !holdings.isLoading && !holdings.isError && rounds.length === 0 && stakes.length === 0 && !stakesQ.isLoading;
+  const empty = nothingHeld && !pastWait && pastRounds === 0;
 
   return (
     <div className="yours">
       <Title text="Yours" />
-      <YoursHero account={publicKey ?? null} own={own} nums={empty ? null : nums} loading={!!publicKey && !holdings.isError && (holdings.isLoading || (!empty && !nums))} now={now} rates={rates} progress={progress} onCollectAll={() => void collectAll()} onTab={setTab} />
+      <YoursHero account={publicKey ?? null} own={own} nums={empty ? null : nums} loading={!!publicKey && !holdings.isError && (holdings.isLoading || pastWait || (!empty && !nums))} now={now} rates={rates} progress={progress} onCollectAll={() => void collectAll()} onTab={setTab} />
 
       <div className="wrap yours-body">
         {!publicKey ? <Invite />
           : holdings.isError ? <Trouble onRetry={() => void holdings.refetch()} />
-          : holdings.isLoading ? <><div className="yours-tabs yours-tabs-wait" /><Skeleton /></>
+          : holdings.isLoading || pastWait ? <><div className="yours-tabs yours-tabs-wait" /><Skeleton /></>
           : <>
             {!empty && <div className="yours-bar" id="yours-tabs">
               <div className="yours-tabs" role="tablist" aria-label="Your desk">

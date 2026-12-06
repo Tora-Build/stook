@@ -1,6 +1,7 @@
-// A coin's page, in one column: the coin and its two games, its one house
+// A coin's page: the coin and its two games, its one house
 // (Floors house and Cone pot behind a switch), the anchor's last day, and two
-// folds: past days (the calendar) and about this coin.
+// folds: past days (the calendar) and about this coin. One column on a phone;
+// on a wide screen the house card moves to a column at the right.
 // A coin with a house gets one round a day from it. Without one, anyone can
 // fund a day by hand from the calendar and be that round's house.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -48,7 +49,7 @@ function coneGame(symbol: string, now: number): GameRow | null {
   const o = coneOpen(t, now);
   if (!o.open) return { to, caption: `Opens ${o.label} NY`, tag: "Closed", tone: "mute" };
   if (coneDrain(now)) return { to, caption: "Daily reset, back soon", tag: "Reset", tone: "mute" };
-  return { to, caption: `Next round ${hm(now - (now % RUSH.periodSecs) + RUSH.periodSecs)} NY`, tag: "Live", tone: "now" };
+  return { to, caption: `Next round ${hm(now - (now % RUSH.periodSecs) + RUSH.periodSecs)} NY`, tag: "Live", tone: "live" };
 }
 
 /** The Floors row: today's round, tagged as on Main Street. */
@@ -158,6 +159,7 @@ function CoinPage({ coin }: { coin: CoinT }) {
     <div className="house">
       <Title text={`${coin.symbol} · tracks ${anchor.symbol}`} />
       <div className="house-col">
+        <div className="house-lead">
         <nav className="house-trail u-cap" aria-label="You are here"><Link to="/earn">Earn</Link><span aria-hidden="true">›</span><span aria-current="page">{coin.symbol}</span></nav>
         {/* The hero's own game buttons are hidden in house.css; the rows below carry a tag and a chevron. */}
         <div className="house-top">
@@ -173,9 +175,14 @@ function CoinPage({ coin }: { coin: CoinT }) {
             : listing.state === "rejected" ? <>The street turned this listing down. No rounds. Whoever listed it can take their coins back.</>
             : <>Not by the street. Anyone can list any coin: check the mint before you trade.</>}
         </Notice>}
+        </div>
 
-        <HouseCard symbol={coin.symbol} anchor={coin.anchor.symbol} floors={house ? floors : null} floorsState={floorsState} cone={cone} floorsRound={street ? street.round?.ladder ?? null : undefined} onPickDay={pickDay} onRetry={() => void houseRead.refetch()} />
+        {/* On a wide screen the house card is a column of its own, at the right. */}
+        <aside className="house-side" aria-label="House">
+          <HouseCard symbol={coin.symbol} anchor={coin.anchor.symbol} floors={house ? floors : null} floorsState={floorsState} cone={cone} floorsRound={street ? street.round?.ladder ?? null : undefined} onPickDay={pickDay} onRetry={() => void houseRead.refetch()} />
+        </aside>
 
+        <div className="house-rest">
         <section className="u-card house-chart-card">
           <Chart24 title={`${coin.anchor.symbol}, last 24 hours`} points={chart.data?.points ?? []} dp={coin.anchor.dp} state={!chartOn || chart.isError ? "none" : "loading"} />
         </section>
@@ -187,6 +194,7 @@ function CoinPage({ coin }: { coin: CoinT }) {
         </PastDays>
 
         <CoinFacts coin={coin} coinUsd={cq?.usd} coinChange={cq?.change24h} />
+        </div>
       </div>
       {starting !== null && byHand && series.data && seriesKey && <StartRound coin={coin} seriesKey={seriesKey} series={series.data} index={starting} onClose={() => setStarting(null)} />}
     </div>

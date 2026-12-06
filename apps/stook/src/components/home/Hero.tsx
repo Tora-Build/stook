@@ -7,6 +7,8 @@ import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
 import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
+import { CONE_TABLES, coneDrain, coneOpen, conePath, RUSH } from "../../lib/rush";
+import { Pill } from "../ui/Pill";
 
 const FLOORS = 18, MID = 9, BAND: [number, number] = [7, 11];
 
@@ -57,6 +59,8 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
     if (loBin > 0) tags.push({ y: fy(BAND[1] + 1), text: fmtAnchor(at(loBin, "lo"), a.dp), kind: "edge" });
   }
 
+  const cone = coneCard(round?.coin.symbol, now);
+
   return (
     <section className="home-hero">
       <City className="home-city" fade="left" px={4} place={{ exchange: 0.83, bull: 0.53, cart: 0.95, sign: 0.47 }}
@@ -82,32 +86,87 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
           </div>
         ) : <div className="home-today"><img src="/stook-coin.svg" alt="" /><span>Stook Street</span></div>}
         <h1 className="home-h1">Call where a price goes.</h1>
-        <p className="home-sub">Floors: pick where it closes today. Cone: draw the next hour.</p>
-        <div className="home-row">
-          {q && a ? (
-            <div className="home-now">
-              <span className="home-cd-k">{a.symbol} now</span>
-              <div className="home-price num">{fmtAnchor(q.price, a.dp)}
-                {typeof q.change24h === "number" && <small className={q.change24h >= 0 ? "up" : "down"}>{fmtChange(q.change24h, 1)} 24h</small>}
-              </div>
+        <p className="home-sub">Two games. Same live price. Pick one.</p>
+        {q && a ? (
+          <div className="home-now">
+            <span className="home-cd-k">{a.symbol} now</span>
+            <div className="home-price num">{fmtAnchor(q.price, a.dp)}
+              {typeof q.change24h === "number" && <small className={q.change24h >= 0 ? "up" : "down"}>{fmtChange(q.change24h, 1)} 24h</small>}
             </div>
-          ) : round && a ? (
-            <div className="home-now">
-              <span className="home-cd-k">{a.symbol} now</span>
-              <div className="home-price home-price-wait">…</div>
-            </div>
-          ) : null}
-          <div className="home-cd" role="timer" aria-label={`${what} ${clock(until - now)}. ${bellLine}`}>
-            <span className="home-cd-k">{what}</span>
-            <span className="count num">{clock(until - now)}</span>
-            <span className="u-cap">{bellLine}</span>
           </div>
-        </div>
-        <div className="home-ctas">
-          <Link className="u-btn" to="/floors" title="Floors: pick where it closes today">Play Floors</Link>
-          <Link className="u-btn2" to="/cone" title="Cone: draw the next hour">Draw the Cone</Link>
+        ) : round && a ? (
+          <div className="home-now">
+            <span className="home-cd-k">{a.symbol} now</span>
+            <div className="home-price home-price-wait">…</div>
+          </div>
+        ) : null}
+        <div className="home-games">
+          <GameCard kind="floors" name="Floors" line="Pick where the price closes today."
+            live={phase === "live"} k={what} count={clock(until - now)} cap={bellLine}
+            to={round ? `/floors?t=${encodeURIComponent(round.coin.symbol)}` : "/floors"} cta="Play Floors" />
+          <GameCard kind="cone" name="Cone" line="Draw where the price goes in the next hour."
+            live={cone.live} k={cone.k} count={cone.count} cap={cone.cap} to={cone.to} cta={cone.cta} />
         </div>
       </div>
     </section>
+  );
+}
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** The Cone card's state: the featured coin's table if it is open, else the
+ *  first open table, else a practice line until one opens. */
+function coneCard(sym: string | undefined, now: number) {
+  const mine = CONE_TABLES.find((t) => !!sym && t.sym.toUpperCase() === sym.toUpperCase());
+  const open = [mine, ...CONE_TABLES].find((t) => t && coneOpen(t, now).open);
+  const cap = "One swipe makes 4 calls, 15 minutes apart.";
+  if (open && !coneDrain(now)) {
+    return { live: true, k: `${open.sym} · next result in`, count: mmss(RUSH.periodSecs - (now % RUSH.periodSecs)), cap, to: conePath(open), cta: "Draw the Cone" };
+  }
+  const t = mine ?? CONE_TABLES[0]!, o = coneOpen(t, now), d = coneDrain(now);
+  const [k, count] = open && d ? ["Back in", mmss(d.until - now)] : !o.open ? ["Opens", `${o.label} NY`] : ["Back in", "a minute"];
+  return { live: false, k, count, cap: "Try a free practice line now.", to: conePath(t, { practice: "1" }), cta: "Practice the Cone" };
+}
+
+/** One game, as an equal card: a small picture, one line on how it works, its live clock and one button. */
+function GameCard({ kind, name, line, live, k, count, cap, to, cta }: {
+  kind: "floors" | "cone"; name: string; line: string; live: boolean; k: string; count: string; cap: string; to: string; cta: string;
+}) {
+  return (
+    <article className={`home-game home-game-${kind}`} aria-label={name}>
+      <div className="home-game-top">
+        {kind === "floors" ? <FloorsMark /> : <ConeMark />}
+        <h2>{name}</h2>
+        {live && <Pill tone="taxi">Live</Pill>}
+      </div>
+      <p className="home-game-line">{line}</p>
+      <div className="home-cd home-game-stat" role="timer" aria-label={`${k} ${count}. ${cap}`}>
+        <span className="home-cd-k">{k}</span>
+        <span className="count num">{count}</span>
+        <span className="u-cap">{cap}</span>
+      </div>
+      <Link className="u-btn home-game-go" to={to}>{cta}</Link>
+    </article>
+  );
+}
+
+/** A tiny tower: a few floors, the lit one is your pick. */
+function FloorsMark() {
+  return (
+    <svg className="home-mark" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="1" width="10" height="15" fill="#1d2d50" />
+      {[3, 6, 9, 12].map((y) => <rect key={y} x="5" y={y} width="6" height="2" fill={y === 6 ? "#ffc629" : "#3b5180"} />)}
+    </svg>
+  );
+}
+
+/** A tiny cone: the fan of where the price may go, and a drawn line through it. */
+function ConeMark() {
+  return (
+    <svg className="home-mark" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 8 L15 2 L15 14 Z" fill="#62d0ff" opacity=".22" />
+      <path d="M2 8 L15 5 L15 11 Z" fill="#62d0ff" opacity=".4" />
+      <path d="M2 8 C5 7 6 10 9 8.5 S13 6 15 7" fill="none" stroke="#ffc629" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
   );
 }

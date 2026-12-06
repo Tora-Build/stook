@@ -321,7 +321,7 @@ export function PlaceSheet(p: PlaceSheetProps) {
 
 // ── result ───────────────────────────────────────────────────────────────────
 
-export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode; onWatch(): void; onRace(): void; canRace: boolean }) {
+export function ResultCard(p: { hits: number; of: number; payUsd: number; perfect: boolean; collected: boolean; collect: ReactNode }) {
   return (
     <div className={`cone-result ${p.perfect ? "perfect" : ""}`}>
       <div className="cone-result-score">
@@ -330,8 +330,6 @@ export function ResultCard(p: { hits: number; of: number; payUsd: number; perfec
       </div>
       <div className="cone-result-acts">
         {p.collect}
-        <button type="button" className="btn btn-sm btn-ghost" onClick={p.onWatch}>Watch it back</button>
-        {p.canRace && <button type="button" className="btn btn-sm btn-ghost" onClick={p.onRace}>Race the ghosts</button>}
       </div>
     </div>
   );

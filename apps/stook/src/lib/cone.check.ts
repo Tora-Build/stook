@@ -90,5 +90,16 @@ ok(Array.from({ length: 31 }, (_, k) => f(k / 10)).every((v) => v <= 1 + 1e-9 &&
 ok(c.scoreOf(["hit", "miss", "void", "hit"]).hits === 2 && c.scoreOf(["hit", "miss", "void", "hit"]).of === 3, "a void leg is left out of the score");
 ok(c.easeOut(0.5) > 0.85 && c.easeOut(0.5) < 1 && c.easeIO(0.5) > 0.49 && c.easeIO(0.5) < 0.51, "easing curves");
 
+// The live chart draws only the part of a line it can read against the real price.
+{
+  const st = { t: 1000, p: 100 }, pts = [{ t: 1900, p: 110 }, { t: 2800, p: 120 }, { t: 3700, p: 130 }];
+  const all = c.trimLine(st, pts, 900);
+  ok(!!all && all.start === st && all.keep.join() === "0,1,2", "a line inside the trace is drawn whole");
+  const cut = c.trimLine(st, pts, 2350)!;
+  ok(cut.keep.join() === "1,2" && cut.start.t === 2350 && Math.abs(cut.start.p - 115) < 1e-9, "a line older than the trace starts where the trace starts, on its own path");
+  ok(c.trimLine(st, pts, 3700) === null, "a line with no point after the trace start is not drawn");
+  ok(c.liveFrom([], 5000) === 5000 && c.liveFrom([{ t: 4500 }], 5000) === 4500 && c.liveFrom([{ t: 1000 }], 5000) === 4100, "lines start at the trace, never left of the view");
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
 console.log("all good");

@@ -43,7 +43,11 @@ export function FloorStage({ rounds, now, loading = false }: { rounds: StreetRou
   }, []);
   const ny = new Date(now * 1000).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false });
   return (
-    <section className="hf" id="floor" aria-label="The trading floor">
+    <section className="hf" id="floor" aria-labelledby="hf-h">
+      <div className="hf-head">
+        <h2 id="hf-h">Pick a coin</h2>
+        <p>Each coin has both games.</p>
+      </div>
       <div className="hf-board">
         <span className="hf-cell"><i>NY</i><b>{ny}</b></span>
         <span className="hf-mid">STOOK STREET · THE FLOOR</span>

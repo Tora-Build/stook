@@ -35,6 +35,7 @@ export function BoardPage() {
   const rates = useUsdRates().data ?? {};
   const b = q.data;
   const list = b ? (people ? b.peopleBoard : b.board) : [];
+  const mine = me ? list.find((p) => p.wallet === me) : undefined;
   const sym = coin?.symbol ?? null;
   const callTo = coin ? `/call/${keyOf(coin)}` : "/floors";
   const scored = b?.scoredAt ? nyWhen(b.scoredAt, { hour: "numeric", minute: "2-digit" }) : null;
@@ -79,6 +80,14 @@ export function BoardPage() {
             <button className="btn btn-sm btn-ghost" onClick={() => setBack(back + 1)} disabled={back >= 52} aria-label="An earlier week">‹</button>
             <span>{week ? <>Week to the bell on <b>{nyWhen(week.to, { month: "short", day: "numeric" })}</b></> : "Loading"}</span>
             <button className="btn btn-sm btn-ghost" onClick={() => setBack(back - 1)} disabled={back <= 1} aria-label="A later week">›</button>
+          </div>
+        )}
+
+        {b && mine && (
+          <div className="board-you-strip" role="status">
+            <span className="board-you-rank">#{mine.rank}</span>
+            <span><b>Your rank</b>, out of {people ? b.people : b.players} callers {when}. You have <b>{score(mine).main} {score(mine).unit}</b>.</span>
+            <Link className="u-link" to={`/yours?account=${me}&tab=history`}>Your rounds</Link>
           </div>
         )}
 

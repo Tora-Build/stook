@@ -1,11 +1,19 @@
 /* The coin page (/c/:symbol): pages/Coin.tsx and components/house/*.
-   One column, at most 720px wide, built from the u- kit in ui.css. Every
+   One column on a phone and a tablet. From 1100px: two columns, at most
+   1120px wide. The coin, chart and folds go at the left; the house card
+   is a 400px column at the right, held in view when the screen is tall.
+   Number sizes: the coin's price is the biggest (u-display), the house
+   size is one step down (34px on a phone, 40px wide), tiles are 17px. Every tap target is 44px
+   or more; Deposit and Withdraw are the same height. Built from the u- kit
+   in ui.css. Every
    class here starts with house- or hm- (the money sheet); the calendar's
    day cells use hc-. The fund-a-round modal (StartRound) keeps its rules
    at the end. */
 
 .house { width: 100%; padding: var(--s5) 0 var(--s7); }
 .house-col { width: 100%; max-width: calc(720px + 2 * var(--s4)); margin: 0 auto; padding: 0 var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
+.house-lead, .house-rest { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.house-side { min-width: 0; }
 .house-missing { padding: var(--s6) var(--s4); }
 .house-missing .u-pair { margin-top: var(--s3); }
 
@@ -35,7 +43,7 @@
 .house-top { display: flex; flex-direction: column; gap: var(--s4); }
 .house-top .house-games { display: none; }
 .u-card.house-games-rows { padding: var(--s1) 0; overflow: hidden; }
-.house-game-row { min-height: 64px; }
+.u-row.house-game-row { min-height: 64px; padding-left: var(--s4); padding-right: var(--s4); }
 .house-game-row .u-row-ic { color: var(--text); }
 .house-game-row .u-row-ic svg { width: 20px; height: 20px; }
 .house-game-row .u-cap { font-variant-numeric: tabular-nums; }
@@ -54,6 +62,9 @@
 .earn-pot { margin: calc(-1 * var(--s2)) 0 var(--s3); }
 .earn-pot b { color: var(--text); font-weight: 600; }
 .u-btn.earn-deposit { position: relative; z-index: 1; margin-top: var(--s3); align-self: stretch; text-decoration: none; }
+.u-card.earn-tile { display: flex; flex-direction: column; }
+.earn-tile .u-stats { margin-top: auto; }
+.earn > .u-link { align-self: flex-start; }
 
 /* notices, flat */
 .house .notice { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s4); margin: 0; border-radius: var(--u-r-lg); background: var(--card); border: 0; box-shadow: none; color: var(--text); font-family: var(--sans); }
@@ -67,6 +78,12 @@
 /* ── the house card ───────────────────────────────────────────────────── */
 .house-card { scroll-margin-top: calc(var(--header-h) + var(--s4)); }
 .house-card .u-seg { margin-bottom: var(--s4); }
+/* One step under the coin's price: the price leads the page, this leads the card. */
+.house-card .house-big .u-display { font-size: 34px; line-height: 40px; }
+@media (min-width: 1024px) { .house-card .house-big .u-display { font-size: 40px; line-height: 44px; } }
+/* Deposit (gold) and Withdraw sit side by side: give them one height. */
+.house-card .u-pair > .u-btn, .house-card .u-pair > .u-btn2 { height: 52px; }
+.house-status .u-body { font-size: 15px; line-height: 22px; }
 .house-card-body { display: flex; flex-direction: column; gap: var(--s4); }
 .house-big { display: flex; flex-direction: column; gap: var(--s1); }
 .house-big .u-display { overflow-wrap: anywhere; }
@@ -96,7 +113,7 @@
 /* ── the last 24 hours ────────────────────────────────────────────────── */
 .house-chart { display: flex; flex-direction: column; }
 .house-chart-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 44px; margin-bottom: var(--s2); }
-.house-chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.house-chart-svg { display: block; width: 100%; overflow: visible; }
 .house-chart-grid { stroke: var(--line); stroke-dasharray: 3 5; }
 .house-chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .house-chart-line.up { stroke: var(--up); } .house-chart-line.down { stroke: var(--down); }
@@ -190,6 +207,23 @@ a.hc-cell:hover, button.hc-cell:not(:disabled):hover { background: var(--line); 
   .house-col { gap: var(--s5); }
   .house-logos img { width: 48px; height: 48px; }
   .u-btn2.house-game { min-height: 72px; padding: var(--s3) var(--s5); }
+  .u-row.house-game-row { padding-left: var(--s5); padding-right: var(--s5); }
+}
+@media (min-width: 1100px) {
+  .house-col {
+    max-width: calc(1120px + 2 * var(--s5)); padding: 0 var(--s5);
+    display: grid; grid-template-columns: minmax(0, 1fr) 400px; column-gap: var(--s5); row-gap: var(--s5);
+    grid-template-areas: "lead side" "rest side" ". side";
+    grid-template-rows: auto auto 1fr;
+  }
+  .house-lead { grid-area: lead; }
+  .house-rest { grid-area: rest; gap: var(--s5); }
+  .house-side { grid-area: side; align-self: start; }
+  .house-side .u-card.house-card { padding: var(--s5); }
+}
+/* Held in view only when the whole card fits beside it. */
+@media (min-width: 1100px) and (min-height: 820px) {
+  .house-side { position: sticky; top: calc(var(--header-h) + var(--s4)); }
 }
 
 /* ── reduced motion: nothing turns or slides ──────────────────────────── */

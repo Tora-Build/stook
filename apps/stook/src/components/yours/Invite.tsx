@@ -23,12 +23,12 @@ export function FirstSteps() {
   return (
     <div className="u-list">
       <div className="u-card yours-u-empty">
-        <UEmpty art={<PixelDesk className="yours-u-art" />} title="Nothing on the books yet" line="Make your first call or draw your first line. It shows here, with the price now and what it pays."
-          action={<Link className="u-btn" to="/floors">Pick a floor</Link>} />
+        <UEmpty art={<PixelDesk className="yours-u-art" />} title="Nothing on the books yet" line="Pick a floor for today's close, or draw a line through the next hour. Your play shows here, with what it is worth now and what it pays."
+          action={<div className="yours-u-acts yours-u-two"><Link className="u-btn" to="/floors">Pick a floor</Link><Link className="u-btn" to="/cone">Draw a line</Link></div>} />
       </div>
       <div className="u-card yours-u-rows">
         {FAUCET_AUTHORITY_BYTES && <div className="u-row"><span className="u-row-main"><span className="u-row-t">Get test coins</span><span className="u-cap">Free on devnet, enough for a few calls.</span><span className="u-cap">In Phantom, turn on Testnet mode (Settings, Developer settings) to see your test coins.</span></span><Faucet /></div>}
-        <Link className="u-row" to="/cone"><span className="u-row-main"><span className="u-row-t">Draw a line</span><span className="u-cap">The next hour, four calls in one swipe.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
+        <Link className="u-row" to="/how"><span className="u-row-main"><span className="u-row-t">How the two games work</span><span className="u-cap">Floors: pick where today's price closes. Cone: draw where it goes in the next hour.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
         <Link className="u-row" to="/earn"><span className="u-row-main"><span className="u-row-t">Back a house</span><span className="u-cap">It takes the other side of every call and keeps 90% of the fees.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
       </div>
     </div>

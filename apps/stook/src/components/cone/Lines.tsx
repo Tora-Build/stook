@@ -1,10 +1,12 @@
 // "Your lines": the lines and calls you hold in the 15-minute rounds, what
 // each point is worth now and what a hit pays. Sell a point, sell every open
-// point at once, collect what settled, or show a line on the chart.
+// point at once, collect what settled, or show a line still in play on the chart.
+// A done line stays here only, with its result and a link to its transaction.
 import { useEffect, useState, type ReactNode } from "react";
 import { hm, money, rangeShort } from "./model";
 import { Loading } from "../ui";
 import type { PointState, YourLine, YourPoint } from "./yours";
+import { EXPLORER } from "../../lib/config";
 
 const STATE: Record<PointState, string> = { open: "Open", locked: "Locked", waiting: "Waiting for price", hit: "Hit", miss: "Miss", void: "Void" };
 
@@ -40,29 +42,29 @@ export function YourLines(p: LinesProps) {
         : <ul className="cone-yl-list">
             {list.map((l) => (
               <Line key={l.id} l={l} expanded={shown === l.id} focused={p.focused === l.id} usd={usd} busy={p.busy}
-                onToggle={() => { setOpen(shown === l.id ? "" : l.id); p.onFocus(l); }} onSell={(pts) => p.onSell(l, pts)} collect={p.collect(l)} />
+                onToggle={() => { setOpen(shown === l.id ? "" : l.id); p.onFocus(l); }} onSell={(pts) => p.onSell(l, pts)} collect={p.collect(l)} practice={p.practice} />
             ))}
           </ul>}
     </section>
   );
 }
 
-function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigint | null): string; busy: string | null; onToggle(): void; onSell(pts: YourPoint[]): void; collect: ReactNode }) {
+function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigint | null): string; busy: string | null; onToggle(): void; onSell(pts: YourPoint[]): void; collect: ReactNode; practice: boolean }) {
   const l = p.l, open = l.points.filter((x) => x.state === "open"), openWorth = open.reduce((a, x) => a + (x.value ?? 0n), 0n);
   const title = l.single ? `Single call · ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`;
   const status = l.settled === l.points.length ? `${l.points.filter((x) => x.state === "hit").length} of ${l.points.filter((x) => x.state !== "void").length} hit` : open.length ? `${open.length} open` : "In play";
-  const selling = p.busy === l.id;
+  const selling = p.busy === l.id, done = l.settled === l.points.length, sig = p.practice ? null : l.sigs[0] ?? null;
   return (
     <li className={`cone-yl ${p.expanded ? "x" : ""} ${p.focused ? "on" : ""}`}>
-      <button type="button" className="cone-yl-head" onClick={p.onToggle} aria-expanded={p.expanded} aria-label={`${title}. ${status}. Worth ${p.usd(l.worth)} now. Show it on the chart.`}>
+      <button type="button" className="cone-yl-head" onClick={p.onToggle} aria-expanded={p.expanded} aria-label={`${title}. ${status}. Worth ${p.usd(l.worth)} now.${done ? "" : " Show it on the chart."}`}>
         <Spark l={l} />
         <span className="cone-yl-name">
           <b>{title}</b>
-          <small>{status}{p.focused ? " · on the chart" : ""}</small>
+          <small>{status}{p.focused && !done ? " · on the chart" : ""}</small>
         </span>
         <span className="cone-yl-sum">
           <b>{p.usd(l.worth)}</b>
-          <small>{l.settled === l.points.length ? "to collect" : `best ${p.usd(l.best)}`}</small>
+          <small>{done ? "to collect" : `best ${p.usd(l.best)}`}</small>
         </span>
       </button>
       {p.expanded && <>
@@ -79,6 +81,7 @@ function Line(p: { l: YourLine; expanded: boolean; focused: boolean; usd(u: bigi
             {l.settled > 0 && p.collect}
           </div>
         )}
+        {sig && <a className="cone-yl-tx" href={EXPLORER("tx", sig)} target="_blank" rel="noreferrer">See it on Solana Explorer ↗</a>}
       </>}
     </li>
   );

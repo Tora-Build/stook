@@ -1,187 +1,158 @@
-/* The How page (pages/How.tsx), on the new look. Loaded after tokens.css and
-   shell.css. 8px grid; every class is .how-*. The drawings inside the stops
-   (.scene-*, from styles.css) are restyled here so they match. */
+/* The How page (pages/How.tsx). Loaded after tokens.css, shell.css and ui.css.
+   Every class here is .how-* or .hc-* (the Cone sketch). The hero keeps the
+   pixel city; the rest uses the soft cards of web/ui.css. Gold is only for
+   things you can tap. */
 
 .how { width: 100%; }
 .how h1, .how h2, .how h3 { font-family: var(--sans); color: var(--text); }
+/* styles.css has an old pixel .how h2 and .how p, li: the soft look wins here. */
+.how h2.u-title { font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0; color: var(--text); }
+.how p.u-body { color: var(--ink2); }
+.how p.u-cap { color: var(--ink3); }
+.how .how-steps li { margin: 0; max-width: none; }
 
 /* ── hero: the street, the question ───────────────────────────────────── */
-.how-hero { position: relative; height: 560px; margin-top: calc(-1 * var(--header-h)); overflow: hidden; flex: none; }
+.how-hero { position: relative; height: 520px; margin-top: calc(-1 * var(--header-h)); overflow: hidden; flex: none; }
 .how-hero-city { position: absolute; inset: 0; }
 .how-hero-city::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 120px; z-index: 1; pointer-events: none; background: linear-gradient(180deg, transparent, var(--bg)); }
 .how-hero-in { position: relative; z-index: 3; padding-top: calc(var(--header-h) + 64px); }
 .how-kick { display: block; }
 .how-h1 { font-size: 72px; line-height: 1.02; font-weight: 900; letter-spacing: -2.5px; margin: 20px 0 0; max-width: 680px; }
 .how-h1 em { font-style: normal; color: var(--taxi); }
-.how-hero-line { margin: 24px 0 0; max-width: 27em; font-size: 20px; line-height: 1.45; font-weight: 600; color: var(--ink2); }
-.how-hero-line b { color: var(--text); font-weight: 800; }
-.how-hero-ctas { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 40px; }
-.how-hero-ctas .btn-ghost { background: rgba(17, 27, 49, .85); }
-:root[data-theme="day"] .how-hero-ctas .btn-ghost { background: rgba(255, 255, 255, .85); }
+.how-hero-line { margin: 24px 0 0; max-width: 27em; font-size: 20px; line-height: 1.45; font-weight: 600; color: var(--ink2); text-shadow: 0 0 12px rgba(8, 14, 28, .9), 0 0 24px rgba(8, 14, 28, .9); }
 :root[data-theme="day"] .how-hero-line { text-shadow: 0 0 12px rgba(244, 241, 232, .9), 0 0 24px rgba(244, 241, 232, .9); }
-.how-hero-line { text-shadow: 0 0 12px rgba(8, 14, 28, .9), 0 0 24px rgba(8, 14, 28, .9); }
 .how-hero-facts { display: flex; flex-wrap: wrap; gap: 12px; margin: 40px 0 0; }
 .how-hero-facts div { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: var(--r-md); background: #040a07; border: 1px solid #173826; box-shadow: inset 0 0 0 3px #020503, inset 0 0 24px rgba(94, 240, 160, .08); }
 .how-hero-facts dt { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: #2f8a5c; }
 .how-hero-facts dd { margin: 0; font-family: var(--pix); font-size: 14px; color: #5ef0a0; text-shadow: 0 0 10px rgba(94, 240, 160, .55); }
 
-/* ── sections ─────────────────────────────────────────────────────────── */
-.how-body { padding-bottom: 96px; }
-.how-sec { margin-top: 96px; }
-.how-sec:first-child { margin-top: 40px; }
-.how-sec-head { margin-bottom: 32px; max-width: 720px; }
-.how-sec-head .kicker { display: block; margin-bottom: 12px; }
-.how-sec-head h2 { font-size: 36px; letter-spacing: -1px; margin: 0; }
-.how-sec-head p { margin: 12px 0 0; font-size: 16px; color: var(--ink2); }
+/* ── body ─────────────────────────────────────────────────────────────── */
+.how-body { padding-bottom: var(--s7); }
+.how-jump { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s5); }
+.how-jump a { display: inline-flex; align-items: center; height: 40px; padding: 0 var(--s4); border-radius: 999px; background: var(--card); color: var(--ink2); font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color var(--u-fast) var(--u-ease), color var(--u-fast) var(--u-ease); }
+.how-jump a:hover { background: var(--card2); color: var(--text); text-decoration: none; }
+.how-jump a:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+.how .how-intro { margin: var(--s5) 0 0; max-width: 46em; }
+.how-intro b { color: var(--text); font-weight: 600; }
+.how-sec, .how-game { margin-top: var(--s7); scroll-margin-top: calc(var(--header-h) + var(--s4)); }
+.how-sec > .u-title { margin: 0; }
+.how .how-sec-sub { margin: var(--s2) 0 0; max-width: 40em; }
 
-/* ── the walk: six stops, one open at a time ──────────────────────────── */
-.how-stops { list-style: none; margin: 0 0 24px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-.how-stop { display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); color: var(--ink2); font: inherit; font-size: 15px; font-weight: 700; text-align: left; cursor: pointer; transition: border-color .2s ease, background .2s ease, color .2s ease; }
-.how-stop:hover { border-color: var(--line2); color: var(--text); }
-.how-stop-n { flex: none; width: 36px; height: 36px; border-radius: var(--r-sm); display: grid; place-items: center; background: var(--card2); border: 1px solid var(--line); color: var(--taxi); font-family: var(--pix); font-size: 10px; }
-.how-stop.on { border-color: var(--taxi); background: linear-gradient(180deg, var(--taxi-soft), transparent 70%), var(--card); color: var(--text); }
-.how-stop.on .how-stop-n { background: var(--taxi); border-color: var(--taxi); color: var(--on-taxi); }
-.how-stop.done { color: var(--ink3); }
-.how-stop.done .how-stop-n { background: var(--up-soft); border-color: transparent; color: var(--up); }
+/* ── a game: text on the left, its drawing on the right ───────────────── */
+.how-game { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); align-items: start; padding: var(--s5); border-radius: var(--u-r-lg); background: var(--card); }
+:root[data-theme="day"] .how-game { border: 1px solid var(--line); }
+.how-game-text { display: flex; flex-direction: column; gap: var(--s5); min-width: 0; }
+.how-game-head { display: flex; align-items: center; gap: var(--s3); }
+.how-game-head .u-title { margin: 0; }
+.how-game-head .u-cap { margin-top: 2px; }
+.how-game-ic { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--u-ic-bg, var(--card2)); color: var(--text); }
+.how-game-go { align-self: flex-start; padding: 0 var(--s6); }
 
-.how-placard { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); border-radius: var(--r); background: var(--card); border: 1px solid var(--line); overflow: hidden; animation: how-rise .25s ease-out both; }
-@keyframes how-rise { from { opacity: 0; transform: translateY(8px); } }
-.how-scene { padding: 32px; background: radial-gradient(ellipse at 50% 110%, rgba(255, 198, 41, .1), transparent 60%), var(--bg2); border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; min-height: 560px; }
-.how-text { padding: 40px 40px 32px; display: flex; flex-direction: column; }
-.how-text .kicker { display: block; margin-bottom: 12px; }
-.how-text h2 { font-size: 30px; letter-spacing: -.7px; margin: 0 0 16px; }
-.how-text p { margin: 0 0 14px; font-size: 16px; line-height: 1.55; color: var(--ink2); }
-.how-text p b { color: var(--text); }
-.how-try { display: flex; align-items: center; gap: 12px; margin: 8px 0 0 !important; color: var(--text) !important; font-weight: 600; }
-.how-try-tag { flex: none; font-family: var(--pix); font-size: 9px; padding: 8px 10px; border-radius: 8px; background: var(--now-soft); color: var(--now); border: 1px solid rgba(98, 208, 255, .3); }
-.how-nav { margin-top: auto; padding-top: 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.how-dots { display: flex; gap: 6px; }
-.how-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); }
-.how-dots i.on { background: var(--taxi); box-shadow: 0 0 8px rgba(255, 198, 41, .6); }
-.how-dots i.done { background: var(--ink3); }
+.how-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s4); }
+.how-step { display: flex; gap: var(--s3); align-items: flex-start; }
+.how-step-ic { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--u-ic-bg, var(--card2)); color: var(--ink2); }
+.how-step b { display: block; font-size: 15px; line-height: 20px; font-weight: 600; color: var(--text); }
+.how-step-n { color: var(--ink3); font-variant-numeric: tabular-nums; }
+.how-step p { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--ink2); }
 
-/* the rules, folded */
-.how-more { margin: 4px 0 14px; border-radius: var(--r-md); background: var(--bg2); border: 1px solid var(--line); overflow: hidden; }
-.how-more-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; border: 0; padding: 14px 16px; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
-.how-more-btn:hover { background: var(--card2); }
-.how-more-btn .pb-caret { color: var(--taxi); font-size: 16px; line-height: 1; }
-.how-more-in { padding: 0 16px 8px; }
-.how-more-in p { font-size: 14px !important; line-height: 1.5; margin: 0 0 10px !important; }
+.how-facts { margin: 0; display: flex; flex-direction: column; border-radius: var(--u-r-md); background: var(--card2); }
+.how-facts div { padding: var(--s3) var(--s4); }
+.how-facts div + div { box-shadow: inset 0 1px 0 var(--line); }
+.how-facts dt { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); }
+.how-facts dd { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--text); }
+.how-tables { margin-top: calc(-1 * var(--s3)); }
 
-/* the drawings inside the stops: the tables, the paper, the rows */
-.how-scene .scene { gap: 16px; }
-.how-scene .scene-tables { grid-template-columns: repeat(2, 1fr); gap: 12px; max-width: 420px; margin: 0 auto; width: 100%; }
-.how-scene .scene-table { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 12px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line); font-family: var(--sans); font-size: 15px; font-weight: 800; color: var(--ink2); transition: border-color .2s ease, transform .2s ease; }
-.how-scene .scene-table:hover { border-color: var(--line2); transform: translateY(-2px); }
-.how-scene .scene-table img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
-.how-scene .scene-table.on { border-color: var(--taxi); background: linear-gradient(180deg, var(--taxi-soft), transparent 70%), var(--card); color: var(--taxi); }
-.how-scene .scene-caption { font-size: 16px; color: var(--ink2); text-align: center; min-height: 0; margin-top: 8px; }
-.how-scene .scene-caption b { color: var(--text); }
-.how-scene .scene-caption.muted { font-size: 13px; color: var(--ink3); }
-.how-scene .scene-anchor { width: 24px; height: 24px; border-radius: 50%; vertical-align: middle; margin-right: 4px; }
-.how-scene .scene-row { font-size: 15px; color: var(--ink2); }
-.how-scene .scene-row .small { height: 40px; padding: 0 16px; border-radius: var(--r-sm); background: var(--taxi); color: var(--on-taxi); border: 0; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 var(--taxi-dark); }
-.how-scene .scene-row .small:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.how-scene .scene-row .link { background: none; border: 0; color: var(--taxi); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.how-scene .scene-row .mono { color: var(--text); font-weight: 800; }
-.how-scene .scene-paper { border-radius: var(--r-md); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
-.how-scene .scene-paper .primary { width: 100%; margin-top: 8px; }
+.how-pic { margin: 0; min-width: 0; padding: var(--s4); border-radius: var(--u-r-md); background: var(--bg2); position: sticky; top: calc(var(--header-h) + var(--s4)); }
+.how-pic .scene { gap: var(--s3); }
+.how-pic-cap { font-size: 13px; line-height: 18px; color: var(--ink3); text-align: center; }
 
-/* ── a day on the street: open, lock, bell ────────────────────────────── */
-.how-day { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
-.how-day li { display: flex; flex-direction: column; gap: 8px; padding: 24px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); }
-.how-day .kicker { display: block; }
-.how-day-t { font-family: var(--pix); font-size: 22px; line-height: 1.3; color: var(--taxi); margin: 8px 0 4px; }
-.how-day li.now .how-day-t { color: var(--now); }
-.how-day li.up .how-day-t { color: var(--up); }
-.how-day b { font-size: 20px; font-weight: 800; letter-spacing: -.3px; }
-.how-day p { margin: 0; color: var(--ink2); font-size: 15px; line-height: 1.5; }
+/* ── the Cone sketch ──────────────────────────────────────────────────── */
+.how-cone-scene { display: flex; flex-direction: column; align-items: stretch; }
+.how-cone-scene .u-seg { align-self: center; max-width: 100%; }
+.how-cone-svg { width: 100%; max-width: 440px; margin: 0 auto; height: auto; display: block; overflow: visible; }
+.hc-fan { fill: color-mix(in srgb, var(--ink3) 14%, transparent); }
+.hc-gate { stroke: var(--line2); stroke-width: 1; stroke-dasharray: 2 4; }
+.hc-t { font-family: var(--sans); font-size: 11px; font-weight: 600; fill: var(--ink3); }
+.hc-band { fill: color-mix(in srgb, var(--now) 22%, transparent); stroke: var(--now); stroke-width: 1.25; transition: y var(--u-mid) var(--u-ease), height var(--u-mid) var(--u-ease), fill var(--u-fast); }
+.hc-band.hit { fill: color-mix(in srgb, var(--up) 26%, transparent); stroke: var(--up); }
+.hc-band.miss { fill: color-mix(in srgb, var(--down) 18%, transparent); stroke: var(--down); }
+.hc-line { fill: none; stroke: var(--now); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.hc-real { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; stroke-linejoin: round; animation: hc-draw .6s ease-out both; }
+@keyframes hc-draw { from { opacity: 0; } }
+.hc-now { fill: var(--text); }
+.hc-pt { fill: var(--card); stroke: var(--now); stroke-width: 2.5; }
+.hc-mark { font-family: var(--sans); font-size: 14px; font-weight: 800; }
+.hc-mark.hit { fill: var(--up); }
+.hc-mark.miss { fill: var(--down); }
+.how-cone-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; min-height: 48px; }
+.how-cone-row .u-body { font-size: 14px; }
+.how-cone-row b { color: var(--text); font-weight: 600; }
+.how-cone-run { padding: 0 var(--s5); }
+
+/* ── earn ─────────────────────────────────────────────────────────────── */
+.how-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin-top: var(--s4); }
+.how-card { display: flex; flex-direction: column; gap: var(--s2); }
+:root[data-theme="day"] .how-card, :root[data-theme="day"] .how-list, :root[data-theme="day"] .how-faq, :root[data-theme="day"] .how-door { border: 1px solid var(--line); }
+.how-card .u-h { margin: var(--s1) 0 0; }
+.how-card-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--u-ic-bg, var(--card2)); color: var(--ink2); }
+.how .how-risk { display: flex; gap: var(--s2); align-items: flex-start; margin: var(--s4) 0 var(--s3); max-width: 46em; }
+.how-risk svg { flex: none; margin-top: 1px; }
+
+/* ── fair and open ────────────────────────────────────────────────────── */
+.how-list { margin-top: var(--s4); padding-top: var(--s2); padding-bottom: var(--s2); }
+.how-li { padding: var(--s3) 0; }
+.how-li + .how-li, .how-li + .how-prog { box-shadow: inset 0 1px 0 var(--line); }
+.how-li b { font-size: 15px; font-weight: 600; color: var(--text); }
+.how-li p { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--ink2); max-width: 46em; }
+.how-prog { color: var(--text); }
+.how-prog svg { flex: none; color: var(--ink3); }
+.how-prog:hover svg { color: var(--text); }
+
+/* ── faq ──────────────────────────────────────────────────────────────── */
+.how-faq { margin-top: var(--s4); padding-top: var(--s1); padding-bottom: var(--s1); }
+.how-q + .how-q { box-shadow: inset 0 1px 0 var(--line); }
+.how-q summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 56px; padding: var(--s2) 0; cursor: pointer; list-style: none; font-size: 15px; font-weight: 600; color: var(--text); }
+.how-q summary::-webkit-details-marker { display: none; }
+.how-q summary:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; border-radius: var(--u-r-sm); }
+.how-q-caret { flex: none; font-size: 20px; line-height: 1; color: var(--ink3); transition: transform var(--u-fast) var(--u-ease); }
+.how-q[open] .how-q-caret { transform: rotate(90deg); }
+.how-q p { margin: 0 0 var(--s4); font-size: 14px; line-height: 21px; color: var(--ink2); max-width: 46em; }
+.how-q p b { color: var(--text); font-weight: 600; }
 
 /* ── the door ─────────────────────────────────────────────────────────── */
-.how-door { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 40px; border-radius: var(--r); background: linear-gradient(135deg, var(--card2), var(--card)); border: 1px solid var(--line); }
-.how-door h2 { font-size: 32px; letter-spacing: -.8px; margin: 8px 0 8px; }
-.how-door p { margin: 0; font-size: 16px; color: var(--ink2); }
-.how-door-ctas { display: flex; gap: 12px; flex: none; flex-wrap: wrap; }
-.how-cone-tables { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 15px; color: var(--ink2); }
-.how-cone-tables b { color: var(--text); font-weight: 800; }
-.how-cone-tables li { margin: 0; padding: 0; }
+.how-door { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s4) var(--s6); padding: var(--s5); border-radius: var(--u-r-lg); background: var(--card); }
+.how-door h2.u-title { margin: 0; }
+.how-door .u-cap { margin-top: var(--s1); }
+.how-door-ctas { display: flex; gap: var(--s2); flex-wrap: wrap; }
 
 /* ── narrower screens ─────────────────────────────────────────────────── */
-@media (max-width: 1180px) {
-  .how-stops { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 1023px) {
-  .how-placard { grid-template-columns: minmax(0, 1fr); }
-  .how-scene { border-right: 0; border-bottom: 1px solid var(--line); min-height: 0; }
-  .how-day { grid-template-columns: 1fr; }
-  .how-door { flex-direction: column; align-items: flex-start; }
+  .how-game { grid-template-columns: minmax(0, 1fr); }
+  /* on one column: steps, then the drawing, then the facts and the button */
+  .how-game-text { display: contents; }
+  .how-game-head { order: 0; } .how-steps { order: 1; } .how-pic { position: static; order: 2; }
+  .how-facts { order: 3; } .how-tables { order: 4; margin-top: calc(-1 * var(--s2)); } .how-game-go { order: 5; }
+  .how-door { flex-direction: column; align-items: stretch; }
+  .how-door-ctas { flex-direction: column; }
+  .how-door-ctas > * { width: 100%; }
 }
-@media (max-width: 640px) {
-  .how-hero { height: auto; min-height: 0; padding-bottom: 48px; }
-  /* on a phone the copy sits on the city, so the city dims under it (as on List) */
+@media (max-width: 639px) {
+  .how-hero { height: auto; padding-bottom: 40px; }
   .how-hero-city::after { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 65%, transparent), color-mix(in srgb, var(--bg) 90%, transparent)); }
   .how-hero-in { padding-top: calc(var(--header-h) + 32px); }
-  .how-hero-ctas .btn { flex: 1 1 100%; }
-  .how-hero-facts { gap: 8px; }
+  .how-h1 { font-size: 44px; letter-spacing: -1.4px; margin-top: 12px; }
+  .how-hero-line { font-size: 17px; margin-top: 16px; }
+  .how-hero-facts { gap: 8px; margin-top: 28px; }
   .how-hero-facts div { flex: 1 1 40%; padding: 10px 12px; }
   .how-hero-facts dd { font-size: 12px; }
   .how-hero-facts dt { font-size: 10px; }
-  .how-h1 { font-size: 44px; letter-spacing: -1.4px; margin-top: 12px; }
-  .how-hero-line { font-size: 17px; margin-top: 16px; }
-  .how-hero-ctas { margin-top: 28px; gap: 12px; }
-  .how-hero-facts { margin-top: 28px; }
-  .how-sec { margin-top: 64px; }
-  .how-sec-head h2 { font-size: 28px; }
-  .how-stops { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .how-stop { padding: 10px 12px 10px 10px; font-size: 14px; }
-  .how-scene { padding: 20px 16px; }
-  .how-text { padding: 24px 20px; }
-  .how-text h2 { font-size: 26px; }
-  .how-door { padding: 24px; }
-  .how-door-ctas { width: 100%; }
-  .how-door-ctas .btn { flex: 1 1 100%; }
-  .how-body { padding-bottom: 32px; }
+  .how-jump { margin-top: var(--s4); gap: 6px; }
+  .how-jump a { height: 36px; padding: 0 var(--s3); font-size: 13px; }
+  .how-sec, .how-game { margin-top: var(--s6); }
+  .how-game { padding: var(--s4); gap: var(--s4); }
+  .how-game-go { align-self: stretch; }
+  .how-pic { padding: var(--s3); }
+  .how-two { grid-template-columns: 1fr; }
+  .how-door { padding: var(--s4); }
 }
-@media (prefers-reduced-motion: reduce) { .how-placard { animation: none; } }
-
-/* ── simpler How (Dec 2026): two ways up top, the clock and Cone folded, two buttons at the end ── */
-.how-hero-ctas { margin-top: var(--s5); }
-.how-hero-ctas .u-link { color: var(--text); font-size: 16px; }
-.how-body .how-sec.how-ways { margin-top: var(--s6); }
-.how-ways h2.u-h { margin: 0 0 var(--s3); font-size: 17px; line-height: 24px; font-weight: 600; letter-spacing: 0; }
-.how-ways .how-ways-card { padding-top: var(--s1); padding-bottom: var(--s1); }
-.how-way + .how-way { box-shadow: inset 0 1px 0 var(--line); }
-.how-ways .how-way .how-way-cap { white-space: normal; }
-.how-ways .u-row-ic.how-way-floors { background: linear-gradient(var(--taxi) 0 0) 50% 30% / 16px 3px no-repeat, linear-gradient(var(--now) 0 0) 50% 50% / 16px 3px no-repeat, linear-gradient(var(--taxi) 0 0) 50% 70% / 16px 3px no-repeat, var(--card2); }
-.how-ways .u-row-ic.how-way-cone { background: conic-gradient(from 60deg at 30% 50%, transparent 0 0deg, color-mix(in srgb, var(--taxi) 70%, transparent) 0deg 60deg, transparent 60deg) , var(--card2); }
-.how-body .how-sec { margin-top: var(--s7); }
-.how-details { padding: 0; }
-.how-details-sum { display: flex; align-items: center; gap: var(--s3); min-height: 56px; padding: var(--s2) var(--s4); cursor: pointer; list-style: none; border-radius: var(--u-r-lg); }
-.how-details-sum::-webkit-details-marker { display: none; }
-.how-details-sum .u-cap { flex: 1; }
-.how-details-sum:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
-.how-details-caret { font-size: 20px; line-height: 1; color: var(--ink3); transition: transform var(--u-fast) var(--u-ease); }
-.how-details[open] .how-details-caret { transform: rotate(90deg); }
-.how-details .how-detail { padding: var(--s4); }
-.how-details .how-detail + .how-detail { padding-top: 0; }
-.how-details .how-sec-head { margin-bottom: var(--s3); }
-.how-details .how-sec-head .u-cap { margin-top: var(--s1); font-size: 13px; }
-.how-details .how-day { gap: var(--s3); }
-.how-details .how-day li { padding: var(--s4); border: 0; background: var(--card2); }
-.how-details .how-day b { font-size: 17px; font-weight: 600; }
-.how-details .how-day-t { font-size: 18px; }
-.how-door { flex-wrap: wrap; padding: var(--s5); background: var(--card); border: 0; border-radius: var(--u-r-lg); gap: var(--s4) var(--s6); }
-:root[data-theme="day"] .how-door { border: 1px solid var(--line); }
-.how-door .u-cap { margin-top: var(--s1); }
-.how-door-ctas { gap: var(--s2); }
-.how-door-house { flex-basis: 100%; }
-.how-body { padding-bottom: var(--s7); }
-@media (max-width: 1023px) { .how-door { flex-direction: column; align-items: stretch; } .how-door-ctas { flex-direction: column; } .how-door-ctas > * { width: 100%; } }
-@media (max-width: 639px) { .how-body .how-sec { margin-top: var(--s6); } .how-door { padding: var(--s4); } }
-@media (prefers-reduced-motion: reduce) { .how-details-caret { transition: none; } }
-.how-sec .u-card.how-details { padding: 0; }
-.how-door h2.u-title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; }
-.how-door p.u-cap { font-size: 13px; color: var(--ink3); }
-@media (max-width: 639px) { .how-details-sum .u-cap { display: none; } }
-.how-details-caret { margin-left: auto; }
-.how-details .how-day li .how-day-t { font-size: 15px; margin: var(--s1) 0 0; }
+@media (prefers-reduced-motion: reduce) { .hc-band, .how-q-caret { transition: none; } .hc-real { animation: none; } }
