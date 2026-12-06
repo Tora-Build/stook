@@ -125,7 +125,7 @@ export function History({ wallet, own, onCollect }: { wallet: PublicKey | null; 
       {t.rounds === 0 && !filtered ? (
         <div className="card yours-empty">
           <span className="yours-empty-ico"><PixelBell size={48} /></span>
-          <div><h3>No rounds yet</h3><p className="dim">Every call you make and every house deposit lands here once its transaction is final, and stays after you collect.</p><Link className="btn btn-sm" to="/#floor">Pick a table <span aria-hidden="true">→</span></Link></div>
+          <div><h3>No rounds yet</h3><p className="dim">Every call you make and every house deposit lands here once its transaction is final, and stays after you collect.</p><Link className="btn btn-sm" to="/floors">Pick a floor <span aria-hidden="true">→</span></Link></div>
         </div>
       ) : <>
         <Totals totals={t} rates={rates} />
@@ -137,7 +137,7 @@ export function History({ wallet, own, onCollect }: { wallet: PublicKey | null; 
           </div>
           {played.length > 1 && <div className="yours-coins" role="group" aria-label="Coin">
             <button className={coinF === "all" ? "on" : ""} aria-pressed={coinF === "all"} onClick={() => setCoinF("all")}>Every coin</button>
-            {played.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}${s}</button>; })}
+            {played.map((s) => { const c = EVERY_COIN.find((x) => x.symbol === s); return <button key={s} className={coinF === s ? "on" : ""} aria-pressed={coinF === s} onClick={() => setCoinF(s)}>{c && <img src={c.logo} alt="" />}{s}</button>; })}
           </div>}
         </div>
 

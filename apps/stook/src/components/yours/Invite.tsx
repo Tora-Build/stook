@@ -13,7 +13,7 @@ export function Invite() {
   return (
     <div className="u-card yours-u-empty">
       <ConnectEmpty title="Connect to open your desk" line="Your calls, Cone lines, house money and payouts, in one place. Nothing to sign to look." />
-      <p className="yours-u-links"><Link className="u-link" to="/#floor">Pick a floor</Link><Link className="u-link" to="/cone">Draw a line</Link><Link className="u-link" to="/how">How it works</Link></p>
+      <p className="yours-u-links"><Link className="u-link" to="/floors">Pick a floor</Link><Link className="u-link" to="/cone">Draw a line</Link><Link className="u-link" to="/how">How it works</Link></p>
     </div>
   );
 }
@@ -24,10 +24,10 @@ export function FirstSteps() {
     <div className="u-list">
       <div className="u-card yours-u-empty">
         <UEmpty art={<PixelDesk className="yours-u-art" />} title="Nothing on the books yet" line="Make your first call or draw your first line. It shows here, with the price now and what it pays."
-          action={<Link className="u-btn" to="/#floor">Pick a floor</Link>} />
+          action={<Link className="u-btn" to="/floors">Pick a floor</Link>} />
       </div>
       <div className="u-card yours-u-rows">
-        {FAUCET_AUTHORITY_BYTES && <div className="u-row"><span className="u-row-main"><span className="u-row-t">Get test coins</span><span className="u-cap">Free on devnet, enough for a few calls.</span></span><Faucet /></div>}
+        {FAUCET_AUTHORITY_BYTES && <div className="u-row"><span className="u-row-main"><span className="u-row-t">Get test coins</span><span className="u-cap">Free on devnet, enough for a few calls.</span><span className="u-cap">In Phantom, turn on Testnet mode (Settings, Developer settings) to see your test coins.</span></span><Faucet /></div>}
         <Link className="u-row" to="/cone"><span className="u-row-main"><span className="u-row-t">Draw a line</span><span className="u-cap">The next hour, four calls in one swipe.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
         <Link className="u-row" to="/earn"><span className="u-row-main"><span className="u-row-t">Back a house</span><span className="u-cap">It takes the other side of every call and keeps 90% of the fees.</span></span><span className="u-row-go" aria-hidden="true">›</span></Link>
       </div>

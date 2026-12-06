@@ -6,7 +6,8 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { useQuery } from "@tanstack/react-query";
 import { stook } from "@sooth/sdk-solana";
 import { rangeName, Ticket, type SideTab } from "../components/Ticket";
-import { Address } from "../components/Address";
+import { Empty } from "../components/yours/Invite";
+import { LotArt } from "../components/list/Art";
 import { Tower, type Phase } from "../components/Tower";
 import { CallBar, CallKind, CallKindBar, ExactPrices } from "../components/TowerDesk";
 import { AfterBell, GuideOffer, guideDone, markGuideDone, TowerGuide, type WalletState } from "../components/Spotlight";
@@ -22,12 +23,13 @@ import { useNow } from "../hooks/useNow";
 import { useDesk } from "../hooks/useDesk";
 import { useCallOrder } from "../hooks/useCallOrder";
 import { feedByHex, feedHex } from "../lib/feeds";
-import { coinByMint, keyOf, poolCoinOf } from "../lib/coins";
+import { anchorOf, COINS, coinByMint, coinPath, keyOf, poolCoinOf } from "../lib/coins";
 import { fmtCompact, fmtPrice, untilText } from "../lib/format";
-import { nyWhen } from "../lib/time";
+import { nyDate, nyWhen } from "../lib/time";
 import { callName, callShort, clamp, fromShape, makeGrid, nearAt, sameShape, toShape, type Grid, type Call } from "../lib/call";
 import type { MintInfo } from "../lib/chain";
 import { Title } from "../components/Title";
+import { useStreetRounds } from "../components/home/useStreet";
 import { TelegramBell } from "../components/TelegramBell";
 
 export function Market() {
@@ -43,16 +45,29 @@ export function RoundAt({ id }: { id?: string }) {
   const mint = useMint(l?.quoteMint ?? null);
   const refs = useRefs(key, l, mint.data?.tokenProgram);
 
-  if (!key) return <p className="page trade-msg">Not a round address.</p>;
+  if (!key || l === null) return <NoRound />;
   if (ladder.isLoading) return <p className="page trade-msg">Reading the round…</p>;
-  if (!l || !refs) return <p className="page trade-msg">{l === null ? "No round at this address." : "Reading the quote token…"}</p>;
-  return <Round key={key.toBase58()} l={l} refs={refs} mint={mint.data ?? undefined} />;
+  if (!l || !refs) return <p className="page trade-msg">Reading the quote token…</p>;
+  return <Round key={key.toBase58()} id={key.toBase58()} l={l} refs={refs} mint={mint.data ?? undefined} />;
+}
+
+/** A bad link, or no round at it: the same empty lot as a missing page, and the two games. */
+function NoRound() {
+  return (
+    <div className="wrap notfound">
+      <Title text="Not found" />
+      <Empty page art={<LotArt size={84} />} kicker="NOT FOUND" title="No round at this link."
+        line="The link may be old or have a typo. Pick a game to play instead."
+        go={{ label: "Pick a floor", to: "/floors" }} alt={{ label: "Draw the Cone", to: "/cone" }} />
+    </div>
+  );
 }
 
 const hm = (t: number | bigint) => nyWhen(t, { hour: "numeric", minute: "2-digit" });
 
-function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRefs; mint?: MintInfo }) {
+function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs: stook.LadderRefs; mint?: MintInfo }) {
   const now = useNow();
+  const street = useStreetRounds(now);
   const { publicKey } = useWallet();
   const live = useLivePrice(l.feedId);
   const feed = feedByHex(feedHex(l.feedId));
@@ -178,15 +193,20 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
   // Settled: what your calls collect.
   const won = l.status === "settled" && l.settledBin !== null ? mine.reduce((a, r) => a + stook.netOf(r.position.shares * BigInt(stook.level(r.position.shape, l.settledBin!)), mint?.report.transferFee), 0n) : 0n;
   const beforeOpen = now < Number(l.opensAt), waitText = waiting ? stateText.replace(/^waiting for the settlement price · /, "") : "";
+  // Today's round for this coin, from any page of it.
+  const todayPath = coin ? `/floors?t=${keyOf(coin)}` : "/floors";
+  // Only offer it when today's round is a different one, so the link never opens this same page.
+  const todayId = coin ? street.data?.find((x) => x.coin === coin)?.round?.pubkey.toBase58() : undefined;
+  const goToday = (final || phase === "locked") && todayId && todayId !== id ? <span className="mk-over">This round is over. <Link className="tc-link" to={todayPath}>Go to today's round ›</Link></span> : null;
   const headline: ReactNode = useMemo(() => phase === "seeding" ? (beforeOpen
       ? <>Funded · opens <b>{hm(l.opensAt)}</b> New York. The House takes deposits now; the tower shows the odds it opens with.</>
       : <>Opening in a moment, on the live price. Deposits are open.</>)
     : phase === "late" ? <>This round did not open in time. Deposits come back.</>
-    : phase === "locked" ? <>Trading closed. {mine.length ? "Your calls ride to the bell." : "Watch the price ride to the bell."}</>
+    : phase === "locked" ? <>Trading closed. {mine.length ? "Your calls ride to the bell." : "Watch the price ride to the bell."}{goToday}</>
     : phase === "settling" ? <>The bell rang. {waitText ? `Waiting for the closing price: ${waitText}.` : "The closing price settles it in a moment."}</>
-    : phase === "settled" ? <>Settled on chain at {hm(l.settlesAt)} New York. {mine.length ? <button className="tc-link" onClick={toTicket}>{won > 0n ? `Collect ${money(won)}` : "See your calls"}</button> : null}</>
-    : <>This round was void. Deposits come back first; open calls share the rest. {mine.length || (tranches.data ?? []).length ? <button className="tc-link" onClick={toTicket}>Get your refund</button> : null}</>,
-    [phase, beforeOpen, waitText, won, mine.length, tranches.data?.length, l.opensAt, money]); // eslint-disable-line react-hooks/exhaustive-deps
+    : phase === "settled" ? <>Settled on chain at {hm(l.settlesAt)} New York. {mine.length ? <button className="tc-link" onClick={toTicket}>{won > 0n ? `Collect ${money(won)}` : "See your calls"}</button> : null}{goToday}</>
+    : <>This round was void. Deposits come back first; open calls share the rest. {mine.length || (tranches.data ?? []).length ? <button className="tc-link" onClick={toTicket}>Get your refund</button> : null}{goToday}</>,
+    [phase, beforeOpen, waitText, won, mine.length, tranches.data?.length, l.opensAt, money, todayPath]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── the head of the card: the question, the price, the clock ──
   const onHelp = useCallback(() => goCoach(1), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -208,10 +228,13 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
     : phase === "settled" ? { word: "Settled", label: `Bell rang ${hm(l.settlesAt)}` }
     : { word: "Void", label: "Money comes back" };
   const date = nyWhen(l.settlesAt, { weekday: "short", month: "short", day: "numeric" });
+  // "today", or the weekday when the round is on another day.
+  const day = nyDate(Number(l.settlesAt)) === nyDate(now) ? "today" : `on ${nyWhen(l.settlesAt, { weekday: "long" })}`;
+  const anchorSym = coin ? anchorOf(coin).symbol : feed.symbol;
   const meta = <>
     <span>{date}, New York</span>
     <span className="th-coin">{coin && <img src={coin.logo} alt="" />}Paid in {coin ? coin.symbol : quoteSymbol}</span>
-    {coin && ownAnchor && <Address label={coin.anchor.symbol} value={coin.anchor.mint} />}
+    {coin && ownAnchor && <a className="mk-mint" href={`https://solscan.io/token/${coin.anchor.mint}`} target="_blank" rel="noreferrer">{coin.anchor.symbol} token on Explorer ↗</a>}
   </>;
 
   // ── the round in numbers ──
@@ -222,7 +245,7 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
     else out.push({ k: "Opens", v: nyWhen(l.opensAt, { weekday: "short", hour: "numeric", minute: "2-digit" }), d: "New York" });
     out.push({ k: "House in this round", v: usd !== null ? fmtUsd(toUsd(l.depositTotal, l.decimals, usd)) : coinAmt(l.depositTotal), d: usd !== null ? coinAmt(l.depositTotal) : undefined });
     out.push({ k: "Traders in", v: usd !== null ? fmtUsd(toUsd(l.basisTotal, l.decimals, usd)) : coinAmt(l.basisTotal), d: usd !== null ? coinAmt(l.basisTotal) : undefined });
-    out.push({ k: "House fees", v: usd !== null ? fmtUsd(toUsd(l.feesLp, l.decimals, usd)) : coinAmt(l.feesLp), d: "90% of fees", tone: l.feesLp > 0n ? "up" : undefined });
+    out.push({ k: "House earned", v: usd !== null ? fmtUsd(toUsd(l.feesLp, l.decimals, usd)) : coinAmt(l.feesLp), d: "Keeps 90% of every fee", tone: l.feesLp > 0n ? "up" : undefined });
     out.push({ k: "Each floor", v: bandUsd !== null ? `$${bandUsd >= 1 ? bandUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : bandUsd.toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : `${(stepBps / 100).toFixed(2)}%`, d: `${(stepBps / 100).toFixed(2)}% of the price${preview ? ", set at open" : ""}` });
     out.push(Number(l.locksAt) < Number(l.settlesAt) ? { k: "Calls close", v: hm(l.locksAt), d: `Bell ${hm(l.settlesAt)}` } : { k: "Bell", v: hm(l.settlesAt), d: `${date}, New York` });
     return out;
@@ -243,36 +266,52 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
     <button className={view === "exact" ? "on" : ""} aria-pressed={view === "exact"} onClick={() => setView("exact")}>Exact prices</button>
   </div> : undefined;
   const showExact = view === "exact" && !!grid && tradeable;
+  // The tour is offered once, as a quiet link beside the chart's hint.
+  const tourOffer = coach === -1 ? <GuideOffer onStart={() => goCoach(1)} onSkip={() => goCoach(0)} /> : null;
+  const footAside = tourOffer || viewSwitch ? <>{tourOffer}{viewSwitch}</> : undefined;
   // The same table on the other game, when it has one.
   const coneHere = coin ? CONE_TABLES.find((t) => t.sym === coin.symbol) : undefined;
 
   return (
     <div className="page trade">
-      <Title text={`${feed.name} · ${date}, bell ${hm(l.settlesAt)}`} />
+      <Title text={`${coin ? coin.symbol : feed.name} Floors · ${date}`} />
       <City className="trade-sky" fade="bottom" />
       <div className="trade-grid">
         <div className="trade-main">
+          <div className="mk-top">
+            <nav className="mk-trail" aria-label="You are here">
+              {coin ? <Link to={coinPath(coin)}>{coin.symbol}</Link> : <span>{feed.name}</span>}
+              <i aria-hidden="true">›</i><Link to={todayPath}>Floors</Link>
+              <i aria-hidden="true">›</i><span aria-current="page">{date}</span>
+            </nav>
+            <nav className="mk-coins" aria-label="Coins">
+              {COINS.map((c) => <Link key={keyOf(c)} to={`/floors?t=${keyOf(c)}`} className={`mk-coin${coin && keyOf(coin) === keyOf(c) ? " on" : ""}`} aria-current={coin && keyOf(coin) === keyOf(c) ? "page" : undefined}>
+                <img src={c.logo} alt="" /><b>{c.symbol}</b><span>· tracks {anchorOf(c).symbol}</span>
+              </Link>)}
+            </nav>
+          </div>
           <section className="card trade-chartcard" aria-label={`${feed.name}, ${date}, closes ${hm(l.settlesAt)} New York`}>
             <TradeHead logo={coin && ownAnchor ? coin.anchor.logo : undefined} mono={feed.symbol}
-              question={<>Where {final ? "did" : "does"} {feed.name} close at {hm(l.settlesAt)}?</>}
+              question={<>Where {final ? "did" : "does"} {feed.name} close at {hm(l.settlesAt)} New York {day}?</>}
               price={headPrice} priceSmall={phase === "settled" && closePx === null} priceLabel={phase === "settled" ? "Closed" : undefined} change={change} meta={meta} clock={clock}
               note={null} onHelp={tradeable ? onHelp : null} />
             {!grid ? <p className="trade-wait">Reading the price…</p>
               : showExact ? <div className="trade-exact">
                   <div className="te-steps"><h3 className="label">Your call, to the cent</h3><ExactPrices desk={desk} grid={grid} all={all} setAll={setAll} /></div>
                   <div className="te-pay"><h3 className="label">What each close pays</h3>{order.shape ? <Payouts order={order} ladder={shown} money={big} /> : <p className="tk-note">Pick a price first.</p>}</div>
-                  <div className="tc-foot"><div className="tc-say">Use the arrows or type a price. It snaps to the nearest row.</div>{viewSwitch}</div>
+                  <div className="tc-foot"><div className="tc-say">Use the arrows or type a price. It snaps to the nearest row.</div>{footAside}</div>
                 </div>
               : <Tower grid={grid} desk={desk} phase={phase} live={livePrice} history={history.data?.points} now={towerNow}
                   opened={l.p0 > 0n} opensAt={Number(l.opensAt)} locksAt={Number(l.locksAt)} settlesAt={Number(l.settlesAt)} settledBin={l.status === "settled" ? l.settledBin : null}
                   win={heldWin ?? buyWin} money={big} short={big} symbol={quoteSymbol}
                   held={held} onHeld={onHeld} wonText={won > 0n ? `You win ${big(won)}` : null} headline={headline} all={all}
-                  onPicked={onPicked} aside={viewSwitch} />}
+                  onPicked={onPicked} aside={footAside} />}
           </section>
           {!final && <YourCalls positions={mine.filter((r) => r.position.shares > 0n)} ladder={shown} now={now} transferFee={mint?.report.transferFee} usd={usd} quoteSymbol={quoteSymbol} tradeable={tradeable}
             name={slipName} selected={selected} side={side}
             onPick={(k) => pick(k)} onSide={(k, sd) => { if (k !== selected) pick(k); setSide(sd); setTab("trade"); }} />}
           <RoundFacts items={facts} />
+          <p className="mk-settle">{l.status === "settled" ? "Settled" : "Settles"} on the CoinGecko price of {anchorSym} at {hm(l.settlesAt)} New York. The price is written on chain once.</p>
           {coneHere && <Link className="trade-other" to={conePath(coneHere)}><span>Want it faster?</span><b>Draw the next hour <span aria-hidden="true">›</span></b></Link>}
           {step === "void" && publicKey && <p className="trade-void"><button className="btn btn-sm btn-ghost" onClick={() => voidIt.mutate([stook.voidLadderIx(refs, publicKey)])} disabled={voidIt.isPending}>Void this round</button><span>It cannot finish. Deposits come back first; open calls share the rest.</span></p>}
         </div>
@@ -285,7 +324,6 @@ function Round({ l, refs, mint }: { l: stook.LadderAccount; refs: stook.LadderRe
           {!final && publicKey && <TelegramBell wallet={publicKey.toBase58()} />}
         </aside>
       </div>
-      {coach === -1 && <GuideOffer onStart={() => goCoach(1)} onSkip={() => goCoach(0)} />}
       <TowerGuide step={tradeable && grid && coach > 0 ? coach : 0} go={goCoach} bell={hm(l.settlesAt)} narrow={narrow} wallet={walletState}
         floorBin={desk.call?.kind === "near" ? desk.call.c : null} />
       {l.status === "settled" && publicKey && heldAny && grid && <AfterBell key={refs.ladder.toBase58()} id={refs.ladder.toBase58()} landed={won > 0n} onCollect={toTicket} />}

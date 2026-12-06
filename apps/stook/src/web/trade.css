@@ -212,7 +212,9 @@
 .tk-amt { display: flex; flex-direction: column; gap: 8px; }
 .tk-amt-box { display: flex; align-items: center; gap: 4px; height: 72px; padding: 0 20px; border-radius: 18px; background: var(--bg2); border: 1px solid var(--line); cursor: text; }
 .tk-amt-box:focus-within { border-color: var(--taxi); }
-.tk-amt-box input { flex: 1; min-width: 0; width: 100%; border: 0; background: none; padding: 0; color: var(--text); font: 800 34px/1 var(--sans); letter-spacing: -.5px; font-variant-numeric: tabular-nums; outline: none; }
+/* The day theme paints every input white; the amount sits on its box. */
+:root .tk-amt-box input, :root[data-theme="day"] .tk-amt-box input { background: transparent; box-shadow: none; }
+.tk-amt-box input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; padding: 0; color: var(--text); font: 800 34px/1 var(--sans); letter-spacing: -.5px; font-variant-numeric: tabular-nums; outline: none; }
 .tk-cur { font-size: 34px; font-weight: 800; color: var(--text); line-height: 1; }
 .tk-cur.after { font-size: 15px; font-weight: 700; color: var(--ink3); margin-right: 8px; }
 .tk-other { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--ink3); }
@@ -234,6 +236,33 @@
 .tk-win > div:first-child { flex: 1; }
 .tk-win-x { position: absolute; top: 16px; right: 24px; font-size: 20px; line-height: 24px; font-weight: 800; color: #e7c56a; font-variant-numeric: tabular-nums; }
 .tk-win-x.up { color: var(--up); } .tk-win-x.down { color: var(--down); }
+.tk-win-x { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.tk-win-p { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
+.tk-fee { margin: -8px 0 0; text-align: center; font-size: 13px; font-weight: 500; color: var(--ink3); }
+.tk-today { margin: 0; text-align: center; font-size: 14px; font-weight: 700; }
+.tk-today a { color: var(--text); }
+
+/* Above the chart card: where you are, and the other coins. */
+.mk-top { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.mk-trail { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); font-size: 13px; font-weight: 600; color: var(--ink3); }
+.mk-trail a { color: var(--ink2); }
+.mk-trail a:hover { color: var(--text); }
+.mk-trail i { font-style: normal; color: var(--ink3); }
+.mk-trail [aria-current] { color: var(--text); }
+.mk-coins { display: flex; gap: 8px; flex-wrap: wrap; }
+.mk-coin { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 6px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); color: var(--ink2); font-size: 13px; text-decoration: none; }
+.mk-coin img { width: 24px; height: 24px; border-radius: 50%; }
+.mk-coin b { color: var(--text); font-weight: 700; }
+.mk-coin span { color: var(--ink3); font-weight: 500; }
+.mk-coin:hover { border-color: var(--line2); text-decoration: none; }
+.mk-coin.on { border-color: var(--text); background: var(--card2); }
+.mk-coin:focus-visible { outline: 2px solid var(--now); outline-offset: 2px; }
+@media (pointer: coarse) { .mk-coin { height: 44px; border-radius: 22px; } }
+.mk-over { display: block; margin-top: 4px; }
+:root[data-theme="day"] .mk-over .tc-link { color: #8a6200; }
+.th-meta a.mk-mint { color: var(--ink3); font-size: 12px; font-weight: 600; }
+.th-meta a.mk-mint:hover { color: var(--text); text-decoration: none; }
+.mk-settle { margin: -8px 4px 0; font-size: 13px; line-height: 1.5; color: var(--ink3); }
 
 .tk-more { border-radius: 14px; border: 1px solid var(--line); padding: 0 16px; }
 .tk-more summary { list-style: none; cursor: pointer; height: 40px; display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--ink3); }
@@ -430,10 +459,13 @@
 .sl-note.won { border-color: var(--up) !important; }
 .sl-inline { border: 0; background: none; padding: 0; color: var(--taxi); font: 700 15px var(--sans); cursor: pointer; text-decoration: underline; }
 .sl-x { border: 0; background: none; color: var(--ink3); cursor: pointer; font-size: 13px; }
-.sl-offer { position: fixed; left: 24px; bottom: 24px; z-index: 60; width: 300px; padding: 16px; border-radius: var(--r-md); background: var(--card); border: 1px solid var(--line2); box-shadow: var(--shadow-pop); }
-.sl-offer p { margin: 0 0 12px; font-size: 14px; color: var(--ink2); }
-.sl-offer b { color: var(--text); }
-@media (max-width: 1023px) { .sl-offer { left: 16px; right: 16px; width: auto; bottom: 150px; } }
+/* The tour offer: one quiet link in the chart's foot, not a card. */
+.sl-offer { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.sl-offer-go { border: 0; background: none; padding: 4px 0; color: var(--ink2); font: 600 13px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line2); }
+.sl-offer-go:hover { color: var(--text); }
+.sl-offer-hide { border: 0; background: none; padding: 4px 6px; color: var(--ink3); font: 500 13px var(--sans); cursor: pointer; }
+.sl-offer-hide:hover { color: var(--text); }
+@media (max-width: 640px) { .sl-offer { width: 100%; justify-content: space-between; } }
 .th-note { height: auto; min-height: 24px; padding: 3px 10px; text-align: left; line-height: 1.35; }
 
 /* your deposits (Rack) inside the house tab */

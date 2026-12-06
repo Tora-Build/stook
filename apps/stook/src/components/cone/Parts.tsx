@@ -1,6 +1,7 @@
 // The Cone's smaller pieces: the bot strip, the gate readout, the dock, the
 // place sheet, the result, Ghost Race and how it works.
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { ConnectWallet } from "../ConnectWallet";
 import { Loading, Seg, Sheet } from "../ui";
 import { hm, mmss, money, multText, rangeText, ghostSoFar, type GhostLine, type LegResult } from "./model";
@@ -74,7 +75,7 @@ function cellLabel(c: CellView): string {
   if (c.kind === "out") return "Locked. Not placed.";
   if (c.kind === "small") return "Too small to place. Spend more.";
   if (c.kind === "soon" && c.why) return `${c.why.mid}, ${c.why.foot}.`;
-  if (c.kind === "closing") return "Closed. No call here.";
+  if (c.kind === "closing") return "Locked. No call here.";
   if (c.kind === "void") return "Void. Spend back.";
   return c.range ? `${c.range}. ${c.chance !== null ? `${Math.round(c.chance * 100)}% chance.` : ""}` : "No point yet.";
 }
@@ -91,7 +92,7 @@ function cellRows(c: CellView): { tag: ReactNode; mid: ReactNode; foot: ReactNod
     case "void": return { tag: <em>Void</em>, mid: "no result", foot: <small>spend back</small> };
     case "empty": return c.add ? { tag: null, mid: <span className="add">+ tap to add</span>, foot: null } : { tag: null, mid: <span className="dim">draw here</span>, foot: null };
     case "soon": return c.why ? { tag: null, mid: <span className="dim">{c.why.mid}</span>, foot: <small>{c.why.foot}</small> } : { tag: null, mid: <span className="dim">opens soon</span>, foot: null };
-    case "closing": return { tag: null, mid: <span className="dim">Closed</span>, foot: <small>no call</small> };
+    case "closing": return { tag: null, mid: <span className="dim">Locked</span>, foot: <small>no call</small> };
     case "draft": return { tag: <em className="roll" key={String(c.chance)}>{c.chance !== null ? `${Math.round(c.chance * 100)}%` : ""}</em>, mid: c.range, foot: c.mult ? <span className="roll" key={c.mult.toFixed(1)}>pays {multText(c.mult)}</span> : " ", cls: "up" };
     default: return { tag: <em className={c.kind === "late" ? "down" : ""}>{c.kind === "open" ? "Placed" : c.kind === "locked" ? "Locked" : c.kind === "late" ? "Late" : "Settling"}</em>, mid: c.range, foot: c.countdown ?? " " };
   }
@@ -129,6 +130,10 @@ export interface DockProps {
   combo?: string | null;
   /** The Normal | Combo switch. Absent: no switch (combos are off here). */
   bet?: ModeSwitchProps | null;
+  /** Practice link for a visitor with no wallet, shown under the connect button. */
+  tryHref?: string | null;
+  /** The empty dock's line, when it should say more than how to draw. */
+  emptyText?: string | null;
 }
 
 export type BetMode = "normal" | "combo";
@@ -147,8 +152,11 @@ export function ModeSwitch(p: ModeSwitchProps & { compact?: boolean }) {
 }
 
 /** The one gold button: place, connect, or a quiet ghost after a line is placed. */
-function GoButton({ b, ghost }: { b: GoButtonProps; ghost?: boolean }) {
-  if (b.connect) return <div className="cone-connect"><ConnectWallet>{b.text}</ConnectWallet></div>;
+function GoButton({ b, ghost, tryHref }: { b: GoButtonProps; ghost?: boolean; tryHref?: string | null }) {
+  if (b.connect) return <>
+    <div className="cone-connect"><ConnectWallet>{b.text}</ConnectWallet></div>
+    {tryHref && <Link className="cone-try" to={tryHref}>No wallet? Try it first</Link>}
+  </>;
   return <button type="button" className={`btn btn-block cone-go ${b.tone === "warn" ? "warn" : ""} ${ghost ? "btn-ghost" : ""}`} disabled={b.disabled} onClick={b.onClick}>{b.text}</button>;
 }
 
@@ -177,7 +185,7 @@ export function Dock(p: DockProps) {
       </div>
       <div className="cone-dock-rows" aria-hidden={!open}>{open ? p.result : null}</div>
       <div className="cone-dock-bar">
-        {p.mode === "empty" && <p className="cone-dock-empty">Swipe from the white dot, through the gold cone. Your four points and their odds show here.</p>}
+        {p.mode === "empty" && <p className="cone-dock-empty">{p.emptyText ?? "Drag from the white dot through the gold cone. Up to four points and their odds show here."}</p>}
         {p.mode === "draft" && (
           <div className="cone-dock-line">
             <span className="cone-dock-sum">{p.summary ?? " "}</span>
@@ -192,7 +200,7 @@ export function Dock(p: DockProps) {
         {p.mode === "draft" && p.bet && <ModeSwitch compact {...p.bet} />}
         {p.mode === "draft" && p.combo && <p className="cone-dock-combo">{p.combo}</p>}
         {p.note && <p className="cone-note">{p.note}</p>}
-        {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p> : <GoButton b={p.button} ghost={p.mode === "placed" || p.mode === "result"} />}
+        {p.mode === "empty" ? <p className="u-cap cone-dock-hint">{p.button.text}</p> : <GoButton b={p.button} ghost={p.mode === "placed" || p.mode === "result"} tryHref={p.tryHref} />}
       </div>
     </div>
   );
@@ -223,6 +231,10 @@ export interface PlaceSheetProps {
   bet?: ModeSwitchProps | null;
   /** Combo mode: what the combo pays, or why it will not go. */
   combo?: ComboView | null;
+  /** The price the rounds settle on: "ZEC". */
+  anchor: string;
+  /** Practice link for a visitor with no wallet, shown under the connect button. */
+  tryHref?: string | null;
 }
 
 /**
@@ -244,7 +256,7 @@ export function PlaceSheet(p: PlaceSheetProps) {
   const n = p.calls.filter((c) => !c.out).length;
   return (
     <Sheet open={p.open} onClose={p.onClose} title={combo ? "Your combo" : "Your line"}
-      footer={<>{p.note && <p className="cone-note">{p.note}</p>}<GoButton b={p.button} /></>}>
+      footer={<>{p.note && <p className="cone-note">{p.note}</p>}<GoButton b={p.button} tryHref={p.tryHref} /></>}>
       <div className="cone-ps">
         {p.bet && <ModeSwitch {...p.bet} />}
         <div className="cone-ps-amt">
@@ -263,8 +275,10 @@ export function PlaceSheet(p: PlaceSheetProps) {
           {CHIPS.map((v) => (
             <button key={v} type="button" aria-pressed={p.spend === v && !maxOn} className={p.spend === v && !maxOn ? "on" : ""} disabled={p.spendDisabled(v)} onClick={() => p.onSpend(v)}>${v}</button>
           ))}
-          <button type="button" aria-pressed={maxOn} className={maxOn ? "on" : ""} disabled={p.max === null || p.max < 1}
-            onClick={() => { if (p.max !== null) { if (!combo) p.onSpendMode("total"); p.onSpend(p.max); } }}>Max</button>
+          {p.max !== null && (
+            <button type="button" aria-pressed={maxOn} className={maxOn ? "on" : ""} disabled={p.max < 1}
+              onClick={() => { if (p.max !== null) { if (!combo) p.onSpendMode("total"); p.onSpend(p.max); } }}>Max</button>
+          )}
         </div>
 
         <h3 className="u-micro cone-ps-k">How sure</h3>
@@ -282,14 +296,14 @@ export function PlaceSheet(p: PlaceSheetProps) {
         <ul className="cone-ps-calls">
           {p.calls.map((c) => (
             <li key={c.t} className={c.out ? "out" : ""}>
-              <span className="cone-ps-l"><b>{hm(c.t)} close</b><small>{c.range}{c.out ? "" : ` · ${Math.round(c.chance * 100)}%`}</small></span>
+              <span className="cone-ps-l"><b>{hm(c.t)} close</b><small>{c.range}{c.out ? "" : ` · ${Math.round(c.chance * 100)}% chance`}</small></span>
               <span className="cone-ps-r">{c.out ? <small>{c.out}</small> : combo ? <small>must hit</small> : <><b>pays {c.pays ?? "…"}</b><small>you pay {c.cost ?? "…"}</small></>}</span>
             </li>
           ))}
         </ul>
         {p.small && <p className="cone-ps-small">{p.small}</p>}
         {!combo && p.total && (
-          <p className="cone-ps-total"><span>You pay <b>{p.total.pay}</b>{p.total.upTo ? <>. Pays up to <b>{p.total.upTo}</b> if all {n} hit.</> : "."}</span><small>Each point pays on its own.</small></p>
+          <p className="cone-ps-total"><span>You pay <b>{p.total.pay}</b>{p.total.upTo ? <>. Pays up to <b>{p.total.upTo}</b> if all {n} hit.</> : "."}</span><small>Each point pays on its own.</small><small className="cone-ps-fine">Includes the coin fee. Settles on the CoinGecko price of {p.anchor} at each close.</small></p>
         )}
         {combo && p.combo && (
           <div className={`cone-cb ${p.combo.why ? "no" : "ok"}`}>
@@ -327,7 +341,7 @@ export function ResultCard(p: { hits: number; of: number; payUsd: number; perfec
 
 export interface RaceYou { hits: number; marks: ("hit" | "miss" | "void" | "out" | null)[] }
 
-export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; step: number; you: RaceYou | null; racing: boolean; onRaceThem(g: GhostLine): void; canDraw: boolean }) {
+export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; step: number; you: RaceYou | null; racing: boolean; onRaceThem(g: GhostLine): void; canDraw: boolean; closed?: boolean }) {
   const list = (p.ghosts ?? []).slice(0, 5);
   const rows = [
     // A ghost's marks show one close at a time, as the race reaches it: never its score before the race.
@@ -349,10 +363,10 @@ export function GhostRace(p: { ghosts: GhostLine[] | null; practice: boolean; st
     last.current = now;
   });
   const leader = rows.find((r) => !r.you)?.id;
-  if (p.ghosts !== null && !list.length) return (
+  if (p.closed || (p.ghosts !== null && !list.length)) return (
     <section className="cone-ghosts card" aria-labelledby="cone-ghosts-t">
       <div className="cone-card-head"><h2 id="cone-ghosts-t">Ghost Race</h2></div>
-      <p className="cone-empty">No other lines this hour yet. Yours sets the pace.</p>
+      <p className="cone-empty">{p.closed ? "No lines while the market is closed." : "No other lines this hour yet. Yours sets the pace."}</p>
     </section>
   );
   return (
@@ -385,11 +399,11 @@ export function HowCone({ anchor, coin }: { anchor: string; coin: string }) {
       <summary><h2>How it works</h2></summary>
       <ol>
         <li>Read the cone. It is the crowd's forecast for {anchor}. The darker gold is where most money says the price will be.</li>
-        <li>Draw one line. It crosses four points: the next four quarter-hour closes.</li>
-        <li>Pick how sure you are. Narrow points pay more. Wide points hit more. One signature places all four.</li>
+        <li>Draw one line. It crosses up to four points: the next four quarter-hour closes.</li>
+        <li>Pick how sure you are. Narrow points pay more. Wide points hit more. One signature places all your points.</li>
         <li>Each point pays on its own. Hit 2 of 4 and you collect for 2. Hit all 4 for a perfect line.</li>
       </ol>
-      <p className="cone-fine">You pay in {coin}. Each point is its own call in its own round. A gate stops taking new points 90 s before its lock, and calls lock 2.5 min before each close. You can sell an open point any time before its lock. Rounds settle on the CoinGecko price of {anchor} posted on chain. Between the closes the cone is drawn smooth. Only the four points pay.</p>
+      <p className="cone-fine">You pay in {coin}. Each point is its own call in its own round. You can add points until 4 min before each close. You can sell an open point until 2.5 min before its close. Rounds settle on the CoinGecko price of {anchor} posted on chain. Only the points pay, not the line between them.</p>
     </details>
   );
 }

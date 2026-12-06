@@ -115,6 +115,8 @@
   font-size: 13px; font-weight: 500; color: var(--ink3);
 }
 .ss-net { display: inline-flex; align-items: center; gap: 8px; }
+a.ss-net { min-height: 44px; color: var(--ink3); text-decoration: none; }
+a.ss-net:hover { color: var(--text); text-decoration: none; }
 .ss-foot-links { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .ss-foot-links a { color: var(--ink2); font-weight: 600; }
 .ss-foot-links a:hover { color: var(--text); text-decoration: none; }
@@ -345,6 +347,8 @@
   /* the site map repeats the tab bar and More: keep only the outside links */
   .ss-map { grid-template-columns: minmax(0, 1fr); }
   .ss-map > div:not(:last-child), .ss-map h2 { display: none; }
+  /* the outside links: one line that wraps, small gaps */
+  .ss-map > div:last-child { display: flex; flex-direction: row; flex-wrap: wrap; gap: 0 16px; }
   .ss-foot { margin-top: 32px; padding-top: 16px; padding-bottom: 16px; }
   /* fixed bars ride on the tab bar */
   .cone-dock, .trade-mbar, .tw-mbar { bottom: var(--tab-h) !important; }
@@ -358,16 +362,16 @@
 }
 @media (max-width: 359px) { .ss-logo .pix { display: none; } }
 
-/* Connect is in every view, so it is not gold: the page's one gold button
-   is its own main action. Cream on night, navy on day, flat. (The wallet
-   kit drops our class name, so this targets its button in the header.) */
+/* Connect (not yet connected) is gold in both themes, like Connect on Yours:
+   it is the first thing a new player must do. Once connected it turns into
+   the quiet balance pill below. (The wallet kit drops our class name, so
+   this targets its button in the header.) */
 .ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)) {
   height: 44px !important; padding: 0 16px !important; border: 0 !important; border-radius: 14px !important;
-  background: var(--h-text) !important; color: var(--bg) !important; box-shadow: none !important;
-  font-family: var(--sans) !important; font-size: 15px !important; font-weight: 600 !important;
+  background: var(--taxi) !important; color: var(--on-taxi) !important; box-shadow: none !important;
+  font-family: var(--sans) !important; font-size: 15px !important; font-weight: 700 !important;
 }
-:root[data-theme="day"] .ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)) { color: #fff !important; }
-.ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)):not([disabled]):hover { background: color-mix(in srgb, var(--h-text) 86%, var(--bg)) !important; }
+.ss-head .wallet-adapter-button-trigger:not(:has(.ss-wallet-in)):not([disabled]):hover { background: #ffd04f !important; }
 .ss-head .wallet-adapter-button-trigger:active:not([disabled]) { transform: scale(.98); box-shadow: none !important; }
 /* connected: a quiet pill with the balance */
 .ss-head .wallet-adapter-button-trigger:has(.ss-wallet-in) {
@@ -379,7 +383,8 @@
    short labels; Board and How sit in the footer map, the faucet on Yours */
 @media (min-width: 768px) and (max-width: 1023px) {
   .ss-head { gap: 16px; }
-  .ss-links .ss-wide, .ss-chip, .ss-wide-only:has(.ss-faucet) { display: none !important; }
+  .ss-links .ss-wide:not(.ss-how-link), .ss-chip, .ss-wide-only:has(.ss-faucet) { display: none !important; }
+  .ss-links .ss-how-link { display: inline-flex !important; }
   .ss-links a { padding: 0 10px; }
   .ss-l-long { display: none; }
   .ss-l-short { display: inline; }

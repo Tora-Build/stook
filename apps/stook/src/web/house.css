@@ -6,7 +6,14 @@
 
 .house { width: 100%; padding: var(--s5) 0 var(--s7); }
 .house-col { width: 100%; max-width: calc(720px + 2 * var(--s4)); margin: 0 auto; padding: 0 var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
-.house-missing { padding: 48px var(--gutter); }
+.house-missing { padding: var(--s6) var(--s4); }
+.house-missing .u-pair { margin-top: var(--s3); }
+
+/* the trail: Earn › ZCAT */
+.house-trail { display: flex; align-items: center; gap: var(--s2); color: var(--ink3); }
+.house-trail a { color: var(--ink2); text-decoration: none; }
+.house-trail a:hover { color: var(--text); text-decoration: underline; }
+.house-trail [aria-current] { color: var(--text); font-weight: 600; }
 
 /* ── header: the coin, its price, the two games ───────────────────────── */
 .house-hero { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s2); }
@@ -24,6 +31,29 @@
 :root[data-theme="day"] .house-game { box-shadow: inset 0 0 0 1px var(--line); }
 .house-game-k { font-size: 16px; line-height: 22px; font-weight: 600; color: var(--text); }
 .house-game .u-cap { font-variant-numeric: tabular-nums; }
+/* The games as rows with a tag and a chevron (Coin.tsx). The hero's own buttons step aside. */
+.house-top { display: flex; flex-direction: column; gap: var(--s4); }
+.house-top .house-games { display: none; }
+.u-card.house-games-rows { padding: var(--s1) 0; overflow: hidden; }
+.house-game-row { min-height: 64px; }
+.house-game-row .u-row-ic { color: var(--text); }
+.house-game-row .u-row-ic svg { width: 20px; height: 20px; }
+.house-game-row .u-cap { font-variant-numeric: tabular-nums; }
+.house-game-row:hover { background: var(--card2); }
+/* A word where a number would go ("Not yet"): body text, not a figure. */
+.u-stat .house-stat-word { font-family: var(--sans); font-size: 15px; line-height: 22px; font-weight: 500; color: var(--ink2); letter-spacing: 0; }
+
+/* Earn tiles (pages/Earn.tsx): the whole card opens the coin's house; Deposit sits above that link. */
+.u-card.earn-tile { position: relative; }
+.u-card.earn-tile:hover { background: var(--card2); }
+.earn-tile-link { color: var(--text); text-decoration: none; }
+.earn-tile-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.earn-tile-link:hover { text-decoration: none; color: var(--text); }
+.earn-tile-link:focus-visible { outline: none; }
+.earn-tile-link:focus-visible::after { outline: 2px solid var(--now); outline-offset: 2px; }
+.earn-pot { margin: calc(-1 * var(--s2)) 0 var(--s3); }
+.earn-pot b { color: var(--text); font-weight: 600; }
+.u-btn.earn-deposit { position: relative; z-index: 1; margin-top: var(--s3); align-self: stretch; text-decoration: none; }
 
 /* notices, flat */
 .house .notice { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s4); margin: 0; border-radius: var(--u-r-lg); background: var(--card); border: 0; box-shadow: none; color: var(--text); font-family: var(--sans); }

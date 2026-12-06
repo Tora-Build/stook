@@ -15,7 +15,7 @@
   /* text */
   --text: #f5eedb;
   --ink2: #a9b4cc;
-  --ink3: #6f7c99;
+  --ink3: #8290ae;
   --text2: var(--ink2);
   --text3: var(--ink3);
   /* brand and meaning */
@@ -66,7 +66,7 @@
   --line2: #d2cab4;
   --text: #101a2e;
   --ink2: #4a5568;
-  --ink3: #7a8196;
+  --ink3: #5f6679;
   --taxi-soft: rgba(255, 198, 41, .22);
   --up: #15985a;
   --up-soft: rgba(21, 152, 90, .1);

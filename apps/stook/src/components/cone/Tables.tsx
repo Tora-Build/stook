@@ -65,10 +65,12 @@ function Chip({ t, on, now, fake }: { t: ConeTable; on: boolean; now: number; fa
   const opens = fake ? (coneOpen(t, now).open ? null : (coneOpen(t, now) as { label: string }).label) : real.opens;
   // The chip says the reason in one word; when it opens is in its label and on the page.
   const text = status ? STATUS_TEXT[status] : null;
-  // Keep practice mode (?mock=) across a switch, so a reload stays in practice.
-  const mock = new URLSearchParams(useLocation().search).get("mock");
+  // Keep practice mode (?practice= or ?mock=) across a switch, so a reload stays in practice.
+  const q = new URLSearchParams(useLocation().search);
+  const keep: Record<string, string> = {};
+  for (const k of ["practice", "mock"]) { const v = q.get(k); if (v) keep[k] = v; }
   return (
-    <Link to={conePath(t, mock ? { mock } : undefined)} replace className={`cone-tbl ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}
+    <Link to={conePath(t, keep)} replace className={`cone-tbl ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}
       title={status === "closed" && opens ? `Closed. Opens ${opens} New York.` : undefined}>
       {t.coin?.logo && <img src={t.coin.logo} alt="" width={20} height={20} />}
       <span className="cone-tbl-n"><b>{t.sym}</b><span> · {t.anchor}</span></span>

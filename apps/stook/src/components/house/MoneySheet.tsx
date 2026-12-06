@@ -3,9 +3,9 @@
 // and one button pinned at the bottom.
 import { useEffect, useState } from "react";
 import { parseAmount } from "../../lib/format";
-import { isDevnet } from "../../lib/coins";
 import { fromUsd, toUsd } from "../../lib/usd";
 import { Seg, Sheet } from "../ui";
+import { useFaucet } from "../Faucet";
 import type { Pool } from "./usePools";
 
 export type MoneyTab = "in" | "out";
@@ -25,6 +25,7 @@ export function MoneySheet({ pool, tab, open, onTab, onClose }: Props) {
   const [pick, setPick] = useState<number | null>(null);
   const [outPct, setOutPct] = useState<number>(100);
   const [done, setDone] = useState<MoneyTab | null>(null);
+  const faucet = useFaucet();
   // A fresh sheet each time it opens, or when the pool changes.
   useEffect(() => { if (open) { setText(""); setPick(null); setOutPct(100); setDone(null); } }, [open, pool.kind]);
 
@@ -86,7 +87,10 @@ export function MoneySheet({ pool, tab, open, onTab, onClose }: Props) {
             {gross !== null && amount !== null && gross > amount && pool.fee && <Line k={`You send, with the ${(pool.fee.bps / 100).toFixed(0)}% transfer fee`} v={pool.coin(gross)} />}
             {tiny && pool.minDeposit !== null && <Line k="Least you can deposit" v={pool.coin(pool.minDeposit)} tone="down" />}
           </div>
-          {short && <p className="u-cap hm-warn" role="alert">Not enough {symbol}.{isDevnet ? " Get test coins at the top of the page, or in More on a phone." : ""}</p>}
+          {short && <p className="u-cap hm-warn" role="alert">Not enough {symbol}.</p>}
+          {short && faucet.ready && <button type="button" className="u-btn2 u-full" style={{ width: "100%" }} disabled={faucet.busy} onClick={() => void faucet.mint()}>
+            {faucet.busy ? <><span className="u-spin" aria-hidden="true" />Minting</> : "Get free test coins"}
+          </button>}
           <p className="u-cap">The house can lose. Deposit only what you can lose.</p>
         </> : <>
           {free <= 0n ? <p className="u-body hm-none">{m && m.leaving > 0n ? `All of your money leaves ${after}.` : "Nothing to withdraw yet."}</p> : <>

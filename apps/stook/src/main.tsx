@@ -29,6 +29,7 @@ import { Markets } from "./pages/Markets";
 const Market = lazy(() => import("./pages/Market").then((m) => ({ default: m.Market })));
 const How = lazy(() => import("./pages/How").then((m) => ({ default: m.How })));
 const Coin = lazy(() => import("./pages/Coin").then((m) => ({ default: m.Coin })));
+const Floors = lazy(() => import("./pages/Floors").then((m) => ({ default: m.Floors })));
 const CallLink = lazy(() => import("./pages/CallLink").then((m) => ({ default: m.CallLink })));
 const Yours = lazy(() => import("./pages/Yours").then((m) => ({ default: m.Yours })));
 const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.BoardPage })));
@@ -79,6 +80,7 @@ function App() {
                     <Route path="/list" element={<Page><List /></Page>} />
                     <Route path="/rush" element={<ToCone />} />
                     <Route path="/cone" element={<Page><Cone /></Page>} />
+                    <Route path="/floors" element={<Page><Floors /></Page>} />
                     <Route path="*" element={<Page><NotFound /></Page>} />
                   </Route>
                 </Routes>

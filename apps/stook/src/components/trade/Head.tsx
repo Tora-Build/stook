@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { useNow } from "../../hooks/useNow";
 import { CoinGeckoCredit } from "../CoinGeckoCredit";
 
-const hms = (t: number) => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + ":" + String(s).padStart(2, "0"); };
+/** "8h 00m" an hour or more out; "mm:ss" inside the last hour. */
+const hms = (t: number) => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60; return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`; };
 
 export interface HeadClock {
   /** Counts down to this unix time; or shows `word` instead. */

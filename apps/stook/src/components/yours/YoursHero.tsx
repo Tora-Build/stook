@@ -49,7 +49,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
       </City>
       <div className="wrap yours-hero-in">
         <span className="kicker taxi">YOUR DESK</span>
-        <h1>{nums && readyUsd !== null && readyUsd > 0 ? <>{own ? "You have" : "This desk has"} <em>{fmtUsd(readyUsd)}</em> to collect</> : nums && nums.calls > 0 ? <>{nums.calls} {nums.calls === 1 ? "call" : "calls"} at work</> : "Your desk"}</h1>
+        <h1>{nums && readyUsd !== null && readyUsd > 0 ? <>{own ? "You have" : "This desk has"} <em>{fmtUsd(readyUsd)}</em> to collect</> : nums && nums.calls > 0 ? <>{nums.calls} {nums.calls === 1 ? "call" : "calls"} at work</> : "Yours"}</h1>
         <div className="yours-acct">
           <IcWallet size={18} className="yours-acct-ic" /><span className={`yours-dot ${account ? "on" : ""}`} aria-hidden="true" />
           {account ? <span>{short(account)}</span> : <span>No wallet connected</span>}

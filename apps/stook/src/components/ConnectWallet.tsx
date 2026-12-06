@@ -1,16 +1,59 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { WalletMultiButton, useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { PublicKey } from "@solana/web3.js";
 import { EVERY_COIN, mintOf } from "../lib/coins";
 import { QUOTE_MINT } from "../lib/config";
 import { useUsdRates } from "../lib/usd";
 import { short } from "../lib/format";
+import { Sheet } from "./ui";
 
 const MOBILE = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const NO_WALLET = "stook:nowallet";
+
+/** A wallet the browser has: an extension that is in, or one that can load. */
+function useFound() {
+  const { wallets } = useWallet();
+  return wallets.some((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
+}
+
+/**
+ * Open the way to connect. A desktop with no wallet gets our own sheet, which
+ * says where to get one. Any other browser gets the usual wallet list.
+ */
+export function useConnect(): () => void {
+  const found = useFound();
+  const { setVisible } = useWalletModal();
+  return () => {
+    if (!found && !MOBILE) window.dispatchEvent(new Event(NO_WALLET));
+    else setVisible(true);
+  };
+}
+
+/** The no-wallet sheet. Mount it once; useConnect() opens it. */
+export function NoWalletSheet() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(NO_WALLET, show);
+    return () => window.removeEventListener(NO_WALLET, show);
+  }, []);
+  const close = () => setOpen(false);
+  return (
+    <Sheet open={open} title="Get a wallet" onClose={close}>
+      <div style={{ display: "grid", gap: "var(--s3)" }}>
+        <p className="u-body">You need a Solana wallet to place a call.</p>
+        <a className="u-btn" href="https://phantom.com/download" target="_blank" rel="noopener noreferrer" onClick={close}>Get Phantom</a>
+        <Link className="u-btn2" to="/cone?practice=1" onClick={close}>Try the Cone first, no wallet</Link>
+        <p className="u-cap">In Phantom, turn on Testnet mode (Settings, Developer settings) to see your test coins.</p>
+      </div>
+    </Sheet>
+  );
+}
 
 /** Whole coins the wallet holds, by street coin symbol (and USDC on devnet). */
 function useHeld(owner: PublicKey | null) {
@@ -60,13 +103,20 @@ const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits
 // `nav` is the header's button: yellow "Connect" while no wallet is connected,
 // then a quiet pill with the wallet's dollars and its short address.
 export function ConnectWallet({ children, nav = false }: { children?: ReactNode; nav?: boolean }) {
-  const { wallets, connected, connecting, publicKey } = useWallet();
-  const found = wallets.some((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
+  const { connected, connecting, publicKey } = useWallet();
+  const found = useFound();
+  const connect = useConnect();
   const total = useWalletUsd(nav && connected ? publicKey : null);
   if (MOBILE && !found && !connected) {
     const href = `https://phantom.app/ul/browse/${encodeURIComponent(location.href)}?ref=${encodeURIComponent(location.origin)}`;
     return <a className={`wallet-adapter-button wallet-adapter-button-trigger ${nav ? "ss-wallet" : ""}`} href={href}>Open in Phantom</a>;
   }
+  // A desktop with no wallet: our sheet says where to get one.
+  if (!found && !MOBILE && !connected) return (
+    <button type="button" className={`wallet-adapter-button wallet-adapter-button-trigger ${nav ? "ss-wallet" : ""}`} onClick={connect}>
+      {nav ? "Connect" : children ?? "Connect wallet"}
+    </button>
+  );
   if (!nav) return <WalletMultiButton>{children}</WalletMultiButton>;
   const label = connected && publicKey
     ? <span className="ss-wallet-in"><i className="ss-dot" aria-hidden="true" />{total !== null && <b>{usd(total)}</b>}<span className="ss-addr">{short(publicKey)}</span></span>

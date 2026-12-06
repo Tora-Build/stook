@@ -9,7 +9,7 @@ export function NotFound() {
       <Title text="Not found" />
       <Empty page art={<LotArt size={84} />} kicker="NOT FOUND" title="No such page on the street."
         line="The link may be old or have a typo. Pick a game to play instead."
-        go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "Draw the next hour", to: "/cone" }} />
+        go={{ label: "Pick a floor", to: "/floors" }} alt={{ label: "Draw the next hour", to: "/cone" }} />
     </div>
   );
 }

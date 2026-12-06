@@ -74,16 +74,21 @@ function Tiles({ pool, bet }: { pool: Pool; bet: Bet }) {
   const rows = useHouseHistory(pool.house).data ?? [];
   const past = pastReturn(rows);
   const floors = pool.kind === "floors";
-  const earned = pool.feePerRound > 0n ? `+${pool.money(pool.feePerRound)}` : "None yet";
+  // Fees under a dollar a round read as noise: leave the tile out.
+  const feeUsd = pool.rate !== null ? (Number(pool.feePerRound) / 10 ** pool.decimals) * pool.rate : null;
+  const showEarned = pool.feePerRound > 0n && (feeUsd === null || feeUsd >= 1);
   return (
     <div className="u-stats">
       <Stat label="Each round gets" value={pool.money(pool.perRound)} sub={pool.perRoundNote} />
-      <Stat label="Biggest bet now" value={bet === "loading" ? "..." : bet === "none" ? "No calls now" : pool.money(bet.cost)} sub={typeof bet === "object" ? "One call, this round" : undefined} />
+      <Stat label="Biggest bet now" value={bet === "loading" ? "..." : bet === "none" ? <Word>No calls now</Word> : pool.money(bet.cost)} sub={typeof bet === "object" ? "One call, this round" : undefined} />
       {pool.waiting > 0n
         ? <Stat label="Waiting to join" value={pool.money(pool.waiting)} sub={floors ? "Joins after the 4 PM bell" : "Joins at 00:00 UTC"} />
-        : <Stat label="Earned per round" value={earned} tone={pool.feePerRound > 0n ? "up" : undefined} />}
-      <Stat label="Past return, yearly" value={past ? rateText(past.rate) : "Not yet"} tone={past && past.rate > 0.0005 ? "up" : past && past.rate < -0.0005 ? "down" : undefined}
+        : showEarned && <Stat label="Earned per round" value={`+${pool.money(pool.feePerRound)}`} tone="up" />}
+      <Stat label="Past return, yearly" value={past ? rateText(past.rate) : <Word>Not yet</Word>} tone={past && past.rate > 0.0005 ? "up" : past && past.rate < -0.0005 ? "down" : undefined}
         sub={past ? `Last ${past.days} days. Past return, not a promise` : "Not enough history yet"} />
     </div>
   );
 }
+
+/** A word where a number would go: plain text, not set like a number. */
+const Word = ({ children }: { children: string }) => <span className="house-stat-word">{children}</span>;

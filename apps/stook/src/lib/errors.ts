@@ -171,7 +171,7 @@ export function plainError(e: unknown, c: ErrCtx = {}): Plain {
   if (code.name === "AccountNotInitialized") return anchorError(3012, c)!;
   if (code.num !== undefined && code.num >= 100) { const a = anchorError(code.num, c); if (a) return a; }
   // Money: SOL for the fee, or the coin itself.
-  if (/no record of a prior credit|insufficient lamports|insufficient funds for (fee|rent)|InsufficientFundsForFee|InsufficientFundsForRent|insufficient sol/i.test(all)) return { kind: "fee", text: "Not enough SOL for the network fee. Add a little SOL and try again." };
+  if (/no record of a prior credit|insufficient lamports|insufficient funds for (fee|rent)|InsufficientFundsForFee|InsufficientFundsForRent|insufficient sol/i.test(all)) return { kind: "fee", text: c.faucet ? "Not enough SOL for the network fee. Tap Get test coins, it adds a little SOL." : "Not enough SOL for the network fee. Add a little SOL and try again." };
   if (/insufficient funds|insufficient balance/i.test(all) || code.num === 1) return shortCoin(c);
   // Too much in one go.
   if (/too large|encoding overruns|exceeds? .*size/i.test(all)) return { kind: "small", text: "That is too much to send at once. Try a smaller one." };

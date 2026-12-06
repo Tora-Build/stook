@@ -202,7 +202,7 @@ export async function sendBuilt(c: Connection, raw: Uint8Array, lastValidBlockHe
   return follow(c, raw, base58(Transaction.from(raw).signature!), lastValidBlockHeight, true);
 }
 
-export async function send(c: Connection, wallet: WalletContextState, ixs: TransactionInstruction[], computeUnits = 120_000, extraSigners: Keypair[] = []): Promise<string> {
+export async function send(c: Connection, wallet: WalletContextState, ixs: TransactionInstruction[], computeUnits = 120_000, extraSigners: Keypair[] = [], opts?: { feePayer?: PublicKey }): Promise<string> {
   if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
   // The wallet only signs. Broadcasting and confirming are done here: the
   // signed bytes are re-sent every two seconds until the network confirms
@@ -211,11 +211,15 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
   // If the blockhash does die, the transaction is rebuilt and signed again.
   for (let attempt = 0; ; attempt++) {
     const tx = new Transaction().add(...stook.withHeap(ixs, computeUnits, 50_000));
-    tx.feePayer = wallet.publicKey;
+    tx.feePayer = opts?.feePayer ?? wallet.publicKey;
     const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
     tx.recentBlockhash = blockhash;
     if (extraSigners.length) tx.partialSign(...extraSigners);
-    const signed = await wallet.signTransaction(tx);
+    // When others pay and sign for everything (the faucet for a wallet with no
+    // SOL), the wallet is not a signer, so it is not asked: some wallets refuse.
+    const me = wallet.publicKey;
+    const walletSigns = tx.feePayer.equals(me) || ixs.some((ix) => ix.keys.some((k) => k.isSigner && k.pubkey.equals(me)));
+    const signed = walletSigns ? await wallet.signTransaction(tx) : tx;
     const sig = await broadcast(c, signed.serialize(), lastValidBlockHeight);
     if (sig) return sig;
     if (attempt >= 1) throw new Error("The network did not include the transaction in time, twice. Try again in a moment.");

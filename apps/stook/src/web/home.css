@@ -521,3 +521,29 @@
 
 /* the hero's main button: its arrow sits after the words */
 .home-ctas .u-btn svg { width: 20px; height: 20px; }
+
+/* ── Main Street pass (fix-4) ─────────────────────────────────────────── */
+/* the hero price: a small "ZEC now" label over it */
+.home-now { display: flex; flex-direction: column; gap: 4px; }
+/* gold means "you can act here": the live chip in the hero */
+.home-live { color: var(--taxi); }
+.home-live::before { background: var(--taxi); box-shadow: 0 0 10px var(--taxi); }
+/* the two game buttons, the same size side by side */
+.home-ctas { align-items: center; }
+.home-ctas .u-btn, .home-ctas .u-btn2 { height: 52px; min-width: 200px; }
+.home-ctas .u-btn2 { background: rgba(17, 27, 49, .85); color: #f5eedb; box-shadow: inset 0 0 0 1px var(--line); }
+.home-ctas .u-btn2:hover:not(:disabled) { background: #1d2b4a; color: #f5eedb; }
+:root[data-theme="day"] .home-ctas .u-btn2 { background: #fffdf7; color: var(--text); box-shadow: inset 0 0 0 1px #d2cab4; }
+@media (max-width: 639px) {
+  .home-ctas .u-btn, .home-ctas .u-btn2 { flex: 1 1 100%; width: 100%; min-width: 0; }
+}
+/* the game rows: one line of caption at 390 px, the pill shrinks first */
+.hf .hf-game .u-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hf .hf-game .u-pill { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+/* one live tone for both games: gold */
+.hf .hf-game .u-pill[data-tone="taxi"] { color: var(--taxi); }
+.hf .hf-game .u-pill[data-tone="taxi"]::before { background: var(--taxi); }
+/* less empty room above each ring: the bubble slot holds two short lines */
+.hf-say { min-height: 48px; }
+/* the day chip is white: a darker gold for the word, so it reads */
+:root[data-theme="day"] .home-live { color: #8a5a00; }

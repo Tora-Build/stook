@@ -1,16 +1,18 @@
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect } from "react";
-import { ConnectWallet } from "./ConnectWallet";
+import { SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
+import { ConnectWallet, NoWalletSheet } from "./ConnectWallet";
 import { Faucet } from "./Faucet";
 import { ThemeToggle } from "./Theme";
 import { PageGuard } from "./PageGuard";
 import { City } from "./City";
 import { TabBar } from "./ui/TabBar";
 import { coinPath, COINS, isDevnet, SHOW_LISTED } from "../lib/coins";
+import { EXPLORER } from "../lib/config";
 
 // Pages that draw their own hero (a City under the header). The rest get a
 // short city band from the shell, so every page opens on the same picture.
-const OWN_HERO = (path: string) => path === "/" || path === "/yours" || path === "/board" || path === "/list" || path === "/how" || path.startsWith("/m/") || path.startsWith("/call/") || path.startsWith("/c/");
+const OWN_HERO = (path: string) => path === "/" || path === "/floors" || path === "/yours" || path === "/board" || path === "/list" || path === "/how" || path.startsWith("/m/") || path.startsWith("/call/") || path.startsWith("/c/");
 
 export function Layout() {
   const location = useLocation();
@@ -28,8 +30,8 @@ export function Layout() {
         </Link>
         {/* On a phone the bottom tab bar replaces this nav. */}
         <nav className="ss-links" aria-label="Main">
-          <NavLink to="/" end {...on(path === "/" || path.startsWith("/m/") || path.startsWith("/call/"))}>Street</NavLink>
-          <NavLink to="/cone" {...on(path === "/cone")} aria-label="The Cone">{label("The Cone", "Cone")}</NavLink>
+          <NavLink to="/floors" title="Floors: pick where it closes today" {...on(path === "/floors" || path.startsWith("/m/") || path.startsWith("/call/"))}>Floors</NavLink>
+          <NavLink to="/cone" title="Cone: draw the next hour" {...on(path === "/cone")}>Cone</NavLink>
           <NavLink to="/earn" {...on(path === "/earn" || path.startsWith("/c/"))}>Earn</NavLink>
           <NavLink to="/yours" {...on(path === "/yours")}>Yours</NavLink>
           <NavLink to="/board" className={`ss-wide ${path === "/board" ? "on" : ""}`}>Board</NavLink>
@@ -38,7 +40,7 @@ export function Layout() {
         </nav>
         <div className="ss-right">
           <Link to="/how" className={`ss-pill ss-how ${path === "/how" ? "on" : ""}`}>How it works</Link>
-          {isDevnet && <span className="ss-chip" title="A test network. The coins here have no value."><i className="ss-dot" aria-hidden="true" />Devnet</span>}
+          {isDevnet && <span className="ss-chip" title="A test network. The coins have no value. In Phantom, turn on Testnet mode to see them."><i className="ss-dot" aria-hidden="true" />Devnet</span>}
           {/* the devnet faucet (also on Yours) and the theme switch; on a phone both sit elsewhere (Yours, More) */}
           <span className="ss-wide-only"><Faucet /></span>
           <span className="ss-wide-only"><ThemeToggle /></span>
@@ -50,13 +52,12 @@ export function Layout() {
         <PageGuard key={path}><Outlet /></PageGuard>
       </main>
       <footer className="ss-foot">
-        <span className="ss-net"><i className="ss-dot" aria-hidden="true" />Stook Street · {isDevnet ? "devnet" : "mainnet"}</span>
+        <a className="ss-net" href={EXPLORER("address", SOOTH_CORE_PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer"><i className="ss-dot" aria-hidden="true" />Program on Solana Explorer</a>
         <nav className="ss-map" aria-label="Site map">
           <div>
             <h2>Play</h2>
-            <Link to="/">Street</Link>
-            <Link to="/#floor">Floors</Link>
-            <Link to="/cone">The Cone</Link>
+            <Link to="/floors">Floors</Link>
+            <Link to="/cone">Cone</Link>
           </div>
           <div>
             <h2>Earn</h2>
@@ -80,6 +81,7 @@ export function Layout() {
         </nav>
       </footer>
       <TabBar />
+      <NoWalletSheet />
     </div>
   );
 }

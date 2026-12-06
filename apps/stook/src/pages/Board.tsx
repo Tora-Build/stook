@@ -20,7 +20,7 @@ import { PERIODS, abs, coinAmt, left, periodName, signOf, tone, useBoard, type B
 
 /** The all-coins board's periods: the week to the next Friday bell, a past week, the season. */
 type Race = "week" | "past" | "season";
-const RACES: [Race, string][] = [["week", "This week"], ["past", "Past weeks"], ["season", "Season 0"]];
+const RACES: [Race, string][] = [["week", "This week"], ["past", "Past weeks"], ["season", "Devnet season"]];
 
 export function BoardPage() {
   const [coin, setCoin] = useState<Coin | null>(null);
@@ -36,12 +36,12 @@ export function BoardPage() {
   const b = q.data;
   const list = b ? (people ? b.peopleBoard : b.board) : [];
   const sym = coin?.symbol ?? null;
-  const callTo = coin ? `/call/${keyOf(coin)}` : "/#floor";
+  const callTo = coin ? `/call/${keyOf(coin)}` : "/floors";
   const scored = b?.scoredAt ? nyWhen(b.scoredAt, { hour: "numeric", minute: "2-digit" }) : null;
   const week = b?.week ?? null;
   const score = all ? pointsScore(rates) : netScore(coin, b, rates[coin.symbol] ?? null);
   const when = !all ? (days === 7 ? "in the last 7 days" : days ? `in the last ${days} days` : "so far") : race === "week" ? "this week" : race === "past" ? "that week" : "this season";
-  const label = all ? (race === "week" ? "This week" : race === "past" ? (week ? weekName(week) : "Past week") : "Season 0") : periodName(days);
+  const label = all ? (race === "week" ? "This week" : race === "past" ? (week ? weekName(week) : "Past week") : "Devnet season") : periodName(days);
 
   return (
     <div className="board-page">
@@ -56,7 +56,7 @@ export function BoardPage() {
             </button>
             {COINS.map((c) => (
               <button key={c.symbol} className={`board-coin ${coin?.symbol === c.symbol ? "on" : ""}`} aria-pressed={coin?.symbol === c.symbol} onClick={() => setCoin(c)}>
-                <img src={c.logo} alt="" /><span><b>{c.symbol}</b><small>plays {anchorOf(c).symbol}</small></span>
+                <img src={c.logo} alt="" /><span><b>{c.symbol}</b><small>tracks {anchorOf(c).symbol}</small></span>
               </button>
             ))}
           </div>
@@ -67,8 +67,8 @@ export function BoardPage() {
                 : PERIODS.map(([d, name]) => <button key={d} className={days === d ? "on" : ""} aria-pressed={days === d} onClick={() => setDays(d)}>{name}</button>)}
             </div>
             {isDevnet && (
-              <button className={`board-switch ${people ? "on" : ""}`} role="switch" aria-checked={people} onClick={() => setPeople(!people)} title="The devnet sim runs bot wallets that call every day">
-                <i aria-hidden="true" />Hide the sim's bots
+              <button className={`board-switch ${people ? "" : "on"}`} role="switch" aria-checked={!people} onClick={() => setPeople(!people)} title="Test traders are bot wallets that call every day on devnet">
+                <i aria-hidden="true" />Show test traders
               </button>
             )}
           </div>
@@ -92,7 +92,7 @@ export function BoardPage() {
               <Podium top={list.slice(0, 3)} score={score} me={me} />
               {list.length === 0 && (
                 <div className="board-empty">
-                  <h3>{people && b.players > 0 ? "Only the sim's bots have called here in this period." : all ? `No settled calls ${when}.` : `No settled calls in ${sym} ${days ? `in the last ${days} days` : "yet"}.`}</h3>
+                  <h3>{people && b.players > 0 ? "Only test traders have called here in this period." : all ? `No settled calls ${when}.` : `No settled calls in ${sym} ${days ? `in the last ${days} days` : "yet"}.`}</h3>
                   {all && race === "past"
                     ? <p>No round settled with a call in it that week, so it has no winners.</p>
                     : <>
@@ -110,9 +110,9 @@ export function BoardPage() {
         {b && (
           <BoardFine>
           <p className="board-foot" id="board-fine">
-            <b>{b.players}</b> {b.players === 1 ? "caller" : "callers"} in this period{isDevnet ? <>, <b>{b.people}</b> of them people, the rest the devnet sim's bots</> : ""}.
+            <b>{b.players}</b> {b.players === 1 ? "caller" : "callers"} in this period{isDevnet ? <>, <b>{b.people}</b> of them people, the rest test traders</> : ""}.
             {all
-              ? <>{" "}Each settled round you call in earns 10 points, 30 more when a call paid, and 1 more for each 5% it returned on what you put in, up to 60. Weeks end at the Friday bell, 4 PM New York. {isDevnet ? "Season 0 runs on devnet, and your points are kept by wallet for the mainnet launch." : ""}</>
+              ? <>{" "}Each settled round you call in earns 10 points, 30 more when a call paid, and 1 more for each 5% it returned on what you put in, up to 60. Weeks end at the Friday bell, 4 PM New York. {isDevnet ? "This devnet season keeps your points by wallet for the mainnet launch." : ""}</>
               : <>{" "}Net is what came back plus what is still to collect, less what went in.</>}
             {" "}Voided rounds and house deposits do not count. Tap a caller to see their rounds.
             {scored ? ` Scored ${scored} New York.` : ""}

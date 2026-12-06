@@ -1,10 +1,10 @@
 // The coin's house as one card. Floors and the Cone are a switch inside it,
 // not two houses: the big number, four tiles, one status line, what to do now,
 // and Deposit and Withdraw, which open the same sheet for either pool.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "../ConnectWallet";
 import type { stook } from "@sooth/sdk-solana";
 import { Empty, Loading, Pill, Seg } from "../ui";
 import { IcDeposit, IcHouse, IcWithdraw } from "../ui/icons";
@@ -34,8 +34,8 @@ const pctText = (p: number) => (p > 0 && p < 0.1 ? "under 0.1%" : `${p.toFixed(1
 
 
 export function HouseCard(p: Props) {
-  const { publicKey } = useWallet();
-  const modal = useWalletModal();
+  const { publicKey, connecting } = useWallet();
+  const connect = useConnect();
   const [params, setParams] = useSearchParams();
   const kind: Kind = params.get("pot") === "cone" && p.cone ? "cone" : "floors";
   const [sheet, setSheet] = useState<MoneyTab | null>(null);
@@ -44,7 +44,15 @@ export function HouseCard(p: Props) {
     setParams((prev) => { const n = new URLSearchParams(prev); if (k === "cone") n.set("pot", "cone"); else n.delete("pot"); return n; }, { replace: true, preventScrollReset: true });
   };
   const pool = kind === "cone" ? p.cone : p.floors;
-  const open = (t: MoneyTab) => { if (!publicKey) modal.setVisible(true); else setSheet(t); };
+  const open = (t: MoneyTab) => { if (!publicKey) connect(); else setSheet(t); };
+  // ?deposit=1 (from Earn): open the deposit sheet once, when the pool is read.
+  const asked = useRef(params.get("deposit") === "1");
+  useEffect(() => {
+    if (!asked.current || !pool?.ready || connecting) return;
+    asked.current = false;
+    setParams((prev) => { const n = new URLSearchParams(prev); n.delete("deposit"); return n; }, { replace: true, preventScrollReset: true });
+    if (publicKey) setSheet("in"); else connect();
+  }, [pool?.ready, connecting, publicKey, connect, setParams]);
 
   return (
     <section className="u-card house-card" id="house" aria-labelledby="house-h">
@@ -117,7 +125,7 @@ function PoolView({ pool, symbol, anchor, floorsRound, onOpen, onRetry }: { pool
         </div>}
       </div>}
       <div className="u-pair">
-        <button type="button" className="u-btn2" onClick={() => onOpen("in")}><IcDeposit />Deposit</button>
+        <button type="button" className="u-btn" onClick={() => onOpen("in")}><IcDeposit />Deposit</button>
         <button type="button" className="u-btn2" onClick={() => onOpen("out")}><IcWithdraw />Withdraw</button>
       </div>
       {!floors && <p className="u-cap">The pot can lose. Each round uses 1% of it. New rounds stop if it falls 20% from its peak.</p>}

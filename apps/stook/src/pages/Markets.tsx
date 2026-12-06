@@ -1,4 +1,4 @@
-// The home page, top to bottom: a short hero with the one clock, the tables
+// The home page, top to bottom: a short hero with the clock, the tables
 // (one card per coin, each with its two games), then the last bells beside
 // the house, and one link to how it works.
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -33,7 +33,7 @@ export function Markets() {
       <Title text="" />
       <Hero round={top} now={now} />
       <div className="wrap home-body">
-        <FloorStage rounds={all} now={now} />
+        <FloorStage rounds={all} now={now} loading={!rounds.data} />
 
         {SHOW_LISTED && <section className="u-list">
           <div className="u-card-head"><h2 className="u-title">Listed by their communities</h2><Link className="u-link" to="/list">List a coin</Link></div>

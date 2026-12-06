@@ -24,7 +24,7 @@ export function List() {
       <Title text="List your coin" />
       <Empty page art={<LotArt size={84} />} kicker="LIST A COIN" title="Listing opens soon"
         line="For now the street runs two tables while the games are tested. New coins get their own table later."
-        go={{ label: "Pick a floor", to: "/#floor" }} alt={{ label: "Draw the next hour", to: "/cone" }} />
+        go={{ label: "Pick a floor", to: "/floors" }} alt={{ label: "Draw the next hour", to: "/cone" }} />
     </div>
   );
   return <ListPage />;

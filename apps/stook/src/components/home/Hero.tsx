@@ -1,10 +1,10 @@
 // The home page's header picture: the night city with one lit tower, one
-// line on what the street is, the featured table's price and clock, and one
-// button down to the tables. Every number on it is read, not drawn.
+// line on what the street is, the featured coin's price and clock, and one
+// button to each game. Every number on it is read, not drawn.
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { stook } from "@sooth/sdk-solana";
 import { City, type CityLayout } from "../City";
-import { IcArrowDown } from "../ui/icons";
 import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 
@@ -42,13 +42,6 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
   const myBell = new Date(bellAt * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const sameZone = new Date(bellAt * 1000).toLocaleTimeString("en-US", { timeZone: "America/New_York" }) === new Date(bellAt * 1000).toLocaleTimeString("en-US");
   const bellLine = `The bell rings at ${nyBell} NY${sameZone ? "" : ` (${myBell} your time)`}`;
-  const toTables = (e: React.MouseEvent) => {
-    const el = document.getElementById("floor");
-    if (!el) return;
-    e.preventDefault();
-    el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    history.replaceState(null, "", "#floor");
-  };
 
   // The round's own floors, beside the lit tower: one floor is one band of
   // the round, the middle one holds the price now. Only while calls are open.
@@ -83,19 +76,27 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
           <div className="home-today">
             <img src={round.coin.logo} alt="" />
             <span>{round.coin.symbol}</span>
-            <span className="home-today-on">on {a.name}</span>
+            <span className="home-today-on">· tracks {a.symbol}</span>
             {phase === "live" && <span className="home-live">Live</span>}
             {phase === "locked" && <span className="home-locked">Locked</span>}
           </div>
         ) : <div className="home-today"><img src="/stook-coin.svg" alt="" /><span>Stook Street</span></div>}
         <h1 className="home-h1">Call where a price goes.</h1>
-        <p className="home-sub">Today's close, or the next hour.</p>
+        <p className="home-sub">Floors: pick where it closes today. Cone: draw the next hour.</p>
         <div className="home-row">
           {q && a ? (
-            <div className="home-price num">{fmtAnchor(q.price, a.dp)}
-              {typeof q.change24h === "number" && <small className={q.change24h >= 0 ? "up" : "down"}>{fmtChange(q.change24h, 1)}</small>}
+            <div className="home-now">
+              <span className="home-cd-k">{a.symbol} now</span>
+              <div className="home-price num">{fmtAnchor(q.price, a.dp)}
+                {typeof q.change24h === "number" && <small className={q.change24h >= 0 ? "up" : "down"}>{fmtChange(q.change24h, 1)} 24h</small>}
+              </div>
             </div>
-          ) : round ? <div className="home-price home-price-wait">…</div> : null}
+          ) : round && a ? (
+            <div className="home-now">
+              <span className="home-cd-k">{a.symbol} now</span>
+              <div className="home-price home-price-wait">…</div>
+            </div>
+          ) : null}
           <div className="home-cd" role="timer" aria-label={`${what} ${clock(until - now)}. ${bellLine}`}>
             <span className="home-cd-k">{what}</span>
             <span className="count num">{clock(until - now)}</span>
@@ -103,7 +104,8 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
           </div>
         </div>
         <div className="home-ctas">
-          <a className="u-btn" href="#floor" onClick={toTables}>Pick a table<IcArrowDown /></a>
+          <Link className="u-btn" to="/floors" title="Floors: pick where it closes today">Play Floors</Link>
+          <Link className="u-btn2" to="/cone" title="Cone: draw the next hour">Draw the Cone</Link>
         </div>
       </div>
     </section>

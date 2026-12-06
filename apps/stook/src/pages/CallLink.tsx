@@ -1,23 +1,43 @@
 // A call link (/call/:symbol): the coin's round of the day on the same page as
-// any round, so a link from a chat opens straight on the tower.
-import { Link, useParams } from "react-router-dom";
+// any round, so a link from a chat opens straight on the tower. /floors uses
+// the same TodayRound.
+import { useParams } from "react-router-dom";
 import { Title } from "../components/Title";
 import { useStreetRounds } from "../components/home/useStreet";
+import { Empty } from "../components/yours/Invite";
+import { LotArt } from "../components/list/Art";
 import { useNow } from "../hooks/useNow";
-import { coinPath, COINS, keyOf } from "../lib/coins";
+import { coinPath, COINS, keyOf, type Coin } from "../lib/coins";
 import { RoundAt } from "./Market";
+
+/** Today's Floors round for a coin, or a short card when there is none yet. */
+export function TodayRound({ coin }: { coin: Coin }) {
+  const rounds = useStreetRounds(useNow());
+  const r = rounds.data?.find((x) => x.coin === coin);
+  if (r?.round) return <RoundAt id={r.round.pubkey.toBase58()} />;
+  const sym = keyOf(coin);
+  return (
+    <div className="wrap notfound">
+      <Title text={`${coin.symbol} Floors`} />
+      {rounds.isLoading ? <p className="page trade-msg">Finding today's round…</p>
+        : rounds.isError ? <p className="page trade-msg">The chain did not answer. Reload the page.</p>
+        : <Empty page art={<LotArt size={84} />} kicker="FLOORS" title={`The next ${coin.symbol} round has not started yet.`}
+            line="A new round opens every day. You can draw the Cone while you wait."
+            go={{ label: "Draw the Cone", to: `/cone?t=${sym}` }} alt={{ label: "See the coin's page", to: coinPath(coin) }} />}
+    </div>
+  );
+}
 
 export function CallLink() {
   const sym = (useParams().symbol ?? "").toUpperCase();
-  const rounds = useStreetRounds(useNow());
   const coin = COINS.find((c) => keyOf(c) === sym);
-  const r = rounds.data?.find((x) => x.coin === coin);
-  if (!coin) return <p className="page trade-msg">No calls on {sym || "that coin"} right now. <Link to={`/call/${keyOf(COINS[0]!)}`}>Call {COINS[0]!.symbol} instead</Link></p>;
-  if (r?.round) return <RoundAt id={r.round.pubkey.toBase58()} />;
+  if (coin) return <TodayRound coin={coin} />;
   return (
-    <p className="page trade-msg">
-      <Title text={`Call ${coin.symbol}`} />
-      {rounds.isLoading ? "Finding today's round…" : rounds.isError ? "The chain did not answer. Reload the page." : <>The next round has not started yet. <Link to={coinPath(coin)}>See the coin's page</Link></>}
-    </p>
+    <div className="wrap notfound">
+      <Title text="Not found" />
+      <Empty page art={<LotArt size={84} />} kicker="NOT FOUND" title={`No round for ${sym || "that coin"}.`}
+        line="This coin has no Floors round. Pick one that does."
+        go={{ label: "Play Floors", to: "/floors" }} />
+    </div>
   );
 }

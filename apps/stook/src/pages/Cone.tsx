@@ -1,6 +1,6 @@
 // The Cone: the crowd's forecast for a price over the next hour, drawn as a
-// fan from the four open 15-minute rounds. Swipe one line through it; one
-// signature places four calls, one per close. Each point pays on its own.
+// fan from the four open 15-minute rounds. Drag one line through it; one
+// signature places up to four calls, one per close. Each point pays on its own.
 // Same 15-minute rounds, fees and payouts as before: only the way in is new.
 // One page per table (?t=ZCAT, ?t=SI): a coin, the price it follows, its series.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
@@ -14,6 +14,7 @@ import { buildCone, coneAt, type Cone as ConeShape } from "../lib/cone";
 import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, type ConeTable } from "../lib/rush";
 import { coinBySymbol, coinPath, keyOf, mintOf as mintOfCoin } from "../lib/coins";
 import { Loading } from "../components/ui";
+import { useFaucet } from "../components/Faucet";
 import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, type RushRound } from "../lib/rushGrid";
 import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
@@ -56,6 +57,8 @@ const store = {
   get(k: string): string | null { try { return sessionStorage.getItem(k) ?? localStorage.getItem(k); } catch { return null; } },
   set(k: string, v: string | null, local = false) { try { const s = local ? localStorage : sessionStorage; if (v === null) s.removeItem(k); else s.setItem(k, v); } catch { /* private mode */ } },
 };
+/** "$811.30 to $826.90": both ends with their dollar sign. */
+const rangeFull = (lo: number, hi: number) => (Number.isFinite(lo) && Number.isFinite(hi) ? `${money(lo)} to ${money(hi)}` : rangeText(lo, hi));
 const usdShort = (v: number) => (Number.isInteger(v) ? `$${v.toLocaleString("en-US")}` : money(v));
 /** Practice calls held, by round key: a placed line, a sale and a collect change them. */
 type HeldBy = Record<string, HeldCall[]>;
@@ -98,14 +101,15 @@ const MOCK_TABLES: ConeTable[] = [
 
 export function Cone() {
   const loc = useLocation();
-  const mock = useMemo(() => coneMock(loc.search), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The mode follows the URL, so a link into practice (and back out) switches it.
+  const mock = useMemo(() => coneMock(loc.search), [loc.search]);
   const practice = mock !== 0;
   // Practice keeps SI to NVDAx's market hours, as the live keeper does (RUSH_HOURS_SI), even when this build's list has none.
   const tables = practice ? (CONE_TABLES.length < 2 ? MOCK_TABLES : CONE_TABLES.map((t) => (t.sym === "SI" && !t.hours ? { ...t, hours: MOCK_TABLES[1]!.hours } : t))) : CONE_TABLES;
   const want = new URLSearchParams(loc.search).get("t");
   const table = practice ? tables.find((t) => !!want && t.sym === want.toUpperCase()) ?? tables[0]! : coneTable(want);
   // A new table is a new page: its own draft, lines and engine.
-  return <ConePage key={table.sym} table={table} tables={tables} mock={mock} />;
+  return <ConePage key={`${table.sym}-${mock}`} table={table} tables={tables} mock={mock} />;
 }
 
 function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable[]; mock: ReturnType<typeof coneMock> }) {
@@ -166,7 +170,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   };
   const reason: Reason | null = !warming ? null
     : learned !== null && learned < LEARN_CLOSES ? { kind: "learning", title: "The Cone opens soon", short: "Learning", text: `Learning ${A}. ${learned} of ${LEARN_CLOSES} closes.`, detail: `The 15-minute rounds are learning ${A}'s moves. They need ${LEARN_CLOSES} closes first.` }
-    : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label}`, text: `Closed now. Opens ${hoursNow.label} New York.`, detail: `Opens ${hoursNow.label} New York.` }
+    : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label} NY`, text: `Closed now. Opens ${hoursNow.label} New York.`, detail: `Opens ${hoursNow.label} New York.` }
     : !practice && tableState.status === "paused" ? { kind: "paused", title: "Paused for now", short: "Paused", text: "Paused for now.", detail: "No new rounds start for now. Rounds you are in still settle." }
     : drainNow ? { kind: "reset", title: "Daily reset", short: "Daily reset", text: `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`, detail: `The pot settles up once a day. Full cone back at ${nyClock(drainNow.until)} New York.` }
     : { kind: "soon", title: "The Cone opens soon", short: "Opens soon", text: "The Cone opens soon.", detail: "The next round opens in a few minutes." };
@@ -508,7 +512,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   }), [clock, toBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── what the plot draws ────────────────────────────────────────────────────
-  const ghosts = useGhosts(table.series, now, practice, data.state === "ready" || !!finished);
+  const ghostsLive = useGhosts(table.series, now, practice, data.state === "ready" || !!finished);
+  // While the rounds warm up no lines are drawn: the race shows an empty list, not a loader.
+  const ghosts = warming && !finished ? [] : ghostsLive;
   // The price for Watch it back. Where no trace was kept (before this page loaded), the known prices stand in: the start and each close.
   const lineTruth = useCallback((l: PlacedLine): Pt[] => {
     const end = Math.min(now, l.legs[l.legs.length - 1]!.settlesAt + 30);
@@ -684,19 +690,19 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const collectText = score ? (score.perfect ? `4 of 4. Perfect line. Collect ${money(score.payUsd)}.` : score.hits ? `${score.hits} of ${score.of} hit. Collect ${money(score.payUsd)}.` : `0 of ${score.of} hit. Try a wider line next.`) : "";
   // A gate past its open window, and how many still take a point.
   const shutGate = !active && !warming ? gates.find(isShut) ?? null : null;
-  const shutWord = (g: EngineGate) => (g.state === "locking" ? "is closing" : "just closed");
   const openGates = gates.filter((g) => g.probs && g.state === "open").length;
   const cappedCosts = included.filter((l) => l.capped).map((l) => usdOf(l.cost)).filter((v): v is number => v !== null);
   const smallNote = !included.some((l) => l.capped) ? null
     : cappedCosts.length ? `These rounds are small. A point takes at most about ${money(Math.min(...cappedCosts))} right now.` : "These rounds are small. Some points take less than you asked.";
-  let bot = "Swipe a line through the cone.";
-  if (!warming && !active && shutGate) bot = openGates >= 2 ? `${hm(shutGate.t)} ${shutWord(shutGate)}. Draw through the other ${openGates}.` : `${hm(shutGate.t)} ${shutWord(shutGate)}. The next round opens soon.`;
+  let bot = "Drag a line through the cone.";
+  if (!warming && !active && shutGate) bot = openGates >= 2 ? `${hm(shutGate.t)} is locked. Draw through the other ${openGates}.` : `${hm(shutGate.t)} is locked. The next round opens soon.`;
   if (!warming && !active && !hasDraft && !shutGate && !hint) {
     const missing = gates.filter((g) => !g.probs).map((g) => gateWhy(g.t)).find((w) => !!w);
     if (missing && drainNow && missing.mid === "Daily reset") bot = `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`;
     else if (missing && missing.mid === "Closed" && openGates >= 2) bot = `The market closes soon. Draw through the ${openGates} open points.`;
   }
-  if (warming) bot = reason?.text ?? "The Cone opens soon.";
+  // Warming up: the card on the chart says why, so the bot stays quiet.
+  if (warming) bot = "";
   else if (hint) bot = hint;
   else if (replay && active && results && score) {
     const k = Math.min(replay.step, active.legs.length);
@@ -724,12 +730,12 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     if (joined !== null && gates.some((g) => g.t === joined && !draftBy[g.roundIndex])) bot = `${hm(joined)} just opened. Tap ${hm(joined)} to add it.`;
     else if (!path.connected) bot = "Connect a wallet to place your line.";
     else if (smallNote) bot = smallNote;
-    else if (shutGate) bot = `${hm(shutGate.t)} ${shutWord(shutGate)}. Your line has ${pts}.`;
+    else if (shutGate) bot = `${hm(shutGate.t)} is locked. Your line has ${pts}.`;
     else if (firstOut) bot = `${hm(firstOut.settlesAt)} is locked. Your line has ${q.open} points.`;
     else if (draftArr.some((d) => d.hollow)) {
       const filled = gates.filter((_, i) => draftArr[i]?.hollow).map((g) => hm(g.t));
       const names = filled.length > 1 ? `${filled.slice(0, -1).join(", ")} and ${filled[filled.length - 1]}` : filled[0];
-      bot = filled.length > 1 ? `The ${names} points were filled in for you. Drag them, or swipe again.` : `The ${names} point was filled in for you. Drag it, or swipe again.`;
+      bot = filled.length > 1 ? `The ${names} points were filled in for you. Drag them, or draw again.` : `The ${names} point was filled in for you. Drag it, or draw again.`;
     }
     else if (nearMid) bot = "Right on the crowd's middle. Safer, pays less.";
     else if (maxMult >= 10) bot = `Far from the crowd. Pays ${multText(maxMult)} if it hits.`;
@@ -761,6 +767,11 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const dockMode: DockProps["mode"] = active ? (score?.done ? "result" : "placed") : hasDraft ? "draft" : "empty";
   const sponsoredT = q?.sponsoredLeg != null ? q.legs.find((l) => l.roundIndex === q.sponsoredLeg)?.settlesAt : undefined;
   const payUsd = included.some((l) => l.capped) && q ? usdOf(q.cost) ?? spendUsd : spendUsd;
+  const faucet = useFaucet();
+  // Short on coins with the faucet at hand: the button gets them, right where the player is stuck.
+  const shortButton: DockProps["button"] = faucet.ready
+    ? { text: faucet.busy ? "Minting…" : "Get free test coins", disabled: faucet.busy, onClick: () => void faucet.mint() }
+    : { text: `Not enough ${table.sym}`, disabled: true };
   let button: DockProps["button"];
   if (dockMode === "empty") button = { text: warming && reason ? (reason.kind === "closed" ? reason.short : reason.title) : "Draw on the chart to start", disabled: true };
   else if (dockMode === "placed" || dockMode === "result") button = { text: "Draw another line", disabled: false, onClick: drawAnother };
@@ -771,16 +782,16 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   else if (comboMode) {
     const pay = cq ? usdOf(cq.pays) : null;
     button = !cq || cq.n < 2 ? { text: "A combo needs at least 2 open points.", disabled: true }
-      : path.short ? { text: `Not enough ${table.sym}`, disabled: true }
+      : path.short ? shortButton
       : { text: `Place combo · ${pay !== null ? money(pay) : usdShort(spend)}`, disabled: !!cq.refusal || (!practice && data.usd === null), onClick: () => void place() };
   }
   else if (q && q.open < 2) button = { text: fewText(q), disabled: true };
-  else if (path.short) button = { text: `Not enough ${table.sym}`, disabled: true };
+  else if (path.short) button = shortButton;
   // The button names what the line really takes: when a round is too small for the amount, that is less than asked (practice too).
   else button = { text: `Place my line · ${usdShort(payUsd)}`, disabled: !q || q.open < 2 || (!practice && data.usd === null), onClick: () => void place() };
   const note = path.error && path.error.kind !== "moved" && path.error.kind !== "few" ? path.error.text
     : dockMode === "draft" && path.sponsored && sponsoredT ? `Your first call is on us. It covers the ${hm(sponsoredT)} point.` : null;
-  const summary = comboMode ? (cq && cq.n >= 2 ? `Combo of ${cq.n} · pays about ${multText(cq.mult)}` : "Combo") : q && included.length ? `${included.length} calls · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"}` : null;
+  const summary = comboMode ? (cq && cq.n >= 2 ? `Combo of ${cq.n} · pays about ${multText(cq.mult)}` : "Combo") : q && included.length ? `You pay ${usdShort(Math.round(payUsd * 100) / 100)} · pays up to ${maxPaysUsd !== null ? money(maxPaysUsd) : "…"}` : null;
   // Combo mode: what it pays after the coin's fee, or why the pot will not take it.
   const comboView: ComboView | null = comboMode && cq ? {
     head: comboHead ?? "A combo needs at least 2 open points.",
@@ -794,10 +805,10 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const dockButton: DockProps["button"] = dockMode === "draft" && button.onClick && !seen && button.tone !== "warn" ? { ...button, onClick: openSheet } : button;
   const sheetButton: DockProps["button"] = button.onClick ? { ...button, onClick: () => { setSheet(false); button.onClick!(); } } : button;
   const calls: CallRow[] = comboMode ? (cq?.legs ?? []).filter((l) => l.why !== "dropped").map((l) => ({
-    t: l.settlesAt, range: rangeShort(l.lo, l.hi), chance: l.chance, cost: null, pays: null,
+    t: l.settlesAt, range: rangeFull(l.lo, l.hi), chance: l.chance, cost: null, pays: null,
     out: l.included ? undefined : l.why === "late" ? "too late" : "not open",
   })) : (q?.legs ?? []).filter((l) => l.why !== "dropped").map((l) => ({
-    t: l.settlesAt, range: rangeShort(l.lo, l.hi), chance: l.chance,
+    t: l.settlesAt, range: rangeFull(l.lo, l.hi), chance: l.chance,
     cost: l.included ? (() => { const v = usdOf(l.cost); return v !== null ? money(v) : null; })() : null,
     pays: l.included ? (() => { const v = usdOf(l.pays); return v !== null ? money(v) : null; })() : null,
     out: l.included ? undefined : l.why === "too-small" ? "too small" : "locked",
@@ -821,10 +832,23 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   const raceStep = replay ? replay.step : results ? results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) === -1 ? 4 : results.findIndex((r) => !["hit", "miss", "void", "out"].includes(r.state)) : 0;
 
   const loading = data.state === "loading";
+  // The same table outside practice, and practice from the live game, for a visitor with no wallet.
+  const realTable = CONE_TABLES.find((t) => t.sym === table.sym) ?? table;
+  const tryHref = !practice && !path.connected ? conePath(realTable, { practice: "1" }) : null;
+  const keepQ: Record<string, string> | undefined = mockQ ? { mock: mockQ } : practice ? { practice: "1" } : undefined;
+  const dockEmpty = warming && reason?.kind === "closed" && otherOpen ? `Stock market closed. Try ${otherOpen.sym}, it is open now.` : null;
+  const showLines = practice || !!wallet || !!mine?.length;
   const onChart = !drafting ? (focusId ?? (active ? active.id.replace(/^held-/, "") : null)) : null;
+  const ticket = (
+    <div className="cone-ticket">
+      <Dock mode={dockMode} summary={summary} amount={dockMode === "draft" ? { value: `${usdShort(spend)}${comboMode ? " stake" : spendMode === "per" ? " each" : " total"}`, onOpen: openSheet } : null}
+        button={dockButton} note={note} result={result} practice={practice} combo={dockCombo} bet={canCombo ? { value: comboMode ? "combo" : "normal", onChange: changeBet } : null}
+        tryHref={tryHref} emptyText={dockEmpty} />
+    </div>
+  );
   return (
     <div className={`page cone wrap ${dockMode !== "empty" ? "has-line" : ""}`}>
-      <Title text="The Cone" />
+      <Title text={`${table.sym} Cone`} />
       <header className="cone-top">
         <ConeTables tables={tables} current={table} now={now} practice={practice ? tables.map((t, i): { price: number; status: TableStatus } => ({ price: mockPrice(now) * (i ? 0.45 : 1), status: !coneOpen(t, now).open ? "closed" : t.sym === table.sym && reason ? (reason.kind === "learning" ? "learning" : reason.kind === "reset" ? "reset" : reason.kind === "paused" ? "paused" : "soon") : "open" })) : null} />
         <p className="kicker">{table.sym} · NEXT HOUR</p>
@@ -837,13 +861,13 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         </div>
         <p className="cone-lede">The crowd's forecast for {A} over the next hour. Draw your path through it. Each point you hit pays.</p>
       </header>
-      {practice && <p className="cone-mock">Practice: made-up prices. Nothing is sent.{import.meta.env.DEV && mock === 3 ? " Fast clock: 1 min is 1 s." : ""}</p>}
+      {practice && <p className="cone-mock">Practice: made-up prices. Nothing is sent.{import.meta.env.DEV && mock === 3 ? " Fast clock: 1 min is 1 s." : ""} <Link to={conePath(realTable)}>Back to the real game</Link></p>}
 
       <div className="cone-layout">
         <div className="cone-main">
           <section className="cone-card" aria-label={`The Cone: ${A}'s next hour`}>
             <div className="cone-rail">
-              {railGate ? <span className="cone-rail-g"><b>{hm(railGate.t)}</b><span className={railLocked ? "locked" : ""}>{railText}</span></span>
+              {railGate ? <span className="cone-rail-g"><b><span className="cone-rail-k">Next close </span>{hm(railGate.t)} NY</b><span className={railLocked ? "locked" : ""}>· {railText}</span></span>
                 : active && score?.done ? <span className="cone-rail-g"><b>{hm(active.legs[active.legs.length - 1]!.settlesAt)}</b><span className="locked">line closed</span></span>
                 : <span className="cone-rail-g"><b>{warming ? reason?.short ?? "Opens soon" : "…"}</b></span>}
               <span className="cone-rail-acts">
@@ -867,7 +891,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
                   {hoursLine && <p className="cone-soon-h">Open {hoursLine}.</p>}
                   {reason.kind === "learning" && <p className="cone-soon-n">{learned} of {LEARN_CLOSES} closes learned</p>}
                   <div className="cone-soon-acts">
-                    {otherOpen && <Link className="btn btn-sm" to={conePath(otherOpen, mockQ ? { mock: mockQ } : undefined)}>Try {otherOpen.sym} now (open)</Link>}
+                    {otherOpen && <Link className="btn btn-sm" to={conePath(otherOpen, keepQ)}>Play {otherOpen.sym} now</Link>}
                     <Link className="cone-soon-link" to="/">Go to the street</Link>
                   </div>
                 </div>
@@ -882,26 +906,25 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
                 </div>
               )}
             </div>
-            <Bot text={bot} />
+            {bot && <Bot text={bot} />}
           </section>
-          <Readout ref={readoutRef} cells={cells} selected={selected} onSelect={setSelected} onStep={stepNode} onAdd={addAt} />
+          {!warming && <Readout ref={readoutRef} cells={cells} selected={selected} onSelect={setSelected} onStep={stepNode} onAdd={addAt} />}
           {/* The key sits right under the cells, not after the side panel. */}
           <footer className="cone-foot">
-            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Cyan: your line.{history.length > 1 && <> <i className="k-cream" />Cream: the real price.</>}{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
-            {table.coin && <p className="cone-other-game">Prefer one call a day? <Link to={`/call/${keyOf(table.coin)}`}>Pick a floor ›</Link></p>}
+            <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Blue: your line.{history.length > 1 && <> <i className="k-cream" />Cream: the real price.</>}{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
+            {table.coin && <p className="cone-other-game">Prefer one call a day? <Link to={`/floors?t=${keyOf(table.coin)}`}>Pick a floor ›</Link></p>}
             {table.coin && <p className="cone-back-pot"><Link className="u-link" to={`${coinPath(table.coin)}?pot=cone#house`}>Back this pot</Link></p>}
-            <p><a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
+            <p><a className="cone-credit" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
           </footer>
         </div>
 
         <aside className="cone-side">
-          <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
-            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />
-          <div className="cone-ticket">
-            <Dock mode={dockMode} summary={summary} amount={dockMode === "draft" ? { value: `${usdShort(spend)}${comboMode ? " stake" : spendMode === "per" ? " each" : " total"}`, onOpen: openSheet } : null}
-              button={dockButton} note={note} result={result} practice={practice} combo={dockCombo} bet={canCombo ? { value: comboMode ? "combo" : "normal", onChange: changeBet } : null} />
-          </div>
-          <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!replay?.ghosts || (!!active && !score?.done)} onRaceThem={raceThem} canDraw={!!cone && !warming} />
+          {/* While you draw, the ticket comes first. Once a line is placed, your lines lead. */}
+          {(dockMode === "draft" || dockMode === "empty") && ticket}
+          {showLines && <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
+            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />}
+          {dockMode !== "draft" && dockMode !== "empty" && ticket}
+          <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!replay?.ghosts || (!!active && !score?.done)} onRaceThem={raceThem} canDraw={!!cone && !warming} closed={warming && reason?.kind === "closed"} />
           <HowCone anchor={A} coin={table.sym} />
         </aside>
       </div>
@@ -910,7 +933,8 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         sure={typeof sure === "number" ? "custom" : sure} sureMult={sureMult} onSure={setSure}
         spend={spend} spendMode={spendMode} onSpend={setSpend} onSpendMode={setSpendMode} spendDisabled={(v) => path.short && v > spend} max={maxUsd}
         calls={calls} small={smallNote} total={q && included.length ? { pay: usdShort(Math.round(payUsd * 100) / 100), upTo: maxPaysUsd !== null ? money(maxPaysUsd) : null } : null}
-        note={note} button={sheetButton} combo={comboView} bet={canCombo ? { value: comboMode ? "combo" : "normal", onChange: changeBet } : null} />
+        note={note} button={sheetButton} combo={comboView} bet={canCombo ? { value: comboMode ? "combo" : "normal", onChange: changeBet } : null}
+        anchor={A} tryHref={tryHref} />
       <SampleCount onSamples={setSamples} />
     </div>
   );
@@ -932,11 +956,11 @@ function LineSwitch(p: { lines: YourLine[]; on: string | null; live: boolean; on
     <div className="cone-sw" ref={ref} role="group" aria-label="Show on the chart">
       <button type="button" className="cone-sw-b now" aria-pressed={p.live} onClick={p.onNow}>{p.live ? "Now" : "‹ Back to now"}</button>
       {p.lines.map((l) => {
-        const name = l.single ? `${hm(l.points[0]!.settlesAt)} call` : `${hm(l.placedAt!)} line`, st = status(l);
+        const name = l.single ? `Call at ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`, st = status(l);
         return (
           <button key={l.id} type="button" className={`cone-sw-b ${l.settled === l.points.length ? "done" : ""}`} aria-pressed={p.on === l.id}
             aria-label={`${l.single ? `Single call at ${hm(l.points[0]!.settlesAt)}` : `Line from ${hm(l.placedAt!)}`}, ${st}. Show it on the chart.`} onClick={() => p.onLine(l)}>
-            <b>{name}</b> {st}
+            <b>{name}</b> · {st}
           </button>
         );
       })}

@@ -440,3 +440,13 @@
 /* a phone: the tabs are a 2 by 2 grid with little room, so the label and
    its count keep the space and the icon steps out */
 @media (max-width: 640px) { .yours-tabs button svg { display: none; } }
+
+/* ── Dec 2026 pass: the h1 says where you are, so the small label above it goes;
+   the body sits above the city art, so on a phone the art never covers the top of a card ── */
+.yours-hero-in > .kicker { display: none; }
+.yours-body { position: relative; z-index: 4; }
+/* a phone with nothing to show: the city fits inside the short hero, so the card below starts clear of it */
+@media (max-width: 640px) {
+  .yours-hero-short .yours-hero-city { top: 0; bottom: 0; height: auto; }
+  .yours-hero-short .yours-hero-in { padding-bottom: 128px; }
+}

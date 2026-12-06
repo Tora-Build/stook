@@ -22,7 +22,7 @@ export function HouseHero({ coin, price, change, floors, cone }: Props) {
         <span className="house-logos" aria-hidden="true"><img src={coin.anchor.logo} alt="" /><img src={coin.logo} alt="" /></span>
         <span className="house-id-t">
           <h1 className="u-title">{coin.symbol}</h1>
-          <span className="u-cap">Plays {coin.anchor.symbol}, paid in {coin.symbol}</span>
+          <span className="u-cap">Tracks {coin.anchor.symbol}, paid in {coin.symbol}</span>
         </span>
       </div>
       <div className="house-price">

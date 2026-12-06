@@ -51,7 +51,7 @@ export function TablePreview({ mint, sym, name, logo, anchor, price, state }: {
                 <>
                   <span className="hf-logos">{anchor?.logo && <img src={anchor.logo} alt="" />}{logo && <img src={logo} alt="" />}</span>
                   <span className="hf-sym">{sym}</span>
-                  <span className="hf-plays">{anchor ? `plays ${anchor.name}` : "pick what it follows"}</span>
+                  <span className="hf-plays">{anchor ? `tracks ${anchor.name}` : "pick what it follows"}</span>
                   <span className="hf-px num">{anchor && price !== null ? fmtAnchor(price, anchor.dp) : anchor ? anchor.symbol : "?"}</span>
                 </>
               ) : state === "loading" ? (
@@ -82,7 +82,7 @@ function SideTable({ c, pos }: { c: (typeof COINS)[number]; pos: "l" | "r" }) {
         <div className="hf-screen" data-coin={c.symbol}>
           <span className="hf-logos"><img src={c.anchor.logo} alt="" /><img src={c.logo} alt="" /></span>
           <span className="hf-sym">{c.symbol}</span>
-          <span className="hf-plays">plays {a.name}</span>
+          <span className="hf-plays">tracks {a.name}</span>
         </div>
       </div>
     </div>

@@ -1,6 +1,8 @@
-// The Cone in practice mode (dev builds only): made-up rounds from the same
-// smooth fake ZEC as the 15-minute rounds, a fast clock, made-up ghosts, and a finished
-// line to show the reveal.
+// The Cone in practice mode: made-up rounds from the same smooth fake ZEC as
+// the 15-minute rounds, made-up ghosts and made-up lines of yours.
+//   ?practice=1   practice, in every build (the link for a visitor with no wallet)
+// The rest are for dev builds only: a fast clock, a finished line to show the
+// reveal, and the edge states.
 //   ?mock=1   practice
 //   ?mock=2   practice, results stay on screen
 //   ?mock=3   fast clock: 1 minute = 1 second
@@ -22,9 +24,11 @@ export type ConeMock = 0 | 1 | 2 | 3 | "result" | "perfect" | "soon" | "loading"
 const NAMED = ["result", "perfect", "soon", "loading", "closing", "closed", "drain", "fresh"] as const;
 
 export function coneMock(search: string): ConeMock {
-  if (!import.meta.env.DEV) return 0;
-  const v = new URLSearchParams(search).get("mock");
-  if (!v) return 0;
+  const q = new URLSearchParams(search), practice = q.get("practice") === "1";
+  // A live build knows only plain practice.
+  if (!import.meta.env.DEV) return practice ? 1 : 0;
+  const v = q.get("mock");
+  if (!v) return practice ? 1 : 0;
   return v === "2" ? 2 : v === "3" ? 3 : (NAMED as readonly string[]).includes(v) ? (v as ConeMock) : 1;
 }
 

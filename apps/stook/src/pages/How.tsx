@@ -65,7 +65,7 @@ export function How() {
         <section className="how-sec how-ways" aria-labelledby="how-ways-h">
           <h2 className="u-h" id="how-ways-h">Two ways to play</h2>
           <div className="u-card how-ways-card">
-            <Link to="/#floor" className="u-row how-way">
+            <Link to="/floors" className="u-row how-way">
               <span className="u-row-ic how-way-floors" aria-hidden="true" />
               <span className="u-row-main"><span className="u-row-t">Floors</span><span className="u-cap how-way-cap">Once a day. Pick the floor where the 4 PM New York close lands.</span></span>
               <span className="u-row-go" aria-hidden="true">›</span>
@@ -143,7 +143,7 @@ export function How() {
               <nav className="how-nav" aria-label="Stops">
                 <button className="btn btn-sm btn-ghost" onClick={() => go(i - 1)} disabled={i === 0}>‹ Back</button>
                 <span className="how-dots" aria-hidden="true">{STOPS.map((_, n) => <i key={n} className={n === i ? "on" : n < i ? "done" : ""} />)}</span>
-                {i < STOPS.length - 1 ? <button className="btn btn-sm" onClick={() => go(i + 1)}>Next ›</button> : <Link to="/#floor" className="btn btn-sm">To the floor ›</Link>}
+                {i < STOPS.length - 1 ? <button className="btn btn-sm" onClick={() => go(i + 1)}>Next ›</button> : <Link to="/floors" className="btn btn-sm">Pick a floor ›</Link>}
               </nav>
             </div>
           </div>
@@ -179,7 +179,7 @@ export function How() {
         <section className="how-sec" aria-label="Where to go next">
           <div className="how-door">
             <div><h2 className="u-title">Make your call</h2><p className="u-cap">Pick a floor for today's close, or draw the next hour.</p></div>
-            <div className="how-door-ctas"><Link className="u-btn" to="/#floor">Pick a floor</Link><Link className="u-btn2" to="/cone">Draw a line</Link></div>
+            <div className="how-door-ctas"><Link className="u-btn" to="/floors">Pick a floor</Link><Link className="u-btn2" to="/cone">Draw a line</Link></div>
             <Link className="u-link how-door-house" to="/earn">Be the house</Link>
           </div>
         </section>

@@ -185,14 +185,14 @@ export function TowerGuide(p: { step: number; go: (n: number) => void; bell: str
   );
 }
 
-/** The guide is offered, not forced: a small card in the corner on a first
- *  visit. Start opens the four steps; No thanks puts it away for good. */
+/** The guide is offered, not forced: one quiet link in the chart's foot on a
+ *  first visit. It opens the four steps; Hide puts it away for good. */
 export function GuideOffer(p: { onStart: () => void; onSkip: () => void }) {
   return (
-    <div className="sl-offer" role="dialog" aria-label="A quick tour">
-      <p><b>New here?</b> A four step tour of this page.</p>
-      <div className="sl-row"><button className="sl-go" onClick={p.onStart}>Show me</button><button className="sl-skip" onClick={p.onSkip}>No thanks</button></div>
-    </div>
+    <span className="sl-offer">
+      <button type="button" className="sl-offer-go" onClick={p.onStart}>New here? Take the 4 step tour</button>
+      <button type="button" className="sl-offer-hide" onClick={p.onSkip} aria-label="Hide the tour">Hide</button>
+    </span>
   );
 }
 

@@ -35,7 +35,7 @@ export function BoardHero({ sym, players, when }: { sym: string | null; players:
           ? <p className="board-hero-line">Every settled round counts. A <b className="up">win</b> when a call paid, a <b className="down">miss</b> when none did. Best net first.</p>
           : <p className="board-hero-line">Every coin, one race. Each settled round earns <b>10 points</b>, <b className="up">30 more</b> when a call paid, and up to <b className="up">60 more</b> for what it returned. The top three at each Friday bell win the week.</p>}
         {players !== null && <p className="board-hero-act"><span className="board-hero-stat"><b className="num">{players}</b> {players === 1 ? "caller" : "callers"} {when}</span></p>}
-        <p className="board-hero-note">This board counts Floors calls. Cone lines are not scored yet.</p>
+        <p className="board-hero-note">Points come from Floors calls.</p>
       </div>
     </header>
   );

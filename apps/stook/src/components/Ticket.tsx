@@ -5,7 +5,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { stook } from "@sooth/sdk-solana";
 import { fmtCompact, fmtPrice } from "../lib/format";
 import { nyWhen } from "../lib/time";
@@ -17,9 +16,10 @@ import { HousePanel } from "./HousePanel";
 import { Notice } from "./Notice";
 import { Slider } from "./Slider";
 import { coinText, fmtUsd, toUsd } from "../lib/usd";
-import { coinBySymbol, coinPath } from "../lib/coins";
+import { coinBySymbol, coinPath, keyOf } from "../lib/coins";
 import { fx } from "../lib/call";
-import { FAUCET_AUTHORITY_BYTES } from "../lib/config";
+import { useFaucet } from "./Faucet";
+import { useConnect } from "./ConnectWallet";
 
 /** A band by what it covers: its floor, or "below …" / "above …" for the two open-ended tails. */
 export function bandName(l: stook.LadderAccount, i: number, dp: number): string {
@@ -40,11 +40,14 @@ export function rangeName(l: stook.LadderAccount, lo: number, hi: number, dp: nu
 }
 
 /**
- * The middle floor of a call as a price: "near $961", or "below $820" / "above $1,040" at a tail.
- * A floor reads by its lower price, as the chart labels it ("Best at $961"), so the two agree.
+ * Where a call pays the most, by the two ends of those floors: "$811.92 to $829.15",
+ * or "below $820" / "above $1,040" at a tail.
  */
-function nearPrice(l: stook.LadderAccount, i: number, dp: number): string {
-  return i <= 0 || i >= 63 ? bandName(l, i, dp).replace(/ (?=\d)/, " $") : `near $${bandName(l, i, dp)}`;
+function bestRange(l: stook.LadderAccount, s: stook.Shape, dp: number): string {
+  let lo = -1, hi = -1;
+  for (let i = Math.max(0, s.lo); i <= Math.min(63, s.hi); i++) if (stook.level(s, i) === s.h) { if (lo < 0) lo = i; hi = i; }
+  if (lo < 0) { lo = s.lo; hi = s.hi; }
+  return rangeName(l, lo, hi, dp).replace(/(^|\s)(?=\d)/g, (m) => `${m}$`);
 }
 
 /** A coin amount as plain digits an input reads back exactly. */
@@ -139,7 +142,8 @@ function useSay(dec: number, sym: string, usd: number | null) {
 function Buy(p: Props & { held?: boolean }) {
   const o = p.order;
   const { unit, text, q, pays, limit, rising, short, existing, balance, send, lands, next, feeBps } = o;
-  const modal = useWalletModal();
+  const connect = useConnect();
+  const faucet = useFaucet();
   const connected = !!useWallet().publicKey;
   const l = p.ladder, dec = l.decimals, s = o.shape;
   const say = useSay(dec, p.quoteSymbol, p.usd);
@@ -186,9 +190,9 @@ function Buy(p: Props & { held?: boolean }) {
           <div>
             <div className="tk-win-l">{p.held ? "Your call pays up to" : "Win up to"}</div>
             <div className="tk-win-v">{toWin !== null ? say.big(toWin) : "–"}</div>
-            {toWin !== null && <div className="tk-win-s">{say.sub(toWin)}{say.sub(toWin) && s && l.p0 > 0n ? " · " : ""}{s && l.p0 > 0n ? `if it closes ${nearPrice(l, Math.floor((s.lo + s.hi) / 2), p.dp)}` : ""}</div>}
+            {toWin !== null && <div className="tk-win-s">{say.sub(toWin)}{say.sub(toWin) && s && l.p0 > 0n ? " · " : ""}{s && l.p0 > 0n ? `if it closes ${bestRange(l, s, p.dp)}` : ""}</div>}
           </div>
-          {toWin !== null && pays ? <div className="tk-win-x">{fx(Number(toWin) / Number(pays))}</div> : null}
+          {toWin !== null && pays ? <div className="tk-win-x">{fx(Number(toWin) / Number(pays))}{toWin > pays && <small className="tk-win-p">+{say.big(toWin - pays)} profit</small>}</div> : null}
         </div>
         {s && q && pays !== null && limit !== null && <details className="tk-more">
           <summary>Fees and limits</summary>
@@ -202,11 +206,14 @@ function Buy(p: Props & { held?: boolean }) {
           </dl>
         </details>}
         {s && q && rising && <Notice tone="warn" title="Transfer fee rising">The coin's issuer has set its transfer fee to rise to {next!.bps / 100}%. If that happens before this goes through, it fails and nothing moves.</Notice>}
-        {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this can cost up to {fmtCompact(limit!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> at the top of the page, or in More on a phone.</> : null}</Notice>}
+        {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>{faucet.ready ? "You need test coins first. They are free." : <>You hold {fmtCompact(balance.data!, dec)}; this can cost up to {fmtCompact(limit!, dec)}.</>}</Notice>}
       </>}
-      <button className="btn btn-block tk-go" data-coach="place" disabled={connected ? !ready : !p.tradeable} onClick={() => (connected ? o.submit() : modal.setVisible(true))}>
-        {!p.tradeable ? closedLabel(l, p.now) : !connected ? "Connect a wallet" : !p.shape ? "Pick a price first" : send.isPending ? "Sending…" : `${p.held || existing ? "Add to call" : "Place call"}${pays !== null ? ` · ${say.big(pays)}` : ""}`}
-      </button>
+      {connected && short && faucet.ready && p.tradeable
+        ? <button className="btn btn-block tk-go" data-coach="place" onClick={() => void faucet.mint()} disabled={faucet.busy}>{faucet.busy ? "Minting…" : "Get free test coins"}</button>
+        : <button className="btn btn-block tk-go" data-coach="place" disabled={connected ? !ready : !p.tradeable} onClick={() => (connected ? o.submit() : connect())}>
+          {!p.tradeable ? closedLabel(l, p.now) : !connected ? "Connect a wallet" : !p.shape ? "Pick a price first" : send.isPending ? "Sending…" : `${p.held || existing ? "Add to call" : "Place call"}${pays !== null ? ` · ${say.big(pays)}` : ""}`}
+        </button>}
+      {p.tradeable && q && <p className="tk-fee">Fee {(feeBps / 100).toFixed(feeBps % 100 ? 1 : 0)}% ({say.big(q.fee)}), included · Network fee under $0.01</p>}
       {p.tradeable && pays !== null && <p className="tk-lose">Most you can lose: {say.big(pays)}</p>}
       {p.held && <button className="tk-back" onClick={p.onDeselect}>Back to a new call</button>}
       {!p.held && <p className="tk-how"><Link to="/how?step=line">How a call works ›</Link></p>}
@@ -266,7 +273,7 @@ function Sell(p: Props & { pos: PositionRow }) {
 // ── after the bell: everything you have here, in one go ──────────────────────
 function Collect(p: Props) {
   const { publicKey } = useWallet();
-  const modal = useWalletModal();
+  const connect = useConnect();
   const send = useSend(p.ladder.status === "void" ? "Refunded" : "Collected");
   const l = p.ladder, dec = l.decimals;
   const say = useSay(dec, p.quoteSymbol, p.usd);
@@ -305,16 +312,17 @@ function Collect(p: Props) {
       </div>
       {!publicKey ? <>
         <p className="tk-empty">Connect a wallet to see what you can collect.</p>
-        <button className="btn btn-block tk-go" onClick={() => modal.setVisible(true)}>Connect a wallet</button>
+        <button className="btn btn-block tk-go" onClick={connect}>Connect a wallet</button>
       </> : nothing ? <p className="tk-empty">You had nothing in this round.</p> : <>
         <ul className="tk-book" aria-label="To collect">
           {owed.map(({ r, amount }) => <li key={r.pubkey.toBase58()}><span><b>{p.name(r.position.shape)}</b><small>Paid {say.big(r.position.netPaid)}</small></span><em className={amount > 0n ? "up" : "dimmer"}>{amount > 0n ? `+${say.big(amount)}` : "0"}</em></li>)}
           {lp.map(({ t, v }) => <li key={t.pubkey.toBase58()}><span><b>House deposit {t.tranche.index + 1}</b><small>Put in {say.big(t.tranche.deposit)}</small></span><em>{say.big(v)}</em></li>)}
         </ul>
         <div className="tk-win"><div><div className="tk-win-l">To collect</div><div className="tk-win-v">{say.big(total)}</div>{say.sub(total) && <div className="tk-win-s">{say.sub(total)}</div>}</div></div>
-        <button className="btn btn-block tk-go" disabled={!!progress} onClick={() => (publicKey ? void submit() : modal.setVisible(true))}>{!publicKey ? "Connect a wallet" : progress ? (progress[1] > 1 ? `Collecting ${progress[0]} of ${progress[1]}…` : "Sending…") : `Collect ${say.big(total)}`}</button>
+        <button className="btn btn-block tk-go" disabled={!!progress} onClick={() => (publicKey ? void submit() : connect())}>{!publicKey ? "Connect a wallet" : progress ? (progress[1] > 1 ? `Collecting ${progress[0]} of ${progress[1]}…` : "Sending…") : `Collect ${say.big(total)}`}</button>
       </>}
-      <p className="tk-how"><Link to={p.coinSymbol ? coinPath(coinBySymbol(p.coinSymbol) ?? { symbol: p.coinSymbol }) : "/"}>{p.coinSymbol ? "Back to the calendar" : "Back to the street"}</Link></p>
+      <p className="tk-today"><Link to={p.coinSymbol ? `/floors?t=${keyOf(coinBySymbol(p.coinSymbol) ?? { symbol: p.coinSymbol })}` : "/floors"}>Play today's round ›</Link></p>
+      <p className="tk-how"><Link to={p.coinSymbol ? coinPath(coinBySymbol(p.coinSymbol) ?? { symbol: p.coinSymbol }) : "/"}>{p.coinSymbol ? "See the coin's page" : "Back to Main Street"}</Link></p>
     </div>
   );
 }

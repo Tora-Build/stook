@@ -70,19 +70,25 @@ function BellRows({ r }: { r: StreetRound }) {
     <div>
       {bells.map((b) => {
         const where = b.lo <= 0 ? `Below ${fmtAnchor(b.hi, dp)}` : !Number.isFinite(b.hi) ? `${fmtAnchor(b.lo, dp)} and up` : `${fmtAnchor(b.lo, dp)} to ${fmtAnchor(b.hi, dp)}`;
-        return (
-          <div key={b.index} className="u-row">
-            <span className="u-row-ic"><IcBell size={20} /></span>
-            <span className="u-row-main">
-              <span className="u-row-t">{nyWhen(b.settlesAt, { weekday: "short", month: "short", day: "numeric" })}</span>
-              <span className="u-cap">4 PM bell</span>
-            </span>
-            <span className="home-bell-v">
-              <span className="u-cap">Landed</span>
-              <span className="u-row-v">{where}</span>
-            </span>
-          </div>
-        );
+        const day = nyWhen(b.settlesAt, { month: "short", day: "numeric" });
+        const inner = <>
+          <span className="u-row-ic"><IcBell size={20} /></span>
+          <span className="u-row-main">
+            <span className="u-row-t">{day}</span>
+            <span className="u-cap">Settled</span>
+          </span>
+          <span className="home-bell-v">
+            <span className="u-cap">Landed</span>
+            <span className="u-row-v">{where}</span>
+          </span>
+        </>;
+        // Each bell opens its round's page, where the result and every call stay.
+        return r.seriesKey ? (
+          <Link key={b.index} className="u-row" to={`/m/${stook.deriveLadderPda({ series: r.seriesKey, index: b.index }).toBase58()}`} aria-label={`${day}. Landed ${where}. See the round`}>
+            {inner}
+            <span className="u-row-go" aria-hidden="true"><IcChevron size={20} /></span>
+          </Link>
+        ) : <div key={b.index} className="u-row">{inner}</div>;
       })}
     </div>
   );
@@ -107,14 +113,21 @@ export function LastBells({ rounds }: { rounds: StreetRound[] }) {
   );
 }
 
+/** "+$0.42" or "+under $0.01": too small to be worth a column. Coin amounts and $1 up stay. */
+function underDollar(v: string): boolean {
+  if (v.includes("under")) return true;
+  const m = /^\+?\$([\d,.]+)([KM]?)$/.exec(v);
+  return !!m && !m[2] && Number(m[1]!.replace(/,/g, "")) < 1;
+}
+
 function HouseRow({ coin }: { coin: Coin }) {
   const h = useHouseSummary(coin);
-  const cap = !h.ready ? "Loading" : h.none ? "No house yet" : h.mine ? `Your money ${h.mine}` : `Size ${h.size}`;
+  const cap = !h.ready ? "Loading" : h.none ? "No house yet" : `House ${h.size} · ${h.rounds} ${h.rounds === 1 ? "round" : "rounds"}`;
   return (
     <Link className="u-row" to={`${coinPath(coin)}#house`}>
       <span className="u-row-ic"><img src={coin.logo} alt="" /></span>
       <span className="u-row-main"><span className="u-row-t">{coin.symbol} house</span><span className="u-cap">{cap}</span></span>
-      {h.perRound && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v">{h.perRound}</span></span>}
+      {h.perRound && !underDollar(h.perRound) && <span className="home-bell-v"><span className="u-cap">Per round</span><span className="u-row-v">{h.perRound}</span></span>}
       <span className="u-row-go" aria-hidden="true"><IcChevron size={20} /></span>
     </Link>
   );

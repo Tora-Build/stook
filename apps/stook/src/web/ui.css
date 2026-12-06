@@ -168,7 +168,7 @@ a.u-row:hover .u-row-go, button.u-row:hover .u-row-go { color: var(--text); }
 @media (max-width: 767px) {
   .u-tabbar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
     height: var(--tab-h, 64px); padding: 0 var(--s2) env(safe-area-inset-bottom);
     background: var(--card); border-top: 1px solid var(--line);
   }
@@ -176,12 +176,14 @@ a.u-row:hover .u-row-go, button.u-row:hover .u-row-go { color: var(--text); }
 }
 .u-tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  height: 64px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer;
+  flex: 1; min-width: 0; height: 64px; padding: 0; border: 0; background: none; cursor: pointer; white-space: nowrap;
   color: var(--ink3); font-family: var(--sans); font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
 .u-tab:hover { color: var(--ink2); text-decoration: none; }
+.u-tab-l { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .u-tab-ic { display: flex; align-items: center; justify-content: center; width: 56px; height: 30px; border-radius: 999px; transition: background-color var(--u-fast) var(--u-ease); }
+@media (max-width: 399px) { .u-tab-ic { width: 48px; } }
 .u-tab[aria-current="page"] { color: var(--text); font-weight: 600; }
 .u-tab[aria-current="page"] .u-tab-ic { background: var(--card2); }
 :root[data-theme="day"] .u-tab[aria-current="page"] .u-tab-ic { background: var(--line); }
@@ -230,6 +232,11 @@ a.u-row:hover .u-row-go, button.u-row:hover .u-row-go { color: var(--text); }
 .hf-cell i { font-size: 11px; }
 .hf-cell b { font-size: 14px; font-weight: 500; }
 .num, .u-num, .u-display, .u-stat .u-h, .u-row-v, .home-price, .hf-px, .earn-size { font-family: var(--mono); letter-spacing: -.02em; }
+/* Big display numbers: in the mono every dot and comma takes a full cell, so
+   "$813.29" reads as "$813 . 29". They use the sans with plain figures.
+   Small numbers in rows and lists keep the mono and tabular figures. */
+.u-display, .u-stat .u-h, .home-price, .earn-size { font-family: var(--sans); font-variant-numeric: proportional-nums; font-feature-settings: normal; }
+.num, .u-num, .u-row-v, .count { font-variant-numeric: tabular-nums; }
 .u-row-v { font-weight: 500; }
 .home-price { font-weight: 500; }
 .hf-px { font-weight: 500; }
