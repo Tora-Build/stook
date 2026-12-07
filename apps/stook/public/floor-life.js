@@ -122,17 +122,34 @@
     let W = 0, H = 0, tables = [], agents = [], convos = [], visible = true, last = 0, raf = 0;
     const box = () => container.getBoundingClientRect();
 
+    // A resize (a bubble, a font, the data coming in) must not reset the
+    // floor: everyone keeps walking, moved with their table. Only a change in
+    // the number of tables places everyone again.
     function layout() {
       const b = box(); W = Math.ceil(b.width / P); H = Math.ceil(b.height / P); canvas.width = W; canvas.height = H;
-      const prev = agents;
+      const old = tables;
       tables = opts.tables().map((t) => { const r = t.el.getBoundingClientRect(); return { coin: t.coin, say: t.say || null, cx: (r.left - b.left + r.width / 2) / P, cy: (r.top - b.top + r.height / 2) / P, r: r.width / 2 / P + 4 }; });
+      if (agents.length && old.length === tables.length) {
+        for (const a of agents) {
+          const o = old[a.table], t = tables[a.table], k = t.r / (o.r || t.r);
+          const move = (x, y) => [t.cx + (x - o.cx) * k, t.cy + (y - o.cy) * k];
+          [a.hx, a.hy] = [t.cx + Math.cos(a.ang) * t.r, t.cy + Math.sin(a.ang) * t.r];
+          [a.x, a.y] = move(a.x, a.y);
+          if (a.state === "walk" && a.partner) {
+            const pt = old[a.partner.table], nt = tables[a.partner.table], pk = nt.r / (pt.r || nt.r);
+            [a.tx, a.ty] = [nt.cx + (a.tx - pt.cx) * pk, nt.cy + (a.ty - pt.cy) * pk];
+          }
+        }
+        return;
+      }
+      for (const c of convos) c.el?.remove();
+      convos = [];
       agents = [];
       tables.forEach((t, ti) => {
         const n = 6 + Math.floor(Math.random() * 3);
         for (let i = 0; i < n; i++) {
           const ang = (i / n) * Math.PI * 2 + rnd(-0.2, 0.2);
-          const old = prev.find((a) => a.table === ti && a.slot === i);
-          agents.push({ table: ti, slot: i, ang, hx: t.cx + Math.cos(ang) * t.r, hy: t.cy + Math.sin(ang) * t.r, x: 0, y: 0, state: "home", suit: old?.suit ?? pick(SUITS), skin: old?.skin ?? pick(SKINS), hair: old?.hair ?? pick(HAIRS), paper: old?.paper ?? Math.random() > 0.6, t: 0, bob: 0, face: 1 });
+          agents.push({ table: ti, slot: i, ang, hx: t.cx + Math.cos(ang) * t.r, hy: t.cy + Math.sin(ang) * t.r, x: 0, y: 0, state: "home", suit: pick(SUITS), skin: pick(SKINS), hair: pick(HAIRS), paper: Math.random() > 0.6, t: 0, bob: 0, face: 1 });
         }
       });
       for (const a of agents) { a.x = a.hx; a.y = a.hy; }
@@ -188,20 +205,23 @@
 
     function step(now) {
       raf = requestAnimationFrame(step);
-      if (!visible || now - last < 33) return; // ~30 fps
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      if (!visible) { last = now; return; }
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; // every frame: a slow, steady walk
       if (Math.random() < dt / 2) plan();        // a new trip every ~2 s on average
 
       for (const a of agents) {
         if (a.state === "walk" || a.state === "back") {
           a.t = (a.t || 0) + dt;
-          if (a.t > 8) { // could not get there: give up, everyone goes home
-            if (a.partner) { a.partner.state = "home"; a.partner.partner = null; }
-            a.state = "home"; a.partner = null; a.x = a.hx; a.y = a.hy; a.t = 0; continue;
+          if (a.t > 20) { // could not get there: give up and walk home (a jump only if even that fails)
+            if (a.partner && a.partner.partner === a) { a.partner.state = "home"; a.partner.partner = null; }
+            a.partner = null; a.t = 0;
+            if (a.state === "walk") a.state = "back";
+            else { a.state = "home"; a.x = a.hx; a.y = a.hy; }
+            continue;
           }
           const tx = a.state === "walk" ? a.tx : a.hx, ty = a.state === "walk" ? a.ty : a.hy;
           const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy);
-          const sp = 120 * dt;
+          const sp = 45 * dt; // canvas px a second: a walk, not a dash
           if (d < sp) { a.x = tx; a.y = ty; a.t = 0; if (a.state === "walk") { a.state = "talk"; a.partner.state = "talk"; talk(a, a.partner); } else { a.state = "home"; a.partner = null; } }
           else {
             a.x += (dx / d) * sp; a.y += (dy / d) * sp;
