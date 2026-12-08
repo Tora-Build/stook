@@ -16,6 +16,7 @@ import { TradeHead, type HeadClock } from "../components/trade/Head";
 import { RoundFacts, type Fact } from "../components/trade/Facts";
 import { YourCalls } from "../components/trade/YourCalls";
 import { Payouts } from "../components/trade/Payouts";
+import { CloseCheck } from "../components/trade/CloseCheck";
 import { FAUCET_AUTHORITY_BYTES } from "../lib/config";
 import { coinText, fmtUsd, toUsd, useUsdPerCoin } from "../lib/usd";
 import { useLadder, useLivePrice, useMint, usePositions, useRefs, useSend, useSeries, useTranches } from "../hooks/useChain";
@@ -315,6 +316,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
             onPick={(k) => pick(k)} onSide={(k, sd) => { if (k !== selected) pick(k); setSide(sd); setTab("trade"); }} />}
           <RoundFacts items={facts} />
           <p className="mk-settle">{l.status === "settled" ? "Settled" : "Settles"} on the CoinGecko price of {anchorSym} at {hm(l.settlesAt)} New York. The price is written on chain once.</p>
+          {l.status === "settled" && <CloseCheck feedId={l.feedId} settlesAt={l.settlesAt} dp={feed.dp} />}
           {coneHere && <Link className="trade-other" to={conePath(coneHere)}><span>Want it faster?</span><b>Draw the next hour <span aria-hidden="true">›</span></b></Link>}
           {step === "void" && publicKey && <p className="trade-void"><button className="btn btn-sm btn-ghost" onClick={() => voidIt.mutate([stook.voidLadderIx(refs, publicKey)])} disabled={voidIt.isPending}>Void this round</button><span>It cannot finish. Deposits come back first; open calls share the rest.</span></p>}
         </div>

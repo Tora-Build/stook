@@ -35,6 +35,7 @@ import { YourLines } from "../components/cone/Lines";
 import { ConeTables, LEARN_CLOSES, useTableStatus, type TableStatus } from "../components/cone/Tables";
 import { placedOf, roundFromLadder, yourLines, type RoundHold, type SavedLine, type YourLine, type YourPoint } from "../components/cone/yours";
 import { stook } from "@sooth/sdk-solana";
+import { PoweredByCoinGecko } from "../components/CoinGeckoCredit";
 
 const EMPTY: DraftNode = { price: null, hollow: false, dropped: false };
 const HINT_KEY = "cone-hint-seen";
@@ -887,7 +888,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
             <p className="cone-legend"><i className="k-gold" />Gold: where the crowd expects {A}. <i className="k-cyan" />Blue: your line.{history.length > 1 && <> <i className="k-cream" />Cream: the real price.</>}{others.length > 0 && <> <i className="k-grey" />Grey: your open lines.</>}</p>
             {table.coin && <p className="cone-other-game">Prefer one call a day? <Link to={`/floors?t=${keyOf(table.coin)}`}>Pick a floor ›</Link></p>}
             {table.coin && <p className="cone-back-pot"><Link className="u-link" to={`${coinPath(table.coin)}?pot=cone#house`}>Back this pot</Link></p>}
-            <p><a className="cone-credit" href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a></p>
+            <p><PoweredByCoinGecko className="cone-credit" /></p>
           </footer>
         </div>
 

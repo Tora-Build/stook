@@ -17,6 +17,10 @@ closing at 4 PM New York:
 | [ZCAT](https://stookstreet.xyz/call/ZCAT) | where ZEC closes | ZCAT test coins | CoinGecko, `zcash` |
 | [SI](https://stookstreet.xyz/call/SI) (Super Inu, paired with Nvidia xStock) | where NVDAx closes | SI test coins | CoinGecko, `nvidia-xstock` |
 
+| Floors: pick where the price closes | The Cone: draw the next hour | Check the close |
+|---|---|---|
+| ![Floors](docs/screens/floors.jpg) | ![The Cone](docs/screens/cone.jpg) | ![Check the close](docs/screens/check-the-close.jpg) |
+
 ### The Cone: the 15-minute game
 
 [The Cone](https://stookstreet.xyz/cone) runs on ZCAT's second series: a
@@ -100,6 +104,36 @@ Sponsoring is off until `SPONSOR_KEY` is set on the Worker, and `/stats` answers
 503 until our own wallets are listed. Nobody gives a key to the bot or the API:
 the bot stores a chat id and public wallet addresses.
 
+## Built from 1 Dec 2026
+
+Stook's daily price ladder existed before December. Everything below was built
+from 1 Dec, for the Long Tail hackathon and after:
+
+- **CoinGecko prices on chain.** A round's feed can be `coingecko:<coin id>`.
+  The keeper posts CoinGecko's price for an instant into an account that is
+  written once and never changed, and the program opens, settles and learns
+  from it ([`c06fcbb`](https://github.com/Tora-Build/stook/commit/c06fcbb), [`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`5d2a55a`](https://github.com/Tora-Build/stook/commit/5d2a55a)).
+- **Two tables on long-tail assets:** ZCAT on ZEC, and SI on NVDAx, a
+  tokenized Nvidia stock, both priced by CoinGecko ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e)).
+- **The Cone,** the 15-minute game: draw the next hour, four calls with one
+  signature, rounds that overlap and thin toward the close, a shared house pot
+  and a house odds bot ([`439db74`](https://github.com/Tora-Build/stook/commit/439db74), [`0b6a8ab`](https://github.com/Tora-Build/stook/commit/0b6a8ab), [`84dad88`](https://github.com/Tora-Build/stook/commit/84dad88), [`cd0eba8`](https://github.com/Tora-Build/stook/commit/cd0eba8), [`11a18bc`](https://github.com/Tora-Build/stook/commit/11a18bc)).
+- **Check the close:** every settled round shows the price on chain beside
+  CoinGecko's own answer for the same instant, asked again (`/gecko/at`), and
+  says whether they match. The CoinGecko credit now uses CoinGecko's own
+  wording and logo.
+- **Call links and the free first call:** a Solana Actions Worker that builds
+  a call or collect transaction from a link, a sponsored first call, the
+  Telegram bell and public counts ([`817cbdd`](https://github.com/Tora-Build/stook/commit/817cbdd), [`bc8dfe5`](https://github.com/Tora-Build/stook/commit/bc8dfe5), [`100c179`](https://github.com/Tora-Build/stook/commit/100c179), [`58821d1`](https://github.com/Tora-Build/stook/commit/58821d1)).
+- **On-chain combos** on the Cone, priced on a safe upper bound of the joint
+  chance. Live on devnet, hidden in the app ([`fd1558e`](https://github.com/Tora-Build/stook/commit/fd1558e), [`26af57a`](https://github.com/Tora-Build/stook/commit/26af57a)).
+- **The app:** Floors and the Cone as equal games, a phone tab bar, plain
+  words for every error, a faucet that also covers SOL fees ([`84ed1c9`](https://github.com/Tora-Build/stook/commit/84ed1c9), [`1364a4b`](https://github.com/Tora-Build/stook/commit/1364a4b), [`bf49ccf`](https://github.com/Tora-Build/stook/commit/bf49ccf)).
+- **A full review and its fixes:** a daily house can no longer be held a month,
+  freeze authorities need approval, house shares use full-width maths, the
+  ledger counts only what the program moved, rate limits on the call links
+  ([`a583c33`](https://github.com/Tora-Build/stook/commit/a583c33), [`37e9b5d`](https://github.com/Tora-Build/stook/commit/37e9b5d), [`7c08d85`](https://github.com/Tora-Build/stook/commit/7c08d85), [`8d855a3`](https://github.com/Tora-Build/stook/commit/8d855a3), [`622d302`](https://github.com/Tora-Build/stook/commit/622d302), [`868b29e`](https://github.com/Tora-Build/stook/commit/868b29e)).
+
 ## How CoinGecko API is used
 
 CoinGecko is the price behind both tables.
@@ -112,6 +146,7 @@ CoinGecko is the price behind both tables.
 | The live price on the round page and the call card | `/simple/price` | `site/worker.js`, route `/pyth` |
 | The day's chart and the table's price | `/coins/{id}/market_chart` | `site/worker.js` |
 | Dollar values of ZCAT and SI | `/onchain/simple/networks/solana/token_price/{mints}` | `site/worker.js`, route `/coins` |
+| Check the close: the settled price asked again, by the keeper's rule | `/coins/{id}/market_chart/range` (`interval=5m` with the key) | `site/worker.js`, route `/gecko/at`; `apps/stook/src/components/trade/CloseCheck.tsx` |
 
 How a price gets on chain: the round's feed id is the text
 `coingecko:<coin id>`. The keeper reads the price and posts it with
@@ -123,8 +158,9 @@ the keeper's wallet may post.
 The API key is optional. With it the calls use the paid API; without it the
 public one. It is sent only as a request header, from the server. Dollar values
 use the key when it is set and Jupiter otherwise. Charts fall back to Yahoo. Those
-two are for display and never settle a round. Data by
-[CoinGecko API](https://www.coingecko.com/en/api).
+two are for display and never settle a round. Every CoinGecko number in the
+app carries "Powered by CoinGecko API" and CoinGecko's logo, linked to
+[coingecko.com/en/api](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 
@@ -151,6 +187,10 @@ two are for display and never settle a round. Data by
 3. Pick a floor, pick Tight, Medium or Wide, and sign.
 4. Press **Open Telegram** under the round to get the bell.
 5. After 4 PM New York, open https://stookstreet.xyz/yours?tab=collect.
+6. Open any settled round, for example
+   https://stookstreet.xyz/m/HeY4ZpRrDJjqmAcMcVYLAfnNht8Zqxm5yXxyx5VRAMz6,
+   and scroll to **Check the close**: the price on chain, CoinGecko's answer
+   for the same minute, and whether they match.
 
 You can also read the API with no wallet:
 
@@ -186,7 +226,8 @@ pnpm -F @stook/app dev                              # http://127.0.0.1:5180
 The LiteSVM tests read `target/deploy/sooth_core.so`, or the file named in
 `STOOK_SO`. The app's live tables need the devnet test mints in
 `VITE_DEVNET_MINTS` and their feeds in `VITE_FEED_OVERRIDES`. Those values are
-not in any config file here, so use the live site to try a round. Every `.env.example`
+not in any config file here, so the live site is the build to judge. Locally
+the app, the tests and the program all run as above. Every `.env.example`
 lists names only.
 
 ## What is in the repo

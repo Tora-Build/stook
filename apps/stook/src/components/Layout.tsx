@@ -9,6 +9,7 @@ import { City } from "./City";
 import { TabBar } from "./ui/TabBar";
 import { coinPath, COINS, isDevnet, SHOW_LISTED } from "../lib/coins";
 import { EXPLORER } from "../lib/config";
+import { PoweredByCoinGecko } from "./CoinGeckoCredit";
 
 // Pages that draw their own hero (a City under the header). The rest get a
 // short city band from the shell, so every page opens on the same picture.
@@ -76,7 +77,7 @@ export function Layout() {
             <a href="https://x.com/stookstreetxyz" target="_blank" rel="noreferrer" aria-label="Stook Street on X (Twitter)">X</a>
             <a href="https://t.me/StookStreet" target="_blank" rel="noreferrer">Telegram</a>
             <a href="https://github.com/Tora-Build/stook" target="_blank" rel="noreferrer">Source</a>
-            <a href="https://www.coingecko.com/en/api" target="_blank" rel="noreferrer">Data by CoinGecko API</a>
+            <PoweredByCoinGecko className="" />
           </div>
         </nav>
       </footer>

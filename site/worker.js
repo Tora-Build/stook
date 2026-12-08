@@ -308,6 +308,34 @@ export default {
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
+    // /gecko/at?id=<feed hex>&t=<unix>: CoinGecko's price for a round's
+    // close, asked again now, by the keeper's rule (gecko.mjs): the first
+    // point at or up to five minutes after the close. The round page shows it
+    // beside the price posted on chain, so anyone can see the two agree.
+    if (url.pathname === "/gecko/at") {
+      const id = (url.searchParams.get("id") ?? "").toLowerCase().replace(/^0x/, "");
+      const t = Number(url.searchParams.get("t"));
+      const coinId = Object.hasOwn(GECKO_FEEDS, id) ? GECKO_FEEDS[id] : null;
+      const nowS = Math.floor(Date.now() / 1000);
+      const head = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (!coinId || !Number.isInteger(t) || t % 60 !== 0 || t > nowS - 300 || t < nowS - 90 * 86_400) return new Response(JSON.stringify({ error: "unknown feed or time" }), { status: 400, headers: head });
+      const cache = caches.default, key = new Request(`${url.origin}/gecko/at?id=${id}&t=${t}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      let body, status = 200;
+      try {
+        const range = `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${t - 600}&to=${t + 900}`;
+        // Five-minute points for an old close need the paid API's interval.
+        let r = env.COINGECKO_API_KEY ? await gecko(env, range + "&interval=5m") : null;
+        if (!r?.ok) r = await gecko(env, range);
+        const points = (await r.json())?.prices ?? [];
+        let best = null;
+        for (const [ms, p] of points) { const at = ms / 1000; if (at >= t && at <= t + 300 && p > 0 && (!best || at < best[0])) best = [at, p]; }
+        body = best ? { coin: coinId, at: t, pointAt: Math.round(best[0]), price: String(Math.round(best[1] * 1e8)), expo: -8, source: "coingecko" } : { coin: coinId, at: t, price: null, source: "coingecko" };
+      } catch { body = { error: "unavailable" }; status = 502; }
+      const res = new Response(JSON.stringify(body), { status, headers: { ...head, "cache-control": `public, max-age=${status === 200 ? 300 : 10}` } });
+      if (status === 200 && body.price) ctx.waitUntil(cache.put(key, new Response(res.clone().body, { headers: { ...head, "cache-control": "public, max-age=86400" } })));
+      return res;
+    }
     // An application to list a coin (the list page's form; site/apply.js).
     if (url.pathname === "/apply" && request.method === "POST") return apply(request, env);
     // /chatter: conversations for the floor, from the grammar (new every
