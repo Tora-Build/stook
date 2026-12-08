@@ -181,3 +181,19 @@ test("a prefetch window that already covers the closes is not asked again", asyn
   assert.equal(await g.prefetch(ZEC, [at]), 0, "the 15-minute series of the same coin reuses the window");
   assert.equal(calls.length, 1);
 });
+
+test("a wider gap finds the first point within the hour, for a recent close and an hourly one", async () => {
+  // Five-minute data with a six-minute hole at the close.
+  const at = AT, recent = { prices: [[(at - 60) * 1e3, 870], [(at + 360) * 1e3, 880], [(at + 900) * 1e3, 890]] };
+  assert.equal((await make(recent, { now: at + 3 * 3600 }).price(ZEC, String(at))).parsed, undefined);
+  const g = make(recent, { now: at + 3 * 3600 });
+  assert.equal((await g.price(ZEC, String(at), false, 3600)).parsed.price.price, String(880e8));
+  assert.match(calls[0].url, new RegExp(`from=${at - 600}&to=${at + 3900}$`));
+  // Hourly points, 40 minutes off the close: only the wide gap takes one.
+  const hourly = { prices: [[(at - 1200) * 1e3, 860], [(at + 2400) * 1e3, 875]] };
+  assert.equal((await make(hourly, { now: at + 2 * 86_400 }).price(ZEC, String(at))).parsed, undefined);
+  assert.equal((await make(hourly, { now: at + 2 * 86_400 }).price(ZEC, String(at), false, 3600)).parsed.price.price, String(875e8));
+  // geckoRouted passes the gap through.
+  const routed = geckoRouted(make(hourly, { now: at + 2 * 86_400 }), async () => { throw new Error("not CoinGecko"); });
+  assert.equal((await routed(`/v2/updates/price/${at}`, ZEC, { maxGap: 3600 })).parsed.price.price, String(875e8));
+});

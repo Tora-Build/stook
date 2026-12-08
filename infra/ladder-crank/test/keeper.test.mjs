@@ -44,13 +44,14 @@ function world({ ladders = {}, series = [], tranches = {}, positions = {}, owed,
       return accounts.get(k.toBase58()) ?? null;
     },
   };
-  const keeper = (plan = false) => createKeeper({
-    connection, scanner, payer: Keypair.generate(), plan, sdk: owed === undefined ? sdk : { ...sdk, owedTo: () => owed },
+  const keeperArgs = {
+    connection, scanner, payer: Keypair.generate(), sdk: owed === undefined ? sdk : { ...sdk, owedTo: () => owed },
     hermes: async (...a) => { calls.hermes++; return hermes ? hermes(...a) : { parsed: undefined, vaas: [] }; },
     sendTx: async (tx) => { calls.sendTx++; return sendTx ? sendTx(tx) : "sig"; },
     postAndConsume: async (...a) => { calls.postAndConsume++; return postAndConsume ? postAndConsume(...a) : "sig"; },
-  });
-  return { calls, scans, keeper, accounts };
+  };
+  const keeper = (plan = false) => createKeeper({ ...keeperArgs, plan });
+  return { calls, scans, keeper, keeperArgs, accounts };
 }
 
 const ladder = (over) => ({
@@ -144,28 +145,71 @@ test("learn: Hermes without the update yet is waiting, a failed post is a failur
   assert.equal(await silenced(() => k2.learn()), 1); // cooling down after the failure
 });
 
-test("learn: a close CoinGecko has no price for fails two hours on, and is passed over after a week", async () => {
-  const midnight = (now() / DAY) * DAY, posted = stook.postedFeedId("zcash");
-  const base = { feedId: posted, periodSecs: 0, closeSecs: 0, clock: 0, observations: 25, varWad: 1n };
-  const run = async (lastAt, answer, over = {}) => {
-    const asked = [], s = { pubkey: key(), ...base, lastAt, ...over };
-    let posts = 0;
-    const w = world({ series: [s], hermes: async (path) => { const at = Number(path.split("/").pop()); asked.push(at); return answer(at); }, postAndConsume: () => { posts++; return "sig"; } });
-    const failing = await silenced(() => w.keeper().learn());
-    return { failing, asked, posts };
-  };
+// A posted (CoinGecko) series on a daily clock, learned once against `answer`
+// (at, opts) and `postAndConsume`.
+const midnightOf = () => (now() / DAY) * DAY;
+const geckoBase = { feedId: stook.postedFeedId("zcash"), periodSecs: 0, closeSecs: 0, clock: 0, observations: 25, varWad: 1n };
+const geckoRun = async (lastAt, answer, over = {}, { postAndConsume, notes = [] } = {}) => {
+  const asked = [], gaps = [], s = { pubkey: key(), ...geckoBase, lastAt, ...over };
+  let posts = 0;
+  const w = world({ series: [s], hermes: async (path, _feed, opts = {}) => { const at = Number(path.split("/").pop()); asked.push(at); gaps.push(opts.maxGap ?? null); return answer(at, opts); }, postAndConsume: (...a) => { posts++; return postAndConsume ? postAndConsume(...a) : "sig"; } });
+  const k = createKeeper({ ...w.keeperArgs, notify: (t) => notes.push(t) });
+  const failing = await silenced(() => k.learn());
+  return { failing, asked, gaps, posts, notes, k };
+};
+
+test("learn: a close CoinGecko has no price for waits with one note two hours on, and is passed over after a week", async () => {
+  const midnight = midnightOf();
+  const run = geckoRun;
   const none = async () => ({ parsed: undefined, vaas: {} });
-  // A day and more old: failing, and not passed over.
-  const young = await run(midnight - 3n * DAY, none);
-  assert.deepEqual([young.failing, young.posts, young.asked], [1, 0, [Number(midnight - 2n * DAY)]]);
+  // A day and more old: asked again within the hour, then waiting (not a
+  // failure, so health is not held stale), with one note; not passed over.
+  const notes = [];
+  const young = await run(midnight - 3n * DAY, none, {}, { notes });
+  const at = Number(midnight - 2n * DAY);
+  assert.deepEqual([young.failing, young.posts, young.asked, young.gaps], [0, 0, [at, at], [null, 3600]]);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /CoinGecko has no zcash price/);
+  // Backing off: the next pass asks nothing and still does not fail.
+  assert.equal(await silenced(() => young.k.learn()), 0);
+  assert.equal(young.asked.length, 2);
   // Over a week old: on to the next close, which posts.
   const lost = Number(midnight - 9n * DAY);
   const old = await run(midnight - 10n * DAY, async (at) => (at === lost ? { parsed: undefined, vaas: {} } : { parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: {} }));
-  assert.deepEqual([old.failing, old.asked.slice(0, 2), old.posts], [0, [lost, lost + 86_400], 1]);
+  assert.deepEqual([old.failing, old.asked.slice(0, 3), old.posts], [0, [lost, lost, lost + 86_400], 1]);
   // A request that threw is tried again, however old; a Pyth feed still waits.
   const threw = await run(midnight - 10n * DAY, async () => { throw new Error("coingecko: 429"); });
   assert.deepEqual([threw.failing, threw.asked], [1, [lost]]);
   assert.equal((await run(midnight - 3n * DAY, none, { feedId })).failing, 0);
+});
+
+test("learn: a CoinGecko close with no point in five minutes posts the first one within the hour", async () => {
+  const midnight = midnightOf(), at = Number(midnight - 2n * DAY);
+  const found = { parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: {} };
+  // Only the wide ask answers.
+  const r = await geckoRun(midnight - 3n * DAY, async (_at, opts) => (opts.maxGap ? found : { parsed: undefined, vaas: {} }));
+  assert.deepEqual([r.failing, r.posts, r.gaps.slice(0, 2)], [0, 1, [null, 3600]]);
+});
+
+test("learn: OracleStale on a CoinGecko close is final for that close, not a failure", async () => {
+  const midnight = midnightOf();
+  const hermes = async (at) => ({ parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: {} });
+  const stale = () => { throw Object.assign(new Error("failed"), { logs: ["Program log: AnchorError occurred. Error Code: OracleStale. Error Number: 6011."] }); };
+  // Closes past the 8-day post window: each refused, passed over, the search goes on.
+  const r = await geckoRun(midnight - 10n * DAY, hermes, {}, { postAndConsume: stale });
+  assert.equal(r.failing, 0);
+  const first = r.asked.length;
+  assert.ok(first >= 2, "searched on past the refused close");
+  // and never asked again
+  assert.equal(await silenced(() => r.k.learn()), 0);
+  assert.equal(r.asked.length, first);
+  // The raw code reads the same.
+  const hex = await geckoRun(midnight - 3n * DAY, hermes, {}, { postAndConsume: () => { throw new Error("custom program error: 0x177b"); } });
+  assert.equal(hex.failing, 0);
+  // A Pyth feed's OracleStale is still a failure to retry.
+  const pyth = await geckoRun(midnight - 3n * DAY, hermes, { feedId }, { postAndConsume: stale });
+  assert.equal(pyth.failing, 1);
 });
 
 test("learn passes over an unpostable close only where the program would take the jump", async () => {

@@ -9,6 +9,14 @@ import { stook } from "@sooth/sdk-solana";
 
 /** How long after the instant CoinGecko's price may be: its points are five minutes apart. */
 export const MAX_GAP_SECS = 300;
+/**
+ * The gap the learn pass allows once a close is two hours old and has no
+ * point within `MAX_GAP_SECS`: an hour, so one hourly point always falls in
+ * it. The program takes any positive price for a whole minute under 8 days
+ * old (`posted_oracle.rs` `check_post`), so this is the keeper's rule, not
+ * the program's: still the first point at or after the close.
+ */
+export const WIDE_GAP_SECS = 3600;
 const RECENT_SECS = 23 * 3600;     // newer than this: five-minute points; older: hourly ones
 const CACHE_MS = 20_000, LIVE_CHART_CACHE_MS = 60_000, PAST_CACHE_MS = 600_000;
 // A close under this old may still be waiting for its point, and an on-time
@@ -82,18 +90,18 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   const windows = new Map();
   const recentTtl = (age) => (age < FRESH_SECS ? FRESH_CACHE_MS : age < 2 * 3600 ? CACHE_MS : PAST_CACHE_MS);
 
-  async function lookup(id, at) {
+  async function lookup(id, at, gap = MAX_GAP_SECS) {
     const t = now();
     if (t - at < RECENT_SECS) {
       // A window that covers the close answers it; a close with no point in
       // it is answered "none" only if the window was asked for after the
       // point could have come (otherwise ask for that close alone).
       const w = windows.get(id);
-      if (w && w.until > Date.now() && w.from <= at - 600 && at + MAX_GAP_SECS <= w.to) {
-        const p = priceAt(w.points, at);
-        if (p !== null || w.askedAt >= at + MAX_GAP_SECS + 60) return p;
+      if (w && w.until > Date.now() && w.from <= at - 600 && at + gap <= w.to) {
+        const p = priceAt(w.points, at, gap);
+        if (p !== null || w.askedAt >= at + gap + 60) return p;
       }
-      return priceAt(await history(id, at - 600, at + 900, recentTtl(t - at)), at);
+      return priceAt(await history(id, at - 600, at + Math.max(900, gap + 300), recentTtl(t - at)), at, gap);
     }
     // One request answers every past close of a new series: from a fixed
     // hour, so repeats hit the cache.
@@ -101,7 +109,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     const points = await history(id, hour - 46 * DAY, hour, PAST_CACHE_MS);
     // No point at all in 46 days is a fault, not an answer for one close.
     if (!points.length) throw new Error("coingecko: an empty history");
-    return priceAt(points, at);
+    return priceAt(points, at, gap);
   }
 
   /**
@@ -169,8 +177,12 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     spot,
     coinId,
     isPosted: (feedHex) => coinId(feedHex) !== null,
-    /** The price for `at` (or, `live`, a late open's), in Hermes' `parsed` shape. */
-    async price(feedHex, at, live = false) {
+    /**
+     * The price for `at` (or, `live`, a late open's), in Hermes' `parsed`
+     * shape. `maxGap`: how late CoinGecko's point may be (the learn pass
+     * widens it for an old close with no point near it).
+     */
+    async price(feedHex, at, live = false, maxGap = MAX_GAP_SECS) {
       const id = coinId(feedHex), feedId = Uint8Array.from(Buffer.from(feedHex, "hex"));
       const none = { parsed: undefined, vaas: {} };
       const found = live ? await livePrice(id) : null;
@@ -183,7 +195,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
       if (there) price = stook.decodePostedPrice(there.data).price;
       else if (found) price = raw(found[1]);
       else {
-        const p = await lookup(id, t);
+        const p = await lookup(id, t, maxGap);
         if (p === null) return none;
         price = raw(p);
       }
@@ -196,6 +208,6 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
   };
 }
 
-/** `fetch(path, feedHex, { live })` that answers CoinGecko feeds here and the rest from `fallback`. */
+/** `fetch(path, feedHex, { live, maxGap })` that answers CoinGecko feeds here and the rest from `fallback`. */
 export const geckoRouted = (gecko, fallback) => async (path, feedHex, opts = {}) =>
-  gecko.isPosted(feedHex) ? gecko.price(feedHex, path.split("/").pop(), opts.live) : fallback(path, feedHex, opts);
+  gecko.isPosted(feedHex) ? gecko.price(feedHex, path.split("/").pop(), opts.live, opts.maxGap) : fallback(path, feedHex, opts);

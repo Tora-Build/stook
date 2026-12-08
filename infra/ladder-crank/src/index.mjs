@@ -68,7 +68,7 @@ import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import pyth from "./pyth.cjs";
 import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
-import { geckoPrices, geckoRouted } from "./gecko.mjs";
+import { geckoPrices, geckoRouted, WIDE_GAP_SECS } from "./gecko.mjs";
 import { startOdds } from "./odds.mjs";
 import { rateGate } from "./rpcgate.mjs";
 import {
@@ -232,6 +232,9 @@ export function parseArgs(argv) {
 // The code for "this round still has something to pay out", the one refusal a
 // clear-up expects (6035, 0x1793).
 const NOT_CLOSABLE = /LadderNotClosable|custom program error: 0x1793\b/;
+// The poster refuses a price for an instant out of its window (6011, 0x177b):
+// older than 8 days, or ahead of the cluster's clock.
+const ORACLE_STALE = /OracleStale|custom program error: 0x177b\b/i;
 
 // A token account the coin's issuer has frozen takes no transfer in: byte 108
 // of the account (classic SPL and Token-2022 alike) is its state, 2 frozen.
@@ -1039,6 +1042,15 @@ export function createKeeper({
   // so it can take rounds as soon as it has twenty.
   const unobservable = new Set();
   const skippedTo = new Map(); // series → the latest close known unpostable
+  const toldMissing = new Set(); // closes CoinGecko has no price for, noted once
+  // Is a round of `series` at `index` still to settle or void?
+  async function liveRoundAt(series, index) {
+    const a = await connection.getAccountInfo(stook.deriveLadderPda({ series, index }));
+    if (!a) return false;
+    const status = stook.decodeLadder(a.data).status;
+    return status !== "settled" && status !== "void";
+  }
+
   async function learn() {
     if (plan) refuse("learn");
     let failures = 0;
@@ -1079,8 +1091,17 @@ export function createKeeper({
         if (fetches++ >= LEARN_FETCHES) break;
         const at = stook.closeOf(s, index);
         const tag = `${name.slice(0, 8)} observe ${new Date(Number(at) * 1000).toISOString()}`;
+        const posted = stook.postedCoinId(s.feedId) !== null;
         try {
-          const { parsed, vaas } = await fetchPast(`/v2/updates/price/${at}`, feed);
+          let { parsed, vaas } = await fetchPast(`/v2/updates/price/${at}`, feed);
+          // No CoinGecko point within five minutes of a close two hours old:
+          // the first one within the hour after it, so one gap in a thin
+          // coin's chart, or hourly points only (a keeper down a day), does
+          // not hold the series a week.
+          // Only for a close no live round settles on: a posted price is
+          // shared, and a round must settle on its close, not an hour after.
+          if (!parsed && posted && now - at > 7_200n && !(await liveRoundAt(pubkey, index)))
+            ({ parsed, vaas } = await fetchPast(`/v2/updates/price/${at}`, feed, { maxGap: WIDE_GAP_SECS }));
           // Hermes answering without the update, or without its predecessor's
           // time, is a glitch to retry, not a close to give up on.
           // From the push feed, live or rebuilt from history, the price must
@@ -1089,18 +1110,23 @@ export function createKeeper({
           const usable = parsed?.push || parsed?.rebuilt
             ? at <= BigInt(parsed.price.publish_time)
             : parsed?.metadata?.prev_publish_time && BigInt(parsed.metadata.prev_publish_time) < at && at <= BigInt(parsed.price.publish_time);
-          // CoinGecko answered without a price (an error would have thrown).
-          // Two hours on it is a failure; once the program may jump over the
-          // close, it is given up.
-          if (!parsed && stook.postedCoinId(s.feedId) !== null && now - at > 7_200n) {
+          // CoinGecko answered without a price, even within the hour (an
+          // error would have thrown). Nothing to retry soon: one note, then
+          // waiting (not a failure, so health still tells of other faults)
+          // until the program may jump over the close, when it is given up.
+          if (!parsed && posted && now - at > 7_200n) {
             if (now - at > stook.SKIP_AFTER_SECS) {
               unobservable.add(key);
               if (index > (skippedTo.get(name) ?? -1)) skippedTo.set(name, index);
               console.log(tag, "skipped for good: CoinGecko has no price");
               continue;
             }
-            console.error(tag, "failed: CoinGecko has no price");
-            failed(key); failures++; break;
+            console.error(tag, "waiting: CoinGecko has no price within the hour; the series waits until the close is a week old");
+            if (!toldMissing.has(key)) {
+              toldMissing.add(key);
+              tell(`CoinGecko has no ${stook.postedCoinId(s.feedId)} price for the close of ${new Date(Number(at) * 1000).toISOString()}. Series ${name.slice(0, 8)} waits until it is a week old.`);
+            }
+            failed(key, false, 3_600_000); break;
           }
           if (!usable) {
             console.log(tag, "hermes has no usable update yet; retrying later"); failed(key, false); break;
@@ -1126,10 +1152,15 @@ export function createKeeper({
           // the receiver no longer accepts, or not the settlement instant after
           // all. Remember those for good and search on; retry anything else
           // next pass, in order.
-          if (/GuardianSetExpired|OracleWrongFeed|SeriesAlreadyObserved/.test(why)) {
+          // A CoinGecko close the poster refuses as stale is final too: past
+          // its 8-day window it can never be posted (a new daily series
+          // reaching 20 days back). Not for a close under an hour old, which
+          // a lagging cluster clock may still call the future.
+          const stale = posted && now - at > 3_600n && ORACLE_STALE.test(why);
+          if (stale || /GuardianSetExpired|OracleWrongFeed|SeriesAlreadyObserved/.test(why)) {
             unobservable.add(key);
             if (index > (skippedTo.get(name) ?? -1)) skippedTo.set(name, index);
-            console.log(tag, "skipped for good:", (why.match(/Error Code: (\w+)/) ?? [])[1] ?? "unverifiable");
+            console.log(tag, "skipped for good:", stale ? "OracleStale" : (why.match(/Error Code: (\w+)/) ?? [])[1] ?? "unverifiable");
             const fresh = await connection.getAccountInfo(pubkey);
             if (fresh) s = stook.decodeSeries(fresh.data);
             continue;
