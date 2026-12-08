@@ -336,6 +336,28 @@ export default {
       if (status === 200 && body.price) ctx.waitUntil(cache.put(key, new Response(res.clone().body, { headers: { ...head, "cache-control": "public, max-age=86400" } })));
       return res;
     }
+    // /gecko/history?id=<feed hex>: CoinGecko's hourly prices for the last
+    // 32 days, for the round page's risk panel (the daily moves the floors
+    // are sized from). Display only.
+    if (url.pathname === "/gecko/history") {
+      const id = (url.searchParams.get("id") ?? "").toLowerCase().replace(/^0x/, "");
+      const coinId = Object.hasOwn(GECKO_FEEDS, id) ? GECKO_FEEDS[id] : null;
+      const head = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (!coinId) return new Response(JSON.stringify({ error: "unknown feed" }), { status: 400, headers: head });
+      const cache = caches.default, key = new Request(`${url.origin}/gecko/history?id=${id}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      let body, status = 200;
+      try {
+        const to = Math.floor(Date.now() / 3_600_000) * 3600;
+        const r = await gecko(env, `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${to - 32 * 86_400}&to=${to}`);
+        const points = (await r.json())?.prices;
+        if (!Array.isArray(points) || !points.length) throw new Error("empty");
+        body = { coin: coinId, points: points.map(([ms, p]) => [Math.round(ms / 1000), p]) };
+      } catch { body = { error: "unavailable" }; status = 502; }
+      const res = new Response(JSON.stringify(body), { status, headers: { ...head, "cache-control": `public, max-age=${status === 200 ? 300 : 10}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, new Response(res.clone().body, { headers: { ...head, "cache-control": "public, max-age=3600" } })));
+      return res;
+    }
     // An application to list a coin (the list page's form; site/apply.js).
     if (url.pathname === "/apply" && request.method === "POST") return apply(request, env);
     // /chatter: conversations for the floor, from the grammar (new every
