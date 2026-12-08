@@ -7,7 +7,12 @@ main = "worker.js"
 compatibility_date = "2026-08-01"
 # Variables set in the dashboard survive a deploy.
 keep_vars = true
-assets = { directory = "../apps/stook/dist", binding = "ASSETS", not_found_handling = "single-page-application", run_worker_first = true }
+# The Worker runs only for the routes it answers (data, call links, share
+# cards, video ranges). Every other page and file is served without it, so
+# a page view costs no Worker request: the free plan allows 100k a day for
+# the whole account. A new route in worker.js must be added here. The old
+# names (stooks.xyz, www.) move to stookstreet.xyz in index.html.
+assets = { directory = "../apps/stook/dist", binding = "ASSETS", not_found_handling = "single-page-application", run_worker_first = ["/api/*", "/actions.json", "/call/*", "/c/*", "/video/*", "/hermes/*", "/pyth", "/gecko/*", "/apply", "/chatter", "/chatter/*", "/tape/*", "/history", "/days", "/leaderboard", "/stats", "/lines", "/combo", "/combo/*", "/houses/*", "/usd", "/coins", "/prices", "/chart", "/supply"] }
 routes = [
   { pattern = "stookstreet.xyz", custom_domain = true },
   { pattern = "www.stookstreet.xyz", custom_domain = true },

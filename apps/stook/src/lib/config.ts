@@ -9,19 +9,22 @@ const PUBLIC_RPC = `https://api.${CLUSTER}.solana.com`;
 // the public endpoint rate-limits a browser after a few reads. Mainnet sets its own.
 export const RPC_URL: string = env.VITE_RPC_URL || (CLUSTER === "devnet" ? "https://soo-rpc.zak-a35.workers.dev" : PUBLIC_RPC);
 /**
- * The app's RPC fetch: when the proxy answers 429 (its own per-address limit,
- * or the Workers plan's daily cap), the same request goes to the public
- * endpoint, and so does every request for the next minute.
+ * The app's RPC fetch. On devnet, reads go to the public endpoint first: it
+ * costs nothing, and its limit is per visitor. When it answers 429, the
+ * request goes to the keyed proxy (RPC_URL), and so does every request for
+ * the next minute. The proxy is a Worker, and the free plan allows 100k
+ * Worker requests a day for the whole site, so it is the reserve, not the road.
  */
-let publicUntil = 0;
+let proxyUntil = 0;
 export const rpcFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-  const there = (u: string | URL | Request) => (typeof u === "string" && u.startsWith(RPC_URL) ? PUBLIC_RPC + u.slice(RPC_URL.length) : u);
-  if (RPC_URL === PUBLIC_RPC) return fetch(input, init);
-  if (Date.now() < publicUntil) return fetch(there(input), init);
-  const r = await fetch(input, init);
-  if (r.status !== 429) return r;
-  publicUntil = Date.now() + 60_000;
-  return fetch(there(input), init);
+  if (CLUSTER !== "devnet" || RPC_URL === PUBLIC_RPC || typeof input !== "string" || !input.startsWith(RPC_URL)) return fetch(input, init);
+  const pub = PUBLIC_RPC + input.slice(RPC_URL.length);
+  if (Date.now() >= proxyUntil) {
+    const r = await fetch(pub, init).catch(() => null);
+    if (r && r.status !== 429) return r;
+    proxyUntil = Date.now() + 60_000;
+  }
+  return fetch(input, init);
 };
 /** Confirmations subscribe over a websocket the HTTP proxy cannot carry. */
 export const WS_URL: string = env.VITE_WS_URL || `wss://api.${CLUSTER}.solana.com/`;
