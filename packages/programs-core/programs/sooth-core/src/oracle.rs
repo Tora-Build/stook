@@ -30,8 +30,16 @@ pub const PYTH_PUSH_ORACLE: Pubkey = pubkey!("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1
 /// does Pyth's history service). The push feeds refresh on their own, free to
 /// read: on devnet every 30 s (SOL) to 5 minutes (BTC, ETH), on mainnet every
 /// 15 s to a minute for the feeds Pyth keeps (SOL, BTC, ETH, ZEC). So the
-/// instant is "the first push price at or after it", within half an hour.
+/// instant is "the first push price at or after it", within half an hour on
+/// devnet.
+///
+/// Anyone can write a newer verified price into a push account, so the gap is
+/// a menu: whoever settles may pick any tick inside it. On mainnet, where the
+/// feeds push at least once a minute, it is kept to a minute and a half.
+#[cfg(not(feature = "mainnet"))]
 pub const PUSH_MAX_GAP_SECS: i64 = 30 * 60;
+#[cfg(feature = "mainnet")]
+pub const PUSH_MAX_GAP_SECS: i64 = 90;
 
 /// How late a past update may be and still teach a series its close
 /// (`observe_fit`). Past closes are learned from updates the push feeds took

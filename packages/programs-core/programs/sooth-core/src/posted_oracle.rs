@@ -23,8 +23,9 @@ pub const POSTED_EXPONENT: i32 = -8;
 /// to settle before it voids (`VOID_FALLBACK_SECS`) and the week after which a
 /// skipped close stops mattering (`SKIP_AFTER_SECS`), and a day. Short, so an
 /// account can be closed soon after (`close_posted_price`): a fifteen-minute
-/// series posts ~100 prices a day. A new daily series can no longer backfill
-/// its twenty closes from posted prices; it learns them as they come.
+/// series posts ~100 prices a day. A new daily series cannot backfill its
+/// twenty closes from posted prices, so the authority seeds it warm from its
+/// latest close (`series_seed`).
 pub const POSTED_MAX_AGE_SECS: i64 = 8 * 24 * 60 * 60;
 
 /// How much older than the posting window a price must be before its account

@@ -22,7 +22,7 @@ export const CLOCK_SKEW_SECS = 10n;
 /** After this long past a close, anyone may pay out a round’s positions and deposits, to their owners. */
 export const CLAIM_GRACE_SECS = 30n * 86_400n;
 export const SETTLE_MAX_GAP_SECS = 30n;
-/** How late a push-feed price may be after the instant (`PUSH_MAX_GAP_SECS`, devnet only). */
+/** How late a push-feed price may be after the instant (`PUSH_MAX_GAP_SECS`): 30 minutes on devnet, 90 s in the mainnet build. */
 export const PUSH_MAX_GAP_SECS = 1_800n;
 /** Confidence bar at open, as a settlement step: under 1% of the price. */
 export const OPEN_CONF_STEP_BPS = 200;

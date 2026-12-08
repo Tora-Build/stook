@@ -115,6 +115,44 @@ pub fn wad_mul(a: i128, b: i128) -> Result<i128, MathError> {
     Ok(if neg { -qi } else { qi })
 }
 
+/// `floor(a · b / d)` with the product taken at full 256-bit width, so it
+/// fails only when the result itself does not fit (or `d` is zero). The
+/// common case, a product that fits u128, is one multiply and one divide.
+pub fn mul_div_floor(a: u128, b: u128, d: u128) -> Option<u128> {
+    if d == 0 {
+        return None;
+    }
+    if let Some(p) = a.checked_mul(b) {
+        return Some(p / d);
+    }
+    // 256-bit product (hi, lo), as in `wad_mul`.
+    const M: u128 = (1u128 << 64) - 1;
+    let (a_hi, a_lo, b_hi, b_lo) = (a >> 64, a & M, b >> 64, b & M);
+    let ll = a_lo * b_lo;
+    let lh = a_lo * b_hi;
+    let hl = a_hi * b_lo;
+    let hh = a_hi * b_hi;
+    let mid = (ll >> 64) + (lh & M) + (hl & M);
+    let lo = (ll & M) | (mid << 64);
+    let hi = hh + (lh >> 64) + (hl >> 64) + (mid >> 64);
+    if hi >= d {
+        return None; // the quotient needs more than 128 bits
+    }
+    // Long division, one bit at a time: the remainder stays below `d`, and a
+    // remainder whose top bit shifts out is past `d` anyway.
+    let (mut rem, mut q) = (hi, 0u128);
+    for i in (0..128).rev() {
+        let carry = rem >> 127;
+        rem = (rem << 1) | ((lo >> i) & 1);
+        q <<= 1;
+        if carry == 1 || rem >= d {
+            rem = rem.wrapping_sub(d);
+            q |= 1;
+        }
+    }
+    Some(q)
+}
+
 /// Divide two WAD numbers: (a * WAD) / b.
 #[inline(always)]
 pub fn wad_div(a: i128, b: i128) -> Result<i128, MathError> {
@@ -582,5 +620,19 @@ mod large_divisor {
             let b: i128 = 1i128 << shift;
             assert!(wad_div(b + (b >> 7), b).is_err(), "2^{shift} must refuse, not misprice");
         }
+    }
+
+    #[test]
+    fn mul_div_floor_is_exact_past_u128() {
+        assert_eq!(mul_div_floor(7, 9, 4), Some(15));
+        assert_eq!(mul_div_floor(1, 1, 0), None);
+        let big = u128::MAX / 3;
+        // (big · 6) / 4 = big · 1.5, exactly, though big · 6 overflows.
+        assert_eq!(mul_div_floor(big, 6, 4), Some(big + big / 2));
+        assert_eq!(mul_div_floor(u128::MAX, u128::MAX, u128::MAX), Some(u128::MAX));
+        assert_eq!(mul_div_floor(u128::MAX, 2, 1), None);
+        // 1.8e16 tokens (9 decimals) against 1.8e22 shares: the case that bricked collect.
+        let (amount, shares, assets) = (18_000_000_000_000_000u128, 18_000_000_000_000_000_000_000u128, 18_000_000_000_000_000u128);
+        assert_eq!(mul_div_floor(amount * 20, shares + 1_000_000, assets + 1), Some((amount * 20) * ((shares + 1_000_000) / (assets + 1)) + (amount * 20) * ((shares + 1_000_000) % (assets + 1)) / (assets + 1)));
     }
 }

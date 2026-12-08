@@ -133,19 +133,17 @@ pub struct SeriesSeed<'info> {
     #[account(mut)]
     pub series: Box<Account<'info, Series>>,
 
-    /// CHECK: the Raydium pool the series' feed id names: only a pool-fed
-    /// series may be seeded.
-    #[account(
-        owner = RAYDIUM_CLMM @ SoothCoreError::SeriesNotSeedable,
-        constraint = pool.key().to_bytes() == series.feed_id @ SoothCoreError::SeriesNotSeedable,
-    )]
+    /// CHECK: the Raydium pool the series' feed id names, or (devnet) the
+    /// posted price of a CoinGecko-fed series for its latest close; checked
+    /// in the handler. A Pyth-fed series may not be seeded.
     pub pool: UncheckedAccount<'info>,
 
     /// CHECK: the pool's observation account; verified in `pool_oracle`.
+    /// Unread for a posted price.
     pub observation: UncheckedAccount<'info>,
 }
 
-/// Start a pool-fed series, warm. A pool keeps about a day of history, so a
+/// Start a pool-fed (or, on devnet, CoinGecko-fed) series, warm. A pool keeps about a day of history, so a
 /// series on it can neither start twenty closes back nor learn them on
 /// chain the way a Pyth-fed one does. Instead the authority measures the
 /// variance off chain and seeds it, once, before the series is warmed up;
@@ -159,7 +157,20 @@ pub fn series_seed_handler(ctx: Context<SeriesSeed>, var_wad: i128) -> Result<()
     require!(!s.warmed_up(), SoothCoreError::SeriesNotSeedable);
     let index = s.index_at_or_before(now);
     let at = s.close_of(index);
-    let p = pool_price_at(&ctx.accounts.pool.to_account_info(), &ctx.accounts.observation.to_account_info(), &s.feed_id, at)?;
+    let pool = ctx.accounts.pool.to_account_info();
+    let p = if crate::posted_oracle::is_posted(&pool) {
+        // A posted price can be written only eight days back, so a cold
+        // daily series could never reach the closes its warm-up starts from.
+        let p = crate::posted_oracle::read_posted(&pool, &s.feed_id)?;
+        require!(p.publish_time == at, SoothCoreError::OracleNotTheSettlementInstant);
+        p
+    } else {
+        require!(
+            *pool.owner == RAYDIUM_CLMM && pool.key().to_bytes() == s.feed_id,
+            SoothCoreError::SeriesNotSeedable
+        );
+        pool_price_at(&pool, &ctx.accounts.observation.to_account_info(), &s.feed_id, at)?
+    };
     s.var_wad = var_wad.clamp(VAR_MIN, VAR_MAX);
     s.observations = WARMUP_OBSERVATIONS;
     s.last_price = p.price;

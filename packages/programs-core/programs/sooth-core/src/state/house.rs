@@ -264,13 +264,15 @@ impl HouseEpoch {
 /// Shares `amount` buys at `(assets, shares)`. Floors: the depositor gets no
 /// more than they paid for.
 pub fn shares_for(amount: u64, assets: u64, shares: u128) -> Option<u128> {
-    (amount as u128).checked_mul(shares.checked_add(VIRTUAL_SHARES)?)?.checked_div(assets as u128 + 1)
+    // Full width: a 9-decimal coin's shares times a large deposit pass u128
+    // long before the shares themselves do.
+    crate::math::wad::mul_div_floor(amount as u128, shares.checked_add(VIRTUAL_SHARES)?, assets as u128 + 1)
 }
 
 /// Capital `n` shares redeem for at `(assets, shares)`. Floors: the house
 /// keeps the rounding.
 pub fn assets_for(n: u128, assets: u64, shares: u128) -> Option<u64> {
-    let v = n.checked_mul(assets as u128 + 1)?.checked_div(shares.checked_add(VIRTUAL_SHARES)?)?;
+    let v = crate::math::wad::mul_div_floor(n, assets as u128 + 1, shares.checked_add(VIRTUAL_SHARES)?)?;
     u64::try_from(v).ok().map(|v| v.min(assets))
 }
 
@@ -355,6 +357,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_large_queue_on_a_nine_decimal_coin_still_processes() {
+        // 20M tokens at 9 decimals in the house, 20M more queued: the product
+        // passes u128, the shares do not.
+        let mut h = house();
+        h.assets = 20_000_000 * 1_000_000_000;
+        h.total_shares = shares_for(h.assets, 0, 0).unwrap();
+        h.pending_deposits = 20_000_000 * 1_000_000_000;
+        let (paid, minted, wiped) = process_queue(&mut h).unwrap();
+        assert_eq!((paid, wiped), (0, false));
+        assert!(minted > 0 && h.assets == 40_000_000 * 1_000_000_000);
+        // The same deposit, priced the same: worth what was paid, to rounding.
+        assert!(h.assets / 2 - assets_for(minted, h.assets, h.total_shares).unwrap() <= 1);
+    }
 
     fn house() -> House {
         House {

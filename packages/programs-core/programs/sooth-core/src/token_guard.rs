@@ -240,13 +240,19 @@ pub fn gross_for(net: u64, fee: Option<(u16, u64)>) -> Option<u64> {
 
 /// Classify a mint account's raw data.
 pub fn classify(data: &[u8]) -> Verdict {
+    if data.len() < BASE_MINT_LEN {
+        return Verdict::Refused;
+    }
+    // A freeze authority can freeze the vault, and with it every payout: the
+    // same issuer power as `Pausable`, so the same verdict.
+    let base = if has_freeze_authority(data) { Verdict::IssuerTrusted } else { Verdict::Open };
     if data.len() == BASE_MINT_LEN {
-        return Verdict::Open; // classic SPL Token, or Token-2022 with nothing on it
+        return base; // classic SPL Token, or Token-2022 with nothing on it
     }
     if data.len() < TLV_START || data[ACCOUNT_TYPE_OFFSET] != ACCOUNT_TYPE_MINT {
         return Verdict::Refused;
     }
-    let mut verdict = Verdict::Open;
+    let mut verdict = base;
     let mut at = TLV_START;
     while at + 4 <= data.len() {
         let ty = u16::from_le_bytes([data[at], data[at + 1]]);
@@ -268,6 +274,14 @@ pub fn classify(data: &[u8]) -> Verdict {
         at += 4 + len;
     }
     verdict
+}
+
+/// The base mint's `freeze_authority`: a `COption<Pubkey>` whose 4-byte tag
+/// sits at offset 46 (after mint authority, supply, decimals, initialized).
+const FREEZE_AUTHORITY_TAG: usize = 46;
+
+fn has_freeze_authority(data: &[u8]) -> bool {
+    data.get(FREEZE_AUTHORITY_TAG..FREEZE_AUTHORITY_TAG + 4).map_or(true, |t| t != [0u8; 4])
 }
 
 /// The permissionless bar: `Open` only.
@@ -306,6 +320,19 @@ mod tests {
             d.extend_from_slice(value);
         }
         d
+    }
+
+    #[test]
+    fn a_freeze_authority_needs_approval() {
+        let mut classic = vec![0u8; BASE_MINT_LEN];
+        assert_eq!(classify(&classic), Verdict::Open);
+        classic[FREEZE_AUTHORITY_TAG] = 1;
+        assert_eq!(classify(&classic), Verdict::IssuerTrusted, "the issuer can freeze the vault");
+        let mut t22 = mint_with(&[(METADATA_POINTER, &[1u8; 64])]);
+        assert_eq!(classify(&t22), Verdict::Open);
+        t22[FREEZE_AUTHORITY_TAG] = 1;
+        assert_eq!(classify(&t22), Verdict::IssuerTrusted);
+        assert_eq!(classify(&[0u8; 40]), Verdict::Refused, "too short to be a mint");
     }
 
     #[test]

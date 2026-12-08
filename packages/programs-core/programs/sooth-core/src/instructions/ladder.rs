@@ -13,7 +13,7 @@ use anchor_spl::token_interface::{
 use crate::error::SoothCoreError;
 use crate::math::ladder::{apply_trade, band_width, bin_for, depth_at, liquidity_for_deposit, prior, tranche_pnl, Shape};
 use crate::math::{scalar_for, wad_to_amount_ceil, wad_to_amount_floor};
-use crate::oracle::{check_live_price, check_settlement_instant, read_price_update};
+use crate::oracle::{check_live_price, check_settlement_instant, read_price_update, PUSH_MAX_GAP_SECS};
 use crate::posted_oracle::is_posted;
 use crate::pool_oracle::{is_pool, pool_latest_price, price_for_instant, POOL_LIVE_MAX_AGE_SECS};
 use crate::state::ladder::*;
@@ -1164,7 +1164,8 @@ pub struct LadderVoid<'info> {
 /// - one that was never opened, once its opening window has passed;
 /// - one that opened, on proof that it cannot settle: the one update for its
 ///   close (the first at or after it) is more than 30 s late, too unsure,
-///   or on another exponent. While a valid update exists, only settling is
+///   or on another exponent, and the push window (`PUSH_MAX_GAP_SECS`) has
+///   passed without a push price settling it. While a valid update exists, only settling is
 ///   possible, so a losing trader can never void a round that could settle;
 /// - one that opened, with no proof, `void_wait` after its close.
 pub fn void_handler(ctx: Context<LadderVoid>) -> Result<()> {
@@ -1176,6 +1177,9 @@ pub fn void_handler(ctx: Context<LadderVoid>) -> Result<()> {
         && now >= l.settles_at
         && match &ctx.accounts.price_update {
             Some(a) => {
+                // A late or unsure tick proves nothing while a push price can
+                // still settle the close (`check_settlement_instant`, `push`).
+                require!(now > l.settles_at + PUSH_MAX_GAP_SECS, SoothCoreError::LadderStillSettleable);
                 let p = read_price_update(&a.to_account_info())?;
                 require!(p.feed_id == l.feed_id, SoothCoreError::OracleWrongFeed);
                 require!(p.verification.meets(ORACLE_MIN_SIGNATURES), SoothCoreError::OracleUnderVerified);

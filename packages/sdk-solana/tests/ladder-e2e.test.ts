@@ -407,8 +407,11 @@ describe("ladder end to end", () => {
     // failing the rule. While a valid one exists, only a settle can end it,
     // so a losing trader can never void a round that could settle.
     await refused(e, m.voidIt(e.priceAccount(updateAt(P0, settlesAt, settlesAt - 1n))), e.trader.kp, "LadderStillSettleable");
-    await refused(e, m.voidIt(e.priceAccount(updateAt(P0, settlesAt + 40n, settlesAt + 39n))), e.trader.kp, "OracleNotTheSettlementInstant"); // a later update proves nothing
+    // A tick 40 s late proves nothing while a push price may still settle the close.
+    await refused(e, m.voidIt(e.priceAccount(updateAt(P0, settlesAt + 40n, settlesAt - 1n))), e.trader.kp, "LadderStillSettleable");
     await refused(e, m.voidIt(), e.trader.kp, "LadderNotVoidable");    // no proof: that waits a week
+    warpClockTo(e.ctx, settlesAt + L.PUSH_MAX_GAP_SECS + 1n);
+    await refused(e, m.voidIt(e.priceAccount(updateAt(P0, settlesAt + 40n, settlesAt + 39n))), e.trader.kp, "OracleNotTheSettlementInstant"); // a later update proves nothing
     await ok(e, m.voidIt(e.priceAccount(updateAt(P0, settlesAt + 40n, settlesAt - 1n))), e.trader.kp); // Pyth was silent for 40 s across the close
     await refused(e, m.settle(e.priceAccount(updateAt(P0, settlesAt, settlesAt - 1n))), e.trader.kp); // void is final
     await refused(e, m.collectFees(), e.trader.kp);                    // nothing to sweep: fees went back into the pot

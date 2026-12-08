@@ -105,6 +105,49 @@ describe("a posted CoinGecko price", () => {
     expect(AccountLayout.decode(Buffer.from(raw(token))).amount - before).toBe(20n * UNIT);
   });
 
+  it("seeds a new daily series warm from its latest posted close", async () => {
+    const svm = new LiteSVM().withSigverify(false);
+    svm.addProgramFromFile(PROGRAM.toBase58() as any, SO);
+    const ctx = new SvmContext(svm);
+    const boss = Keypair.generate(), user = Keypair.generate(), mint = Keypair.generate().publicKey;
+    [boss.publicKey, user.publicKey, POSTER].forEach((k) => svm.airdrop(k.toBase58() as any, 10_000_000_000n as any));
+    const d = Buffer.alloc(MINT_SIZE);
+    MintLayout.encode({ mintAuthorityOption: 0, mintAuthority: PublicKey.default, supply: 10n ** 15n, decimals: 6, isInitialized: true, freezeAuthorityOption: 0, freezeAuthority: PublicKey.default }, d);
+    ctx.setAccount(mint, { executable: false, owner: TOKEN_PROGRAM_ID, lamports: 10_000_000n, data: d });
+    const send = async (ix: TransactionInstruction, by: PublicKey) => {
+      const tx = new Transaction().add(ComputeBudgetProgram.requestHeapFrame({ bytes: 262144 }), ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ix);
+      svm.expireBlockhash(); tx.recentBlockhash = svm.latestBlockhash() as any; tx.feePayer = by;
+      tx.compileMessage();
+      for (const k of new Set([by.toBase58(), ...ix.keys.filter((x) => x.isSigner).map((x) => x.pubkey.toBase58())])) tx.addSignature(new PublicKey(k), Buffer.alloc(64, 1));
+      const r = await ctx.banksClient.tryProcessTransaction(tx);
+      return { err: r.result, logs: (r.meta?.logMessages ?? []).join("\n") };
+    };
+    const ok = async (ix: TransactionInstruction, by: PublicKey) => { const r = await send(ix, by); expect(r.err, r.logs).toBeNull(); };
+    const refused = async (ix: TransactionInstruction, by: PublicKey, why: string) => { const r = await send(ix, by); expect(r.err).not.toBeNull(); expect(r.logs).toContain(why); };
+    const at = (t: bigint) => L.derivePostedPrice(FEED, t, PROGRAM);
+    const raw = (k: PublicKey) => new Uint8Array((svm.getAccount(k.toBase58() as any) as any).data);
+
+    const ser = testSeries(FEED, mint, T0, boss.publicKey, PROGRAM, 86_400);
+    await ok(L.initializeProtocolIx(boss.publicKey, boss.publicKey, PROGRAM), boss.publicKey);
+    await ok(ser.createIx(), boss.publicKey);
+    const last = ser.closeOf(ser.index), before = ser.closeOf(ser.index - 1);
+    warpClockTo(ctx, last + 600n);
+    await ok(L.postPriceIx({ poster: POSTER, feedId: FEED, at: last, price: P0, programId: PROGRAM }), POSTER);
+    await ok(L.postPriceIx({ poster: POSTER, feedId: FEED, at: before, price: P0, programId: PROGRAM }), POSTER);
+    // Cold, it may only start twenty closes back: farther than a price can be posted.
+    await refused(L.observeSeriesIx(ser.series, user.publicKey, at(last), ser.index, PROGRAM), user.publicKey, "Series");
+    const VAR = 4_000_000_000_000_000n;
+    await refused(L.seriesSeedIx(user.publicKey, ser.series, at(last), at(last), VAR, PROGRAM), user.publicKey, "Unauthorized");
+    await refused(L.seriesSeedIx(boss.publicKey, ser.series, at(before), at(before), VAR, PROGRAM), boss.publicKey, "OracleNotTheSettlementInstant");
+    await ok(L.seriesSeedIx(boss.publicKey, ser.series, at(last), at(last), VAR, PROGRAM), boss.publicKey);
+    const s = L.decodeSeries(raw(ser.series));
+    expect(L.warmedUp(s)).toBe(true);
+    expect(s.lastPrice).toBe(P0);
+    expect(s.lastAt).toBe(last);
+    // Once: a warm series is not seeded again.
+    await refused(L.seriesSeedIx(boss.publicKey, ser.series, at(last), at(last), VAR, PROGRAM), boss.publicKey, "SeriesNotSeedable");
+  });
+
   it("names a coin in its feed id, and nothing else reads as one", () => {
     expect(L.postedCoinId(FEED)).toBe("zcash");
     expect(L.postedCoinId(new Uint8Array(32).fill(9))).toBeNull();
