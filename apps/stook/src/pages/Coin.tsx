@@ -5,6 +5,7 @@
 // A coin with a house gets one round a day from it. Without one, anyone can
 // fund a day by hand from the calendar and be that round's house.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { routeOr, directChartOfCoin, directPrices } from "../lib/direct";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useConnection } from "@solana/wallet-adapter-react";
@@ -122,8 +123,8 @@ function CoinPage({ coin }: { coin: CoinT }) {
 
   // A listed coin quoted under its own key has no anchor tape to chart.
   const chartOn = !listing || qk !== keyOf(coin);
-  const chart = useQuery({ queryKey: ["chart", qk], queryFn: async () => (await fetch(`${DATA}/chart?coin=${qk}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>, enabled: chartOn, refetchInterval: 300_000 });
-  const quote = useQuery({ queryKey: ["quote", coin.symbol], queryFn: async () => (await fetch(`${DATA}/prices`, { cache: "no-store" })).json() as Promise<Record<string, unknown>>, refetchInterval: 60_000 });
+  const chart = useQuery({ queryKey: ["chart", qk], queryFn: () => routeOr<{ points: [number, number][] }>(`${DATA}/chart?coin=${qk}`, () => directChartOfCoin(qk)), enabled: chartOn, refetchInterval: 300_000 });
+  const quote = useQuery({ queryKey: ["quote", coin.symbol], queryFn: () => routeOr<Record<string, unknown>>(`${DATA}/prices`, directPrices), refetchInterval: 60_000 });
   const cq = useCoinQuotes().data?.[coin.symbol];
   const street = useStreetRounds(now).data?.find((r) => r.coin.symbol === coin.symbol);
 

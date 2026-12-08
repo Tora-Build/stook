@@ -2,7 +2,7 @@
 // network, the last few bells of each, and each anchor's price. One chain
 // read for every coin's series, then one for all their rounds.
 import { useMemo } from "react";
-import { routeOr, directChart } from "../../lib/direct";
+import { routeOr, directChart, directPrices } from "../../lib/direct";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { useQuery } from "@tanstack/react-query";
 import type { PublicKey } from "@solana/web3.js";
@@ -97,7 +97,7 @@ export type Quote = { price: number; change24h: number | null };
 
 /** Anchor prices from /prices, keyed by coin symbol (shared with the rest of the app). */
 export const useAnchorQuotes = () =>
-  useQuery({ queryKey: ["quotes"], queryFn: async () => bySymbol((await (await fetch("/prices", { cache: "no-store" })).json()) as Record<string, Quote>), refetchInterval: 60_000 });
+  useQuery({ queryKey: ["quotes"], queryFn: async () => bySymbol(await routeOr<Record<string, Quote>>("/prices", directPrices)), refetchInterval: 60_000 });
 
 /** The live price of the feed a round settles on, and its 24h move when known. */
 export function useFeedQuote(r: StreetRound | undefined): Quote | null {

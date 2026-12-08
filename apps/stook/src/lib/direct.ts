@@ -57,3 +57,22 @@ export async function directHistory(coinId: string): Promise<{ points: [number, 
   if (!Array.isArray(j?.prices) || !j.prices.length) throw new Error("unavailable");
   return { points: j.prices.map(([ms, p]: [number, number]) => [Math.round(ms / 1000), p]) };
 }
+
+/** `/prices` from CoinGecko: each street coin's anchor price and 24 h move, by route key. */
+export async function directPrices(): Promise<Record<string, { price: number; at: number; change24h: number | null }>> {
+  const ids = new Map<string, string>();
+  for (const c of COINS) { const id = geckoIdOf(anchorOf(c).symbol); if (id) ids.set(keyOf(c), id); }
+  const j = await (await fetch(`${CG}/simple/price?ids=${[...new Set(ids.values())].join(",")}&vs_currencies=usd&include_24hr_change=true&include_last_updated_at=true`)).json();
+  const out: Record<string, { price: number; at: number; change24h: number | null }> = {};
+  for (const [k, id] of ids) {
+    const q = j?.[id];
+    if (q?.usd > 0) out[k] = { price: q.usd, at: Number(q.last_updated_at) || Math.floor(Date.now() / 1000), change24h: typeof q.usd_24h_change === "number" ? q.usd_24h_change : null };
+  }
+  return out;
+}
+
+/** `/chart?coin=` from CoinGecko, by route key. */
+export const directChartOfCoin = (key: string) => {
+  const c = COINS.find((x) => keyOf(x) === key);
+  return c ? directChart(anchorOf(c).symbol) : Promise.resolve({ points: [] as [number, number][] });
+};
