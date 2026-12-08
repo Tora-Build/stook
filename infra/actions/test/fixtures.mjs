@@ -33,10 +33,11 @@ export function seriesBytes({ feedId, quoteMint, clock = stook.CLOCK_NEW_YORK })
 
 /** A house whose money is in `round` (or idle when null). */
 export function houseBytes({ series, quoteMint, round }) {
-  const w = new Writer(8 + 32 * 5 + 8 * 4 + 16 * 2 + 4 * 3 + 2 + 8 + 8).bytes(HOUSE_DISC);
+  // The tail is liveRounds, peakPrice and drainedDay, as the SDK reads them.
+  const w = new Writer(8 + 32 * 5 + 8 * 4 + 16 * 2 + 4 * 3 + 2 + 8 + 8 + 1 + 8 + 4).bytes(HOUSE_DISC);
   w.key(series).key(quoteMint).key(key()).key(round ?? PublicKey.default).key(key());
   w.u64(1_000_000_000n).u64(500_000_000n).u64(0n).u64(0n).i128(1_500_000_000n).i128(0n);
-  return w.u32(3).u32(1).u32(20_789).skip(2).u64(10_000_000n).u64(0n).b;
+  return w.u32(3).u32(1).u32(20_789).skip(2).u64(10_000_000n).u64(0n).u8(0).u64(0n).u32(0).b;
 }
 
 /** A round of `series` on the SDK's own opening maths, so the curve is real. */

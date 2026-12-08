@@ -6,6 +6,7 @@ import { COINS, NotFound, Refused, connectionFor, resolveRound, roundSummary } f
 import { BadCall, callFor, cardFor, collectCardFor, collectFor } from "./call.mjs";
 import { ipHash, ourOrigin, sponsorFor, sponsorOn, sponsorState } from "./sponsor.mjs";
 import { SponsorLimits, limitsFor } from "./limits.mjs";
+import { RATE, allowed } from "./rate.mjs";
 
 // The Durable Object's class, named in wrangler.toml.
 export { SponsorLimits };
@@ -85,6 +86,31 @@ async function answer(request, get, post) {
 export const call = (request, url, sym, env, { conn = connectionFor(env), now = Date.now(), get = fetch } = {}) =>
   answer(request, () => cardFor(conn, sym, env, now, get), (account) => callFor(conn, sym, url.searchParams, account, env, now, get));
 
+// A card costs about four soo-rpc reads and says the same to everyone: the
+// round, the live price and three buttons. The edge keeps one per coin for
+// this long, so a loop of GETs reaches the chain once a minute.
+const CARD_TTL_SECS = 60;
+
+/**
+ * call()'s GET through the edge cache. The card reads no query string, so the
+ * key is the coin's name alone; a name that is not a coin reads nothing and is
+ * not kept. A 502 is never kept.
+ */
+export async function cachedCard(request, url, sym, env, ctx, { cache = globalThis.caches?.default, run = call } = {}) {
+  const coin = sym.toUpperCase();
+  if (!Object.hasOwn(COINS, coin)) return run(request, url, sym, env);
+  const key = new Request(`${url.origin}/api/call/${coin}`);
+  const hit = cache && (await cache.match(key));
+  if (hit) return action(await hit.json(), hit.status);
+  const res = await run(request, url, coin, env);
+  if (cache && res.status !== 502) {
+    const body = await res.clone().text();
+    const put = cache.put(key, new Response(body, { status: res.status, headers: { "content-type": "application/json", "cache-control": `max-age=${CARD_TTL_SECS}` } }));
+    ctx?.waitUntil ? ctx.waitUntil(put) : await put;
+  }
+  return res;
+}
+
 export const collect = (request, url, ladder, env, { conn = connectionFor(env) } = {}) =>
   answer(request, () => collectCardFor(conn, ladder, url.searchParams, env), (account) => collectFor(conn, ladder, url.searchParams, account, env));
 
@@ -113,14 +139,26 @@ export async function sponsor(request, url, env, { conn = null, limits = null, n
   }
 }
 
+// Too many requests from one address: say when to come back.
+const busy = (res) => { res.headers.set("retry-after", String(RATE.windowSecs)); return res; };
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/api/health") return cachedHealth(url, env, ctx);
-    if (url.pathname === "/api/sponsor" && (request.method === "GET" || request.method === "POST")) return sponsor(request, url, env);
+    if (url.pathname === "/api/sponsor" && (request.method === "GET" || request.method === "POST")) {
+      // The app hides the offer for a minute on "chain", and for good on a why it does not know.
+      if (request.method === "POST" && !(await allowed(request, env))) return busy(json({ why: "chain", message: "Too many tries. Wait a few seconds." }, 429));
+      return sponsor(request, url, env);
+    }
     const m = /^\/api\/(?:call\/([A-Za-z]{1,10})|collect\/([1-9A-HJ-NP-Za-km-z]{32,44}))\/?$/.exec(url.pathname);
     if (m && request.method === "OPTIONS") return new Response(null, { status: 204, headers: ACTION_HEADERS });
-    if (m && (request.method === "GET" || request.method === "POST")) return m[1] ? call(request, url, m[1], env) : collect(request, url, m[2], env);
+    if (m && (request.method === "GET" || request.method === "POST")) {
+      if (m[1] && request.method === "GET") return cachedCard(request, url, m[1], env, ctx);
+      // Every other one reads the chain for its own wallet or list, so it is counted per address.
+      if (!(await allowed(request, env))) return busy(action({ message: "Too many requests. Wait a few seconds." }, 429));
+      return m[1] ? call(request, url, m[1], env) : collect(request, url, m[2], env);
+    }
     return json({ ok: false, error: "not found" }, 404);
   },
 };

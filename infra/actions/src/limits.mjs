@@ -8,10 +8,22 @@
 
 /**
  * Per UTC day: a wallet's tries from one address (from one, so nobody else can
- * spend them), an address's wallets and tries, the same for an IPv6 /48, and
- * everyone's calls. Tries that died do not count for everyone.
+ * spend them), an address's wallets and tries, the same for an IPv6 /48 or an
+ * IPv4 /24, and everyone's calls, opened through the day (dayCap). Tries that
+ * died do not count for everyone.
  */
-export const LIMITS = { walletTries: 3, ipCalls: 5, ipTries: 20, netCalls: 20, netTries: 80, dayCalls: 200 };
+export const LIMITS = { walletTries: 3, ipCalls: 5, ipTries: 20, netCalls: 20, netTries: 80, dayCalls: 200, dayOpen: 50 };
+
+/**
+ * How many of the day's calls are open at `now` (in s): dayOpen at 00:00 UTC,
+ * and the rest a 24th each hour, so a script early in the UTC day cannot take
+ * them all. What an hour does not use stays open for the hours after.
+ */
+export function dayCap(now) {
+  const hours = Math.floor((now % 86_400) / 3_600) + 1;
+  return LIMITS.dayOpen + Math.floor(((LIMITS.dayCalls - LIMITS.dayOpen) * hours) / 24);
+}
+
 /** Reservations older than this are worth asking the chain about: a blockhash lives about 60 to 90 s. */
 export const STALE_SECS = 120;
 /** How long a signed answer is worth giving out again: past this its blockhash is near its end. */
@@ -40,7 +52,7 @@ export class Limits {
     if (this.n("wallet = ? AND ip = ? AND day = ?", wallet, ip, day) >= LIMITS.walletTries) return { why: "tries" };
     if (this.n("ip = ? AND day = ? AND state != 'released'", ip, day) >= LIMITS.ipCalls || this.n("ip = ? AND day = ?", ip, day) >= LIMITS.ipTries) return { why: "ip" };
     if (this.n("net = ? AND day = ? AND state != 'released'", net, day) >= LIMITS.netCalls || this.n("net = ? AND day = ?", net, day) >= LIMITS.netTries) return { why: "ip" };
-    if (this.n("day = ? AND state != 'released'", day) >= LIMITS.dayCalls) return { why: "full" };
+    if (this.n("day = ? AND state != 'released'", day) >= dayCap(now)) return { why: "full" };
     return null;
   }
 

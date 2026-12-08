@@ -16,6 +16,7 @@ import { stook } from "@sooth/sdk-solana";
 import { BadCall } from "./call.mjs";
 import { COINS, coinOf, resolveRound } from "./round.mjs";
 import { usdRate } from "./price.mjs";
+import { ipGroup } from "./rate.mjs";
 import { LATE_SLIPPAGE_BPS, QUOTE_AHEAD_SECS, ataOf, parseShape, positionKeys, shapeKey, sponsoredTx, txBase64, walletKey } from "./build.mjs";
 
 export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
@@ -49,17 +50,14 @@ export const sponsorOn = (env) => !!env.SPONSOR_KEY && !!env.SPONSOR_LIMITS;
  * Who is asking, as a hash. Cloudflare's edge sets cf-connecting-ip and drops
  * a client's own; the site Worker hands the same request over its binding, so
  * it is the visitor's on both ways in. An IPv6 home has a whole /64, so that
- * counts as one; `groups` 3 is the wider /48. Null without an address: then no free call.
+ * counts as one; `groups` 3 is the wider /48, and for IPv4 the /24, so one
+ * block of IPv4 addresses cannot take the pool 5 calls at a time.
+ * Null without an address: then no free call.
  */
 export async function ipHash(request, env, day, groups = 4) {
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip) return null;
-  let who = ip;
-  if (ip.includes(":") && !ip.includes(".")) {
-    const [a, b] = ip.toLowerCase().split("%")[0].split("::"), head = a ? a.split(":") : [], tail = b ? b.split(":") : [];
-    const full = b === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail];
-    who = full.slice(0, groups).map((x) => parseInt(x || "0", 16).toString(16)).join(":");
-  }
+  const who = ipGroup(ip, groups);
   // Keyed with the secret and the day, so a row cannot be turned back into an address or followed.
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`ip:${env.SPONSOR_KEY}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const h = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${day}:${who}`)));

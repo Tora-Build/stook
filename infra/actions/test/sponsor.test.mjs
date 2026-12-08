@@ -5,7 +5,7 @@ import { stook } from "@sooth/sdk-solana";
 import worker, { sponsor } from "../src/index.mjs";
 import { DEVNET_GENESIS, MIN_SPONSOR, ipHash, keyFrom, parseOrder } from "../src/sponsor.mjs";
 import { parseShape } from "../src/build.mjs";
-import { LIMITS, SponsorLimits } from "../src/limits.mjs";
+import { LIMITS, SponsorLimits, dayCap } from "../src/limits.mjs";
 import { THU_11_NY, fakeConn, key, world } from "./fixtures.mjs";
 import { memoryLimits } from "./limits.mjs";
 
@@ -185,6 +185,33 @@ test("a /48 has its own limit, for calls and for tries", async () => {
   const { l } = memoryLimits();
   for (let n = 0; n < LIMITS.netTries; n++) l.settle({ id: l.reserve({ wallet: `w${n}`, ip: `ip${n}`, net: "n", order: "o", height: 1, now: T }).id, state: "released" });
   assert.equal(l.why({ wallet: "new", ip: "new", net: "n", now: T }).why, "ip");
+});
+
+test("an IPv4 /24 shares one limit, as an IPv6 /48 does", async () => {
+  const c = setup();
+  for (let n = 0; n < LIMITS.netCalls; n++) assert.equal((await c.post(key(), {}, { ip: `198.51.100.${n}` })).status, 200);
+  assert.equal((await c.post(key(), {}, { ip: "198.51.100.250" })).body.why, "ip");
+  assert.equal((await c.post(key(), {}, { ip: "198.51.101.1" })).status, 200);
+  const env = { SPONSOR_KEY: "k" }, h = (ip) => ipHash(new Request("https://x", { headers: { "cf-connecting-ip": ip } }), env, 1, 3);
+  assert.equal(await h("198.51.100.7"), await h("198.51.100.200"));
+  assert.notEqual(await h("198.51.100.7"), await h("198.51.101.7"));
+});
+
+test("the day's pool opens through the day: a script at 00:00 UTC cannot take it all", () => {
+  const day = Math.floor(T / 86_400) * 86_400;
+  assert.equal(dayCap(day), LIMITS.dayOpen + Math.floor((LIMITS.dayCalls - LIMITS.dayOpen) / 24));
+  assert.ok(dayCap(day + 12 * 3_600) < LIMITS.dayCalls);
+  assert.equal(dayCap(day + 23 * 3_600), LIMITS.dayCalls);
+  assert.equal(dayCap(day + 86_399), LIMITS.dayCalls);
+  const { l } = memoryLimits();
+  let n = 0;
+  while (!l.reserve({ wallet: `w${n}`, ip: `ip${n}`, order: "o", height: 1, now: day + 60 }).why) n++;
+  assert.equal(n, dayCap(day));
+  assert.equal(l.why({ wallet: "new", ip: "new", now: day + 3_599 }).why, "full");
+  assert.equal(l.why({ wallet: "new", ip: "new", now: day + 3_600 }), null, "the next hour adds more");
+  // What the morning did not use is still there in the evening.
+  const { l: quiet } = memoryLimits();
+  for (n = 0; n < LIMITS.dayCalls - 1; n++) assert.ok(quiet.reserve({ wallet: `w${n}`, ip: `ip${n}`, order: "o", height: 1, now: day + 23 * 3_600 }).id);
 });
 
 test("a POST comes from our own pages, as JSON", async () => {

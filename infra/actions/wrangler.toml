@@ -25,6 +25,14 @@ HEALTH_COIN = "ZCAT"
 # The coins that take calls now; a call on one that left can still be collected.
 CALL_COINS = "ZCAT,SI"
 
+# POSTs to /api/call and /api/sponsor, and /api/collect, per client address
+# (src/rate.mjs); its numbers must match RATE there. GET cards are kept at the
+# edge instead. 7001 and 7002 are soo-rpc's; an id must be unique per account.
+[[ratelimits]]
+name = "CALL_LIMITER"
+namespace_id = "7003"
+simple = { limit = 20, period = 10 }
+
 # Free first calls (src/sponsor.mjs). Off until the SPONSOR_KEY secret is set;
 # FAUCET_KEY lets it mint the coins a wallet lacks. Both are JSON byte arrays,
 # devnet keys only:  wrangler secret put SPONSOR_KEY   wrangler secret put FAUCET_KEY
