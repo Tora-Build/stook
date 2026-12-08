@@ -62,11 +62,11 @@ const ALL_COINS: Coin[] = [
 ];
 
 /** The tables on the street. */
-export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI");
+export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI" || c.symbol === "KNOTS");
 /** Every coin that ever had a table: calls and house shares held in one that
  *  left must still be named, listed and collected. */
 export const EVERY_COIN: Coin[] = ALL_COINS;
-/** Whether coins listed by anyone are shown. Off while the street has two tables. */
+/** Whether coins listed by anyone are shown. Off while the street has three tables. */
 export const SHOW_LISTED: boolean = false;
 
 /**

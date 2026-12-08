@@ -50,6 +50,7 @@ export const raw = (price) => BigInt(Math.round(price * 10 ** -stook.POSTED_EXPO
 export const CHECK_MINTS = {
   zcash: "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
   "nvidia-xstock": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+  "stonk-3": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
 };
 export const CHECK_MAX_BPS = Number(process.env.GECKO_CHECK_BPS ?? 300);
 /** A pool's five-minute candle may start at most this long before the instant. */

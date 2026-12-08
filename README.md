@@ -9,13 +9,14 @@ a distribution across price bands, and the market's job is to price all of them
 together so they always sum to one. Place your call, buy the band it falls in,
 and sell out any time before trading locks.
 
-**Live on devnet:** https://stookstreet.xyz. Two tables, one round each a day,
+**Live on devnet:** https://stookstreet.xyz. Three tables, one round each a day,
 closing at 4 PM New York:
 
 | Table | The round asks | Paid in | Price source |
 |---|---|---|---|
 | [ZCAT](https://stookstreet.xyz/call/ZCAT) | where ZEC closes | ZCAT test coins | CoinGecko, `zcash` |
 | [SI](https://stookstreet.xyz/call/SI) (Super Inu, paired with Nvidia xStock) | where NVDAx closes | SI test coins | CoinGecko, `nvidia-xstock` |
+| [KNOTS](https://stookstreet.xyz/floors?t=KNOTS) (paired with STONK, a $43M Solana token) | where STONK closes | KNOTS test coins | CoinGecko, `stonk-3` |
 
 | Floors: pick where the price closes | The Cone: draw the next hour | Check the close |
 |---|---|---|
@@ -113,8 +114,11 @@ from 1 Dec, for the Long Tail hackathon and after:
   The keeper posts CoinGecko's price for an instant into an account that is
   written once and never changed, and the program opens, settles and learns
   from it ([`c06fcbb`](https://github.com/Tora-Build/stook/commit/c06fcbb), [`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`5d2a55a`](https://github.com/Tora-Build/stook/commit/5d2a55a)).
-- **Two tables on long-tail assets:** ZCAT on ZEC, and SI on NVDAx, a
-  tokenized Nvidia stock, both priced by CoinGecko ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e)).
+- **Three tables on long-tail assets:** ZCAT on ZEC, SI on NVDAx, a
+  tokenized Nvidia stock, and KNOTS on STONK, a small Solana token (rank
+  about 400 on CoinGecko), all priced by CoinGecko. A new daily table starts
+  warm: its volatility is seeded once from CoinGecko's last 30 daily closes
+  (`series_seed`, `scripts/devnet/seed-gecko.mjs`) ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e)).
 - **The Cone,** the 15-minute game: draw the next hour, four calls with one
   signature, rounds that overlap and thin toward the close, a shared house pot
   and a house odds bot ([`439db74`](https://github.com/Tora-Build/stook/commit/439db74), [`0b6a8ab`](https://github.com/Tora-Build/stook/commit/0b6a8ab), [`84dad88`](https://github.com/Tora-Build/stook/commit/84dad88), [`cd0eba8`](https://github.com/Tora-Build/stook/commit/cd0eba8), [`11a18bc`](https://github.com/Tora-Build/stook/commit/11a18bc)).

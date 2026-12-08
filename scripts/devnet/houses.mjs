@@ -20,7 +20,7 @@ const TWINS = JSON.parse(env.match(/^VITE_DEVNET_MINTS=(.+)$/m)?.[1] ?? "{}");
 const faucet = () => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.match(/^VITE_FAUCET_AUTHORITY_BYTES=(.+)$/m)[1])));
 // Devnet feeds (VITE_FEED_OVERRIDES in the app's build): CoinGecko prices the keeper posts.
 const feedOf = (id) => Buffer.from(stook.postedFeedId(id)).toString("hex");
-const FEEDS = { ZCAT: feedOf("zcash"), SI: feedOf("nvidia-xstock") };
+const FEEDS = { ZCAT: feedOf("zcash"), SI: feedOf("nvidia-xstock"), KNOTS: feedOf("stonk-3") };
 const hex = (h) => Uint8Array.from(h.match(/.{2}/g).map((b) => parseInt(b, 16)));
 const send = (ixs, signers = [payer]) => sendAndConfirmTransaction(c, new Transaction().add(...stook.withHeap(ixs, 200_000)), signers);
 const [cmd, ...rest] = process.argv.slice(2);

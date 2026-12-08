@@ -20,7 +20,7 @@ const MINTS = JSON.parse(env.match(/VITE_DEVNET_MINTS=(.*)/)[1]);
 
 // Devnet rounds run on CoinGecko prices the keeper posts (VITE_FEED_OVERRIDES in the app's build).
 const hexOf = (id) => Buffer.from(stook.postedFeedId(id)).toString("hex");
-const COINS = { ZCAT: { feed: hexOf("zcash") }, SI: { feed: hexOf("nvidia-xstock") } };
+const COINS = { ZCAT: { feed: hexOf("zcash") }, SI: { feed: hexOf("nvidia-xstock") }, KNOTS: { feed: hexOf("stonk-3") } };
 const hexBytes = (h) => Uint8Array.from(h.match(/.{2}/g).map((b) => parseInt(b, 16)));
 
 const cmd = process.argv[2] ?? "show";

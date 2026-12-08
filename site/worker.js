@@ -19,6 +19,7 @@ const LIVE_FALLBACK = {
 const COINS = {
   ZCAT: { kind: "coingecko", id: "zcash", fallback: { kind: "yahoo", symbol: "ZEC-USD" } },
   SI: { kind: "coingecko", id: "nvidia-xstock", fallback: { kind: "yahoo", symbol: "NVDA" } },
+  KNOTS: { kind: "coingecko", id: "stonk-3" },
 };
 const UA = { "user-agent": "Mozilla/5.0 stook-street", accept: "application/json" };
 
@@ -27,6 +28,7 @@ const UA = { "user-agent": "Mozilla/5.0 stook-street", accept: "application/json
 const BASE_MINTS = {
   ZCAT: "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
   SI: "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+  KNOTS: "8RVBk8vxLiUHueLUW1f4izFVqN3nWippLhkohKg6EGkS",
 };
 
 /** Jupiter's price API for the coins: { ZCAT: { usd, change24h }, … }; a coin it lacks is left out. */
@@ -134,7 +136,7 @@ async function series(src, record = false) {
 // coin's own dollar price and move, and the time to the bell.
 // A coin's ticker, where it differs from its key here.
 const TICKER = {};
-const ANCHORS = { ZCAT: ["Zcash", 2], SI: ["NVDAx", 2] };
+const ANCHORS = { ZCAT: ["Zcash", 2], SI: ["NVDAx", 2], KNOTS: ["STONK", 5] };
 // The test build's feeds, the text `coingecko:<coin id>` (program: posted_oracle).
 const GECKO_FEEDS = Object.fromEntries(Object.values(COINS).map((c) => [[...`coingecko:${c.id}`].map((x) => x.charCodeAt(0).toString(16)).join("").padEnd(64, "0"), c.id]));
 
@@ -600,7 +602,7 @@ export default {
     if (url.pathname === "/chart") {
       // by coin (its anchor), or by a plain symbol Yahoo carries — used for
       // crypto feeds and for custom rounds
-      const BY_ANCHOR = { ZEC: "ZCAT", NVDAx: "SI" };
+      const BY_ANCHOR = { ZEC: "ZCAT", NVDAx: "SI", STONK: "KNOTS" };
       const SYMS = { BTC: "BTC-USD", SOL: "SOL-USD", DOGE: "DOGE-USD", XRP: "XRP-USD", BNB: "BNB-USD", SPY: "SPY", GLDx: "GLD", GLD: "GLD", SPYx: "SPY" };
       const sym = url.searchParams.get("sym");
       const coinKey = url.searchParams.get("coin");
