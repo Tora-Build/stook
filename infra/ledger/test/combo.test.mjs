@@ -27,10 +27,11 @@ function roundsOf(bins, { series = S, start = 10, voided = -1, settled = true } 
   }]);
 }
 let k = 0;
-/** A leg: `shares` pay 1 base unit each if the bin is in [lo, hi]; cost = chance x shares, plus a 1% fee. */
-const leg = (sig, wallet, ladder, lo, hi, { shares = 10n * ONE, chance = 0.4 } = {}) => {
+/** A leg: `shares` pay 1 base unit each if the bin is in [lo, hi]; cost = chance x shares, plus a 1% fee,
+ *  and what left the wallet (amountIn) gross of the coin's transfer fee `tf`, as decode.mjs reads it. */
+const leg = (sig, wallet, ladder, lo, hi, { shares = 10n * ONE, chance = 0.4, tf } = {}) => {
   const amount = BigInt(Math.round(Number(shares) * chance)), fee = amount / 100n;
-  return { sig, ix: 0, sub: k++, slot: 1, time: T0 + 10, wallet, ladder, kind: "buy", lo, hi, h: 1, shares: String(shares), amountIn: String(amount + fee), fee: String(fee) };
+  return { sig, ix: 0, sub: k++, slot: 1, time: T0 + 10, wallet, ladder, kind: "buy", lo, hi, h: 1, shares: String(shares), amountIn: String(stook.grossFor(amount + fee, tf)), fee: String(fee) };
 };
 /** A line of 4 legs at bins [30,30], each hit when its round settles on 30. */
 function setup(bins, opts = {}) {
@@ -452,15 +453,16 @@ test("a leg must be one plain band: two boxes or a tent do not count", () => {
 
 test("profit is net of the 3% transfer fee, on the way in and on the way out", () => {
   const tf = { bps: 300, maxFee: 10n ** 18n };
-  const r = evaluate(setup([30, 30, 30, 30]).lines[0], { ...ctx, feeOf: () => tf });
+  const r = evaluate(setup([30, 30, 30, 30], { tf }).lines[0], { ...ctx, feeOf: () => tf });
   const cost = 4n * stook.grossFor(4_040_000n, tf), payout = 4n * stook.netOf(10n * ONE, tf);
   assert.deepEqual([r.cost, r.payout, r.profit, r.bonus], [String(cost), String(payout), String(payout - cost), String(payout - cost)]);
   assert.equal(r.gross, String(grossUp(payout - cost, tf).gross), "the cap counts what is sent");
   // a line that only made money before the fee gets nothing
   // 3 of 4: pays 30, costs 3 x 4.04 + 17.37 (the missed leg, 43 shares at 40%): about 0.51 up before the fee
-  const thin = setup([30, 30, 30, 1]);
+  const thin = setup([30, 30, 30, 1]), thinFee = setup([30, 30, 30, 1], { tf });
   Object.assign(thin.lines[0].legs[3].rows[0], leg("sigA", A, thin.rounds[3][0], 30, 30, { shares: 43n * ONE, chance: 0.4 }));
-  const before = evaluate(thin.lines[0], ctx), after = evaluate(thin.lines[0], { ...ctx, feeOf: () => tf });
+  Object.assign(thinFee.lines[0].legs[3].rows[0], leg("sigA", A, thinFee.rounds[3][0], 30, 30, { shares: 43n * ONE, chance: 0.4, tf }));
+  const before = evaluate(thin.lines[0], ctx), after = evaluate(thinFee.lines[0], { ...ctx, feeOf: () => tf });
   assert.ok(BigInt(before.profit) > 0n && BigInt(after.profit) <= 0n);
   assert.equal(after.status, "no bonus");
   // the fee not known yet: ask again
@@ -472,4 +474,13 @@ test("no coin size: wait, even with no dollar minimum", () => {
   for (const l of s.lines[0].legs) l.round = { ...l.round, decimals: null };
   const noMin = comboConfig({ COMBO: "1", COMBO_MIN_LEG_USD: "0" });
   assert.equal(evaluate(s.lines[0], { ...ctx, cfg: noMin }), null);
+});
+
+test("a leg's chance is the program's price, not the transfer fee on top", () => {
+  // 59% plus the 1% fee is under the 60% cap; gross of a 3% transfer fee it would read over it.
+  const tf = { bps: 300, maxFee: 10n ** 18n };
+  const r = evaluate(setup([30, 30, 30, 30], { tf, chance: 0.59 }).lines[0], { ...ctx, feeOf: () => tf });
+  assert.notEqual(r.status, "not eligible", r.reason);
+  // 61% is over it, fee or not.
+  assert.equal(evaluate(setup([30, 30, 30, 30], { tf, chance: 0.61 }).lines[0], { ...ctx, feeOf: () => tf }).status, "not eligible");
 });

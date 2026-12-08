@@ -8,9 +8,9 @@
 // they cost (amountIn, the program's fee in).
 //
 // Profit is net of the coin's transfer fee: each leg's pay as it arrives
-// (minus the fee) less each leg's cost grossed up by the fee (a Cone line's 4
-// trades share one token account, so the ledger only knows what the program
-// got).
+// (minus the fee) less what each leg's buy took from the wallet. That is the
+// program's own transfer out of the wallet, gross of the fee (decode.mjs), so
+// a top-up into the same account in the transaction cannot shrink it.
 //
 // Who gets it: exactly 4 legs in one transaction, on 4 rounds in a row; each
 // leg exactly one plain band (one buy, h = 1); every leg at least
@@ -183,8 +183,8 @@ export function evaluate(line, { cfg, excluded, usdOf, feeOf = () => null }) {
   const base = { lineId: line.lineId, owner: line.owner, series, mint, decimals, placedAt: line.time, settledAt, day: dayOf(settledAt), legs: LEGS };
   const no = (reason, extra = {}) => ({ ...base, ...extra, status: "not eligible", reason, bonus: "0" });
 
-  // What left the wallet (grossed up by the transfer fee) and what reaches it (net of it), per leg.
-  const cost = legs.reduce((a, l) => a + l.rows.reduce((b, x) => b + stook.grossFor(big(x.amountIn), fee), 0n), 0n);
+  // What left the wallet (amountIn, already gross of the transfer fee) and what reaches it (net of it), per leg.
+  const cost = legs.reduce((a, l) => a + l.rows.reduce((b, x) => b + big(x.amountIn), 0n), 0n);
   const payout = legs.reduce((a, l) => a + (l.round.settled ? stook.netOf(l.rows.reduce((b, x) => b + big(x.shares) * BigInt(level(x, l.round.settled.bin)), 0n), fee) : 0n), 0n);
   const hits = legs.filter((l) => l.round.settled && l.rows.some((x) => level(x, l.round.settled.bin) > 0)).length;
   const facts = { hits, cost: String(cost), payout: String(payout), profit: String(payout - cost) };
@@ -199,7 +199,8 @@ export function evaluate(line, { cfg, excluded, usdOf, feeOf = () => null }) {
   if (legs.some((l) => l.rows.length !== 1 || Number(l.rows[0].h) !== 1)) return no("a leg was not one band", facts);
   for (const l of legs) {
     const x = l.rows[0], shares = big(x.shares);
-    const chance = shares > 0n ? Number(big(x.amountIn) - big(x.fee)) / Number(shares) : 1;
+    // The price per share the program charged: what reached it, less its fee.
+    const chance = shares > 0n ? Number(stook.netOf(big(x.amountIn), fee) - big(x.fee)) / Number(shares) : 1;
     if (chance > cfg.maxChance) return no(`a leg's chance was over ${Math.round(cfg.maxChance * 100)}%`, facts);
   }
   const usd = usdOf(series);

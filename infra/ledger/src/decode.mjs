@@ -5,7 +5,10 @@
 // borsh. Instructions are told apart by their own 8 bytes,
 // sha256("global:<name>")[..8], and their accounts by position, as the
 // program's `#[derive(Accounts)]` structs order them. Redeem emits nothing:
-// what it paid is read from the token balance it moved.
+// what it paid is read from the program's own transfer to the owner. Amounts
+// come from the program (its transfers, else its events), never from a token
+// account's net balance change alone: other transfers in the same transaction
+// move that too. The balance change only caps a payout.
 //
 // A row is something a wallet did, or had done for it, in one round:
 //   start    created the round; its seed is the first house deposit
@@ -185,33 +188,38 @@ export function parseTransaction(tx, programId = PROGRAM_ID) {
   });
   const touches = new Map();
   for (const x of ixs) { const t = ACC[x.name]?.token; if (t !== undefined && x.accounts.length === ACC[x.name].n) { const a = x.accounts[t]; touches.set(a, (touches.get(a) ?? 0) + 1); } }
-  /** Base units moved into `dest` by token transfers inside top-level instruction `i`. */
-  const inner = (i, dest) => {
+  /** Base units moved by token transfers inside top-level instruction `i`
+   *  into (`side` "destination") or out of ("source") `acct`; null if none.
+   *  Only the program's own transfers sit there: another instruction in the
+   *  same transaction cannot add to them. */
+  const moved = (i, acct, side) => {
     let sum = null;
     for (const g of tx.meta.innerInstructions ?? []) {
       if (g.index !== i) continue;
       for (const x of g.instructions) {
         const p = x.parsed;
-        if (!p || (p.type !== "transferChecked" && p.type !== "transfer") || p.info?.destination !== dest) continue;
+        if (!p || (p.type !== "transferChecked" && p.type !== "transfer") || p.info?.[side] !== acct) continue;
         sum = (sum ?? 0n) + BigInt(p.info.tokenAmount?.amount ?? p.info.amount ?? 0);
       }
     }
     return sum;
   };
-  /** What reached the wallet: its balance change when this is the only one of
-   *  our instructions moving that account (exact, the coin's transfer fee
-   *  included), else what the program sent it. */
+  const inner = (i, dest) => moved(i, dest, "destination");
+  /** What reached the wallet: what the program sent it (its transfer, else
+   *  the event's figure), capped by the account's balance change when this is
+   *  the only one of our instructions moving that account (so the coin's
+   *  transfer fee comes off). The balance change is never the figure itself:
+   *  another transfer into the same account in the transaction would count. */
   const received = (x, acct, sent) => {
+    const got = inner(x.i, acct) ?? sent ?? 0n;
     const d = delta(acct);
-    if (touches.get(acct) === 1 && d !== null) return d > 0n ? d : 0n;
-    return sent ?? inner(x.i, acct) ?? 0n;
+    if (touches.get(acct) === 1 && d !== null) return d < got ? (d > 0n ? d : 0n) : got;
+    return got;
   };
-  /** What left the wallet, by the same rule. */
-  const paid = (x, acct, charged) => {
-    const d = delta(acct);
-    if (touches.get(acct) === 1 && d !== null && d < 0n) return -d;
-    return charged;
-  };
+  /** What left the wallet: the program's own transfer out of it (gross of the
+   *  coin's transfer fee), else what the program charged. Never the balance
+   *  change, which a top-up in the same transaction would shrink. */
+  const paid = (x, acct, charged) => moved(x.i, acct, "source") ?? charged;
 
   const evs = eventsByInstruction(tx.meta.logMessages, programId);
   const rows = [], rounds = {}, series = {};

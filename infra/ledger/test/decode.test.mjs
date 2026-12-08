@@ -43,6 +43,8 @@ function tx({ ixs, logs, pre = [], post = [], inner = [], err = null, keys = [] 
   };
 }
 const invoke = (lines) => [`Program ${PROGRAM_ID} invoke [1]`, ...lines, `Program ${PROGRAM_ID} success`];
+/** The program's own token transfer inside top-level instruction `index`. */
+const xfer = (index, source, destination, amount) => ({ index, instructions: [{ program: "spl-token", programId: TOKEN, parsed: { type: "transferChecked", info: { source, destination, tokenAmount: { amount: String(amount) } } } }] });
 
 // ── discriminators ───────────────────────────────────────────────────────────
 test("instruction discriminators match the SDK's", () => {
@@ -111,17 +113,35 @@ const tradeAccounts = (user = K.owner) => [user, K.cfg, K.ladder, K.auth, K.mint
 
 test("buy and sell: amounts are what left and reached the wallet", () => {
   const keys = [K.owner, K.ata];
-  const t = (shares, amount, fee, pre, post) => parseTransaction(tx({
+  const t = (shares, amount, fee, pre, post, inner = []) => parseTransaction(tx({
     keys, ixs: [{ programId: PROGRAM_ID, data: ixData("ladder_trade"), accounts: tradeAccounts() }],
     logs: invoke([event("LadderTraded", [["pk", K.ladder], ["pk", K.owner], ["i16", 29], ["i16", 35], ["u8", 4], ["i64", shares], ["u64", amount], ["u64", fee]])]),
-    pre: [bal(1, pre)], post: [bal(1, post)],
+    pre: [bal(1, pre)], post: [bal(1, post)], inner,
   }));
-  const b = t(1_000_000, 400_000, 8_000, 10_000_000, 9_579_760);   // 3% transfer fee on top
+  const b = t(1_000_000, 400_000, 8_000, 10_000_000, 9_579_760, [xfer(1, K.ata, K.vault, 420_240)]);   // 3% transfer fee on top
   assert.equal(b.rows.length, 1);
   assert.deepEqual({ ...b.rows[0] }, { sig: "SIG", ix: 1, sub: 0, slot: 100, time: 1_790_000_000, ladder: K.ladder, mint: K.mint, decimals: 6, lo: 29, hi: 35, h: 4, shares: "1000000", position: K.position, tranche: null, by: null, amountIn: "420240", amountOut: "0", fee: "8000", wallet: K.owner, kind: "buy" });
   assert.deepEqual(b.rounds[K.ladder], { quoteMint: K.mint, decimals: 6 });
-  const s = t(-500_000, 200_000, 4_000, 1_000, 191_120);
+  const s = t(-500_000, 200_000, 4_000, 1_000, 191_120, [xfer(1, K.vault, K.ata, 196_000)]);
   assert.equal(s.rows[0].kind, "sell"); assert.equal(s.rows[0].amountOut, "190120"); assert.equal(s.rows[0].shares, "-500000");
+  // No transfer recorded: the program's own figure.
+  assert.equal(t(1_000_000, 400_000, 8_000, 10_000_000, 9_579_760).rows[0].amountIn, "408000");
+});
+
+test("a top-up or an extra payment in the same transaction does not move a buy's cost or a sale's payout", () => {
+  const keys = [K.owner, K.ata];
+  const other = { programId: TOKEN, parsed: { type: "transfer", info: { source: key(30), destination: K.ata, amount: "5000000" } } };
+  const t = (shares, amount, fee, pre, post, inner) => parseTransaction(tx({
+    keys, ixs: [other, { programId: PROGRAM_ID, data: ixData("ladder_trade"), accounts: tradeAccounts() }],
+    logs: [`Program ${TOKEN} invoke [1]`, `Program ${TOKEN} success`, ...invoke([event("LadderTraded", [["pk", K.ladder], ["pk", K.owner], ["i16", 30], ["i16", 30], ["u8", 1], ["i64", shares], ["u64", amount], ["u64", fee]])])],
+    pre: [bal(1, pre)], post: [bal(1, post)], inner,
+  }));
+  // A 5-coin top-up, then a 1.02-coin buy: the account rose, the cost is still 1.02.
+  const b = t(2_000_000, 1_000_000, 20_000, 0, 3_980_000, [xfer(2, K.ata, K.vault, 1_020_000)]);
+  assert.deepEqual([b.rows[0].kind, b.rows[0].amountIn], ["buy", "1020000"]);
+  // A 5-coin payment in beside a 0.196-coin sale: the payout is still 0.196.
+  const s = t(-500_000, 200_000, 4_000, 0, 5_196_000, [xfer(2, K.vault, K.ata, 196_000)]);
+  assert.deepEqual([s.rows[0].kind, s.rows[0].amountOut], ["sell", "196000"]);
 });
 
 test("two trades on one token account fall back to the program's own figures", () => {
@@ -148,6 +168,24 @@ test("redeem: no event, the amount is the owner's balance change; a keeper's red
   assert.deepEqual([own.kind, own.wallet, own.by, own.amountOut, own.position], ["redeem", K.owner, null, "4500000", K.position]);
   const swept = mk(K.keeper).rows[0];
   assert.deepEqual([swept.wallet, swept.by, swept.amountOut], [K.owner, K.keeper, "4500000"]);
+  // A transfer from a second wallet in the same transaction is not payout:
+  // what the program sent caps it.
+  const forged = parseTransaction(tx({
+    keys: [K.owner, K.owner, K.ata],
+    ixs: [{ programId: TOKEN, parsed: { type: "transfer", info: { source: key(30), destination: K.ata, amount: "100000000" } } }, { programId: PROGRAM_ID, data: ixData("ladder_redeem"), accounts: accounts(K.owner) }],
+    logs: [`Program ${TOKEN} invoke [1]`, `Program ${TOKEN} success`, ...invoke(["Program log: Instruction: LadderRedeem"])],
+    pre: [bal(2, 0)], post: [bal(2, 104_639_175)],
+    inner: [xfer(2, K.vault, K.ata, 4_639_175)],
+  })).rows[0];
+  assert.deepEqual([forged.kind, forged.amountOut], ["redeem", "4639175"]);
+  // A losing position collected beside such a transfer: nothing paid.
+  const lost = parseTransaction(tx({
+    keys: [K.owner, K.owner, K.ata],
+    ixs: [{ programId: TOKEN, parsed: { type: "transfer", info: { source: key(30), destination: K.ata, amount: "100000000" } } }, { programId: PROGRAM_ID, data: ixData("ladder_redeem"), accounts: accounts(K.owner) }],
+    logs: [`Program ${TOKEN} invoke [1]`, `Program ${TOKEN} success`, ...invoke(["Program log: Instruction: LadderRedeem"])],
+    pre: [bal(2, 0)], post: [bal(2, 100_000_000)],
+  })).rows[0];
+  assert.equal(lost.amountOut, "0");
 });
 
 test("keeper sweep and keeper claim are attributed to the owner", () => {
@@ -167,7 +205,7 @@ test("create, join, fees; open, settle, void and close become round facts", () =
     keys: [K.owner, K.ata],
     ixs: [{ programId: PROGRAM_ID, data: ixData("ladder_create"), accounts: [K.owner, K.cfg, K.series, K.ladder, K.auth, K.mint, K.vault, K.ata, K.tranche, K.tp, "11111111111111111111111111111111", PROGRAM_ID] }],
     logs: invoke([event("LadderCreated", [["pk", K.ladder], ["pk", K.owner], ["pk", K.series], ["u32", 7], ["i64", 10], ["i64", 20], ["i64", 30], ["u64", 5000]])]),
-    pre: [bal(1, 10_000)], post: [bal(1, 4_850)],
+    pre: [bal(1, 10_000)], post: [bal(1, 4_850)], inner: [xfer(1, K.ata, K.vault, 5_150)],
   }));
   assert.deepEqual(create.rows.map((r) => [r.kind, r.wallet, r.tranche, r.amountIn]), [["start", K.owner, 0, "5150"]]);
   assert.equal(create.rounds[K.ladder].settlesAt, 30); assert.equal(create.rounds[K.ladder].series, K.series); assert.equal(create.rounds[K.ladder].index, 7);
@@ -183,7 +221,7 @@ test("create, join, fees; open, settle, void and close become round facts", () =
   const fees = parseTransaction(tx({
     keys: [K.keeper, K.ata],
     ixs: [{ programId: PROGRAM_ID, data: ixData("ladder_collect_fees"), accounts: [K.keeper, K.cfg, K.ladder, K.auth, K.mint, K.vault, K.ata, key(20), K.tp] }],
-    logs: invoke([]), pre: [bal(1, 0)], post: [bal(1, 77)],
+    logs: invoke([]), pre: [bal(1, 0)], post: [bal(1, 77)], inner: [xfer(1, K.vault, K.ata, 77)],
   }));
   assert.deepEqual(fees.rows.map((r) => [r.kind, r.wallet, r.amountOut]), [["fees", K.owner, "77"]]);
 
