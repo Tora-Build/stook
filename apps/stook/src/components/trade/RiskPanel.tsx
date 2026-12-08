@@ -4,6 +4,7 @@
 // past closes from CoinGecko (the site's /gecko/history), the rest from the
 // round, its series and its house on chain.
 import { useQuery } from "@tanstack/react-query";
+import { directHistory } from "../../lib/direct";
 import type { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { feedHex } from "../../lib/feeds";
@@ -32,9 +33,9 @@ export function RiskPanel(p: Props) {
     enabled: !!coin,
     staleTime: 600_000,
     queryFn: async () => {
-      const r = await fetch(`/gecko/history?id=${feedHex(p.feedId)}`);
-      if (!r.ok) throw new Error("unavailable");
-      return (await r.json()) as { points: [number, number][] };
+      const r = await fetch(`/gecko/history?id=${feedHex(p.feedId)}`).catch(() => null);
+      if (r?.ok) return (await r.json()) as { points: [number, number][] };
+      return directHistory(coin!);
     },
   });
   const house = useHouse(p.sharedVault ? p.series : null).data;

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { routeOr, directCoins } from "./direct";
 import type { PublicKey } from "@solana/web3.js";
 import { bySymbol, coinByMint } from "./coins";
 import { fmtCompact } from "./format";
@@ -21,7 +22,7 @@ export function useUsdRates() {
 export function useCoinQuotes() {
   return useQuery({
     queryKey: ["coins"],
-    queryFn: async () => bySymbol((await (await fetch("/coins", { cache: "no-store" })).json()) as Record<string, { usd: number; change24h: number | null }>),
+    queryFn: async () => bySymbol(await routeOr<Record<string, { usd: number; change24h: number | null }>>("/coins", directCoins)),
     refetchInterval: 60_000,
     staleTime: 60_000,
   });

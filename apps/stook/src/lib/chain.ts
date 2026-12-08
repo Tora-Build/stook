@@ -2,6 +2,7 @@
 // adapter with the heap frame prepended (`stook.withHeap`).
 
 import { Connection, Keypair, PublicKey, Transaction, type TransactionInstruction } from "@solana/web3.js";
+import { directQuote } from "./direct";
 import { AccountLayout, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
@@ -140,7 +141,9 @@ export async function fetchLivePrice(c: Connection, feedId: Uint8Array): Promise
   try {
     const hex = Array.from(feedId, (b) => b.toString(16).padStart(2, "0")).join("");
     const r = await fetch(`/pyth?id=${hex}`, { cache: "no-store" });
-    if (r.ok) { const j = await r.json(); return { price: BigInt(j.price), conf: BigInt(j.conf), expo: Number(j.expo), publishTime: Number(j.publishTime) }; }
+    const id = stook.postedCoinId(feedId);
+    const j = r.ok ? await r.json() : id ? await directQuote(id) : null;
+    if (j) return { price: BigInt(j.price), conf: BigInt(j.conf), expo: Number(j.expo), publishTime: Number(j.publishTime) };
   } catch { /* keep what the chain had */ }
   return onChain;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { routeOr, directChart } from "../lib/direct";
 import { Link, useParams } from "react-router-dom";
 import { CONE_TABLES, conePath } from "../lib/rush";
 import { PublicKey } from "@solana/web3.js";
@@ -75,7 +76,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
   const feed = feedByHex(feedHex(l.feedId));
   // A pool-priced anchor charts from its coin's tape; a Pyth feed by its symbol.
   const poolCoin = poolCoinOf(feedHex(l.feedId));
-  const history = useQuery({ queryKey: ["hist", feed.symbol], queryFn: async () => (await fetch(poolCoin ? `/chart?coin=${keyOf(poolCoin)}` : `/chart?sym=${feed.symbol}`, { cache: "no-store" })).json() as Promise<{ points: [number, number][] }>, refetchInterval: 300_000 });
+  const history = useQuery({ queryKey: ["hist", feed.symbol], queryFn: () => routeOr<{ points: [number, number][] }>(poolCoin ? `/chart?coin=${keyOf(poolCoin)}` : `/chart?sym=${feed.symbol}`, () => directChart(feed.symbol)), refetchInterval: 300_000 });
   const positions = usePositions(refs.ladder);
   const tranches = useTranches(refs.ladder, true);
   const voidIt = useSend("Void");
