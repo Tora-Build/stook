@@ -72,7 +72,7 @@ Program: [`55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353`](https://explorer.solan
 
 | Source | Where | Used today |
 |---|---|---|
-| CoinGecko price, posted by the keeper | `posted_oracle.rs` | both devnet tables |
+| CoinGecko price, posted by the keeper | `posted_oracle.rs` | all three devnet tables |
 | Raydium CLMM pool, ten-minute average | `pool_oracle.rs` | no live table; tested on LiteSVM |
 | Pyth price update | `oracle.rs` | no live table |
 
@@ -118,22 +118,27 @@ from 1 Dec, for the Long Tail hackathon and after:
   tokenized Nvidia stock, and WIF, the dogwifhat community coin on Solana
   (rank about 200 on CoinGecko), all priced by CoinGecko. A new daily table starts
   warm: its volatility is seeded once from CoinGecko's last 30 daily closes
-  (`series_seed`, `scripts/devnet/seed-gecko.mjs`) ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e)).
+  (`series_seed`, `scripts/devnet/seed-gecko.mjs`) ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e), [`37e9b5d`](https://github.com/Tora-Build/stook/commit/37e9b5d), [`aab25e4`](https://github.com/Tora-Build/stook/commit/aab25e4)).
 - **The Cone,** the 15-minute game: draw the next hour, four calls with one
   signature, rounds that overlap and thin toward the close, a shared house pot
   and a house odds bot ([`439db74`](https://github.com/Tora-Build/stook/commit/439db74), [`0b6a8ab`](https://github.com/Tora-Build/stook/commit/0b6a8ab), [`84dad88`](https://github.com/Tora-Build/stook/commit/84dad88), [`cd0eba8`](https://github.com/Tora-Build/stook/commit/cd0eba8), [`11a18bc`](https://github.com/Tora-Build/stook/commit/11a18bc)).
 - **Check the close:** every settled round shows the price on chain beside
   CoinGecko's own answer for the same instant, asked again (`/gecko/at`), and
   says whether they match. The CoinGecko credit now uses CoinGecko's own
-  wording and logo.
+  wording and logo ([`bca9dc3`](https://github.com/Tora-Build/stook/commit/bca9dc3)).
 - **A second look before posting:** the keeper checks each CoinGecko price
   against the same asset's deepest Solana pool (CoinGecko's on-chain OHLCV)
   and refuses to post one more than 3% apart. A round with no price voids
-  after a week and pays everyone back, rather than settle on a wrong number.
+  after a week and pays everyone back, rather than settle on a wrong number
+  ([`e1a86c9`](https://github.com/Tora-Build/stook/commit/e1a86c9)).
 - **The risk panel** on every round: the daily move the program learned
   from the closes posted on chain beside CoinGecko's own last 30 closes, how
   often a Tight, Medium or Wide call on the opening price would have paid,
-  and what the house has in the round and holds back.
+  and what the house has in the round and holds back ([`25b4d14`](https://github.com/Tora-Build/stook/commit/25b4d14)).
+- **Prices that stay up:** the site's Worker runs only for its data routes,
+  the browser reads the chain from the public devnet RPC, and when a data
+  route fails the browser asks CoinGecko and Jupiter directly
+  ([`c4e9c1b`](https://github.com/Tora-Build/stook/commit/c4e9c1b), [`03f24de`](https://github.com/Tora-Build/stook/commit/03f24de), [`7e181d3`](https://github.com/Tora-Build/stook/commit/7e181d3)).
 - **Call links and the free first call:** a Solana Actions Worker that builds
   a call or collect transaction from a link, a sponsored first call, the
   Telegram bell and public counts ([`817cbdd`](https://github.com/Tora-Build/stook/commit/817cbdd), [`bc8dfe5`](https://github.com/Tora-Build/stook/commit/bc8dfe5), [`100c179`](https://github.com/Tora-Build/stook/commit/100c179), [`58821d1`](https://github.com/Tora-Build/stook/commit/58821d1)).
@@ -148,16 +153,18 @@ from 1 Dec, for the Long Tail hackathon and after:
 
 ## How CoinGecko API is used
 
-CoinGecko is the price behind both tables.
+CoinGecko is the price behind all three tables, and the data behind their risk numbers.
 
 | What | Endpoint | Where |
 |---|---|---|
 | The open and the close of every round | `/coins/{id}/market_chart/range`: the first price at or within five minutes after that instant | `infra/ladder-crank/src/gecko.mjs` |
 | A round opened late | `/simple/price`, with its update time; else the newest point of `/coins/{id}/market_chart/range` under five minutes old | `gecko.mjs` |
 | A new series' past closes, for its volatility | `/coins/{id}/market_chart/range`, up to 46 days | `gecko.mjs` |
+| A new daily table seeded warm: the variance of the last 30 daily closes | `/coins/{id}/market_chart/range` (32 days, hourly) | `scripts/devnet/seed-gecko.mjs` |
+| When the site's Worker is down, the browser asks the source itself | `/simple/price`, `/coins/{id}/market_chart`, `/coins/{id}/market_chart/range` | `apps/stook/src/lib/direct.ts` |
 | The live price on the round page and the call card | `/simple/price` | `site/worker.js`, route `/pyth` |
 | The day's chart and the table's price | `/coins/{id}/market_chart` | `site/worker.js` |
-| Dollar values of ZCAT and SI | `/onchain/simple/networks/solana/token_price/{mints}` | `site/worker.js`, route `/coins` |
+| Dollar values of the coins a round is paid in (ZCAT, SI, WIF) | `/onchain/simple/networks/solana/token_price/{mints}` | `site/worker.js`, route `/coins` |
 | A second look before any price goes on chain: the same asset on its deepest Solana pool; more than 3% apart and the price is not posted | `/onchain/networks/solana/tokens/{mint}/pools`, `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | `infra/ladder-crank/src/gecko.mjs` (`check`) |
 | The risk panel: the last 30 daily closes, how far each day moved, how often Tight, Medium and Wide would have paid | `/coins/{id}/market_chart/range` (32 days, hourly) | `site/worker.js`, route `/gecko/history`; `apps/stook/src/components/trade/RiskPanel.tsx` |
 | Check the close: the settled price asked again, by the keeper's rule | `/coins/{id}/market_chart/range` (`interval=5m` with the key) | `site/worker.js`, route `/gecko/at`; `apps/stook/src/components/trade/CloseCheck.tsx` |
@@ -171,7 +178,8 @@ the keeper's wallet may post.
 
 The API key is optional. With it the calls use the paid API; without it the
 public one. It is sent only as a request header, from the server. Dollar values
-use the key when it is set and Jupiter otherwise. Charts fall back to Yahoo. Those
+use the key when it is set and Jupiter otherwise. Charts fall back to Yahoo.
+If the site's Worker is down, the browser reads CoinGecko and Jupiter directly. Those
 two are for display and never settle a round. Every CoinGecko number in the
 app carries "Powered by CoinGecko API" and CoinGecko's logo, linked to
 [coingecko.com/en/api](https://www.coingecko.com/en/api).
