@@ -541,11 +541,14 @@ export function createKeeper({
           } else if (step === "start" && !pot) {
             const series = stook.decodeSeries((await connection.getAccountInfo(h.series)).data);
             if (!series.active) break;
-            // The first day nobody has started yet (a round of its own takes the
-            // day), within the week ahead.
+            // The next day nobody has started yet (a round of its own takes the
+            // day). The program lets a daily house reach only the next two.
             let index = stook.houseStartIndex(series, now);
-            for (let n = 0; n < 7 && (!stook.hasRound(series, index) || (await connection.getAccountInfo(stook.deriveLadderPda({ series: h.series, index })))); n++) index++;
-            if (await connection.getAccountInfo(stook.deriveLadderPda({ series: h.series, index }))) { console.log(tag, "no free day this week; waiting"); break; }
+            if (await connection.getAccountInfo(stook.deriveLadderPda({ series: h.series, index }))) {
+              index++;
+              while (!stook.hasRound(series, index)) index++;
+            }
+            if (await connection.getAccountInfo(stook.deriveLadderPda({ series: h.series, index }))) { console.log(tag, "no free day in the next two; waiting"); break; }
             console.log(tag, "start", index, await sendPlain(stook.houseStartIx(refs, payer.publicKey, index), 200_000));
           } else break;
         }

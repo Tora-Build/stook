@@ -18,7 +18,7 @@ use anchor_lang::prelude::*;
 use anchor_spl::token_interface::{self, Mint, TokenAccount, TokenInterface, TransferChecked};
 
 use crate::error::SoothCoreError;
-use crate::instructions::ladder::{init_round, join, one_token, pull, round_span, round_window, take_tranche_owed};
+use crate::instructions::ladder::{init_round, join, one_token, pull, round_span, round_window, take_tranche_owed, MIN_ROUND_SECS};
 use crate::state::combo::{ComboBook, COMBO_BOOK_SEED};
 use crate::state::house::*;
 use crate::state::ladder::*;
@@ -387,6 +387,9 @@ pub fn house_start_handler(ctx: Context<HouseStart>, index: u32) -> Result<()> {
     } else {
         let h = &ctx.accounts.house;
         require!(h.idle(), SoothCoreError::HouseBusy);
+        // Only one of the next two closes: nobody can tie the fund up in a
+        // round weeks ahead, where its withdrawals would wait until it ends.
+        require!(index <= daily_reach(&ctx.accounts.series, now), SoothCoreError::LadderBadTimes);
         // Sized to the fees the house has been earning; the rest waits in the vault.
         commit_for(h.assets, h.fee_ema)
     };
@@ -447,6 +450,17 @@ pub fn house_start_handler(ctx: Context<HouseStart>, index: u32) -> Result<()> {
 /// The rules for one more round of a multi house closing at `settles_at`,
 /// and what it takes: 1% of the fund. `house_start` is open to anyone, so
 /// every limit on the pot lives here, not in the keeper.
+/// The latest round a daily house may start at `now`: the second close that
+/// can still be started (`MIN_ROUND_SECS` ahead). Two, not one, so that a
+/// day somebody already took with a round of their own does not stop it.
+fn daily_reach(series: &Series, now: i64) -> u32 {
+    let mut i = series.next_round(series.index_at_or_before(now));
+    if series.close_of(i) < now + MIN_ROUND_SECS {
+        i = series.next_round(i);
+    }
+    series.next_round(i)
+}
+
 fn multi_start(h: &House, series: &Series, settles_at: i64, now: i64) -> Result<u64> {
     // A house still in a round it started as a daily house finishes it first.
     require!(h.live_rounds > 0 || h.idle(), SoothCoreError::HouseBusy);
@@ -763,4 +777,32 @@ pub fn house_rearm_handler(ctx: Context<HouseRearm>) -> Result<()> {
     h.peak_price = share_price(h.assets + h.in_round, h.total_shares);
     emit!(HouseRearmed { house: h.key(), old_peak, peak_price: h.peak_price });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::calendar::days_from_civil;
+    use crate::state::series::{CLOCK_NEW_YORK_WEEKDAYS, VAR_MIN};
+
+    fn weekdays() -> Series {
+        Series { feed_id: [0; 32], quote_mint: Pubkey::default(), period_secs: 0, close_secs: 16 * 3600, clock: CLOCK_NEW_YORK_WEEKDAYS, active: true, bump: 0, var_wad: 4 * VAR_MIN * 100, last_price: 0, last_expo: 0, last_at: 0, observations: 0 }
+    }
+
+    #[test]
+    fn a_daily_house_starts_only_one_of_the_next_two_closes() {
+        let s = weekdays();
+        // Tuesday 1 Dec 2026, just after the close: Wednesday and Thursday.
+        let tue = days_from_civil(2026, 12, 1) as u32;
+        assert_eq!(daily_reach(&s, s.close_of(tue) + 60), tue + 2);
+        // Ten minutes before Tuesday's close it is too late for Tuesday.
+        assert_eq!(daily_reach(&s, s.close_of(tue) - 600), tue + 2);
+        // Twenty minutes before, Tuesday may still start.
+        assert_eq!(daily_reach(&s, s.close_of(tue) - 1200), tue + 1);
+        // Friday after the close: the weekend has no rounds, so Monday and Tuesday.
+        let fri = days_from_civil(2026, 12, 4) as u32;
+        assert_eq!(daily_reach(&s, s.close_of(fri) + 60), fri + 4);
+        // A month ahead is refused.
+        assert!(tue + 30 > daily_reach(&s, s.close_of(tue) + 60));
+    }
 }

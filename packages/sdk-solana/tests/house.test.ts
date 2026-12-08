@@ -253,11 +253,13 @@ describe.each([["a classic SPL coin", false], ["a coin with a 1% transfer fee", 
     solvent();
 
     // ── Round B: sized to the fees; the rest waits in the vault; it voids ───
-    const iB = ser.index + 20;
+    const iB = ser.index + 1;
     const B = roundAt(iB);
     const held = hs().assets, inB = L.commitFor(held, hs().feeEma), vB = balance(e, hv);
     expect(inB).toBe(held / 10n > fees * 15n ? held / 10n : fees * 15n < held ? fees * 15n : held);
     expect(inB < held).toBe(true);                                              // a small round's fees do not carry all of it
+    // Not weeks ahead: a round there would hold every withdrawal until it ends.
+    await refused(e, L.houseStartIx(H, e.keeper.kp.publicKey, ser.index + 20), e.keeper.kp, "LadderBadTimes");
     await ok(e, L.houseStartIx(H, e.keeper.kp.publicKey, iB), e.keeper.kp);
     expect(hs().inRound).toBe(inB);
     expect(hs().assets).toBe(held - inB);

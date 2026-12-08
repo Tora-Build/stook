@@ -145,12 +145,6 @@ export async function fetchLivePrice(c: Connection, feedId: Uint8Array): Promise
   return onChain;
 }
 
-/** Send signed bytes and follow them until they confirm, or the blockhash dies (null: not landed). */
-async function broadcast(c: Connection, raw: Uint8Array, lastValidBlockHeight: number): Promise<string | null> {
-  const sig = await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 });
-  return follow(c, raw, sig, lastValidBlockHeight);
-}
-
 /** Signed bytes whose fate is not known yet; nothing may be sent in their place. */
 export class Unconfirmed extends Error {}
 
@@ -197,7 +191,7 @@ export async function sendBuilt(c: Connection, raw: Uint8Array, lastValidBlockHe
   if (!again) try { return await follow(c, raw, await c.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 0 }), lastValidBlockHeight, true); } catch (e) {
     // The program's own no, before anything was sent, is final. Any other
     // trouble (a node behind, a lost answer) says nothing: follow the bytes.
-    if (e instanceof Unconfirmed || (e instanceof Error && (e.message.startsWith("transaction failed") || /custom program error/.test(e.message)))) throw e;
+    if (e instanceof Unconfirmed || (e instanceof Error && (e.message.startsWith("transaction failed") || /custom program error|simulation failed/i.test(e.message)))) throw e;
   }
   return follow(c, raw, base58(Transaction.from(raw).signature!), lastValidBlockHeight, true);
 }
@@ -220,7 +214,9 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
     const me = wallet.publicKey;
     const walletSigns = tx.feePayer.equals(me) || ixs.some((ix) => ix.keys.some((k) => k.isSigner && k.pubkey.equals(me)));
     const signed = walletSigns ? await wallet.signTransaction(tx) : tx;
-    const sig = await broadcast(c, signed.serialize(), lastValidBlockHeight);
+    // Once the bytes may have gone out, only following them says whether they
+    // landed: a read that fails is never "nothing was sent" (sendBuilt).
+    const sig = await sendBuilt(c, signed.serialize(), lastValidBlockHeight);
     if (sig) return sig;
     if (attempt >= 1) throw new Error("The network did not include the transaction in time, twice. Try again in a moment.");
   }
