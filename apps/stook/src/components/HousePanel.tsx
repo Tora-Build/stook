@@ -4,7 +4,7 @@
 // through at the price the round leaves.
 import { useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "./ConnectWallet";
 import type { PublicKey } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
 import { fmtCompact, parseAmount } from "../lib/format";
@@ -19,7 +19,7 @@ interface Props { series: PublicKey; mint: PublicKey; symbol: string; /** Inside
 
 export function HousePanel(p: Props) {
   const { publicKey } = useWallet();
-  const { setVisible } = useWalletModal();
+  const connect = useConnect();
   const house = stook.deriveHouse(p.series);
   const info = useMint(p.mint).data;
   // The same read (and query key) as the coin page's house box.
@@ -112,7 +112,7 @@ export function HousePanel(p: Props) {
       {busy && <span className="hint">The house is in today's round: your deposit joins at the bell. You can take it back until then.</span>}
       {short && <Notice tone="stop" title={`Not enough ${p.symbol}`}>{isDevnet ? <>Get <b>test coins</b> at the top of the page, or in More on a phone.</> : <>Your wallet holds less than this deposit.</>}</Notice>}
       <button className="primary" disabled={!!publicKey && (!amount || short || deposit.isPending)}
-        onClick={() => !publicKey ? setVisible(true) : ata && amount && deposit.mutate([ensureAta(p.mint, publicKey, info.tokenProgram), stook.houseDepositIx(refs, publicKey, ata, amount, epoch, stook.maxGrossFor(amount, [fee]))])}>
+        onClick={() => !publicKey ? connect() : ata && amount && deposit.mutate([ensureAta(p.mint, publicKey, info.tokenProgram), stook.houseDepositIx(refs, publicKey, ata, amount, epoch, stook.maxGrossFor(amount, [fee]))])}>
         {!publicKey ? "Connect a wallet" : deposit.isPending ? "Sending…" : `Deposit ${amount ? coin(amount) : `0 ${p.symbol}`}`}
       </button>
       </>)}

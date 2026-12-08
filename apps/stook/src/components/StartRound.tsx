@@ -3,7 +3,7 @@
 // locks), so the one thing to choose is the seed; the ticket shows the day's
 // times and the deal in a few lines, and the How page has the rest.
 import { useEffect, useState } from "react";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "./ConnectWallet";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { stook } from "@sooth/sdk-solana";
@@ -18,7 +18,7 @@ import { nyWhen } from "../lib/time";
 export function StartRound({ coin, seriesKey, series, index, onClose }: { coin: Coin; seriesKey: PublicKey; series: stook.SeriesAccount; index: number; onClose: () => void }) {
   const nav = useNavigate();
   const { publicKey } = useWallet();
-  const modal = useWalletModal();
+  const connect = useConnect();
   // Esc closes it, as the backdrop does.
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const send = useSend("Round funded");
@@ -100,7 +100,7 @@ export function StartRound({ coin, seriesKey, series, index, onClose }: { coin: 
         </div>}
         {!!seed && rising && <p className="house-note taxi">The issuer will raise the transfer fee to {next!.bps / 100}%. If that comes first, this fails and nothing moves.</p>}
         {short && <p className="house-note down">Not enough {coin.symbol}: you hold {fmtCompact(balance.data!, dec)}, this needs {fmtCompact(gross!, dec)}.{isDevnet ? " Get test coins at the top of the page, or in More on a phone." : ""}</p>}
-        {!publicKey ? <button className="u-btn" onClick={() => modal.setVisible(true)}>Connect wallet</button>
+        {!publicKey ? <button className="u-btn" onClick={() => connect()}>Connect wallet</button>
           : <button className="u-btn" disabled={!seed || !mint.data || send.isPending || short} onClick={start}>
               {send.isPending ? "Funding..." : `Fund the round${seed ? ` with ${coinText(seed, dec, coin.symbol)}` : ""}`}
             </button>}

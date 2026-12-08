@@ -196,8 +196,11 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
   // Today's round for this coin, from any page of it.
   const todayPath = coin ? `/floors?t=${keyOf(coin)}` : "/floors";
   // Only offer it when today's round is a different one, so the link never opens this same page.
-  const todayId = coin ? street.data?.find((x) => x.coin === coin)?.round?.pubkey.toBase58() : undefined;
-  const goToday = (final || phase === "locked") && todayId && todayId !== id ? <span className="mk-over">This round is over. <Link className="tc-link" to={todayPath}>Go to today's round ›</Link></span> : null;
+  // After the bell the street has moved on: the round it names is the next one.
+  const today = coin ? street.data?.find((x) => x.coin === coin)?.round ?? null : null;
+  const todayId = today?.pubkey.toBase58();
+  const nextDay = !!today && nyDate(Number(today.ladder.settlesAt)) > nyDate(now) && today.ladder.settlesAt > l.settlesAt;
+  const goToday = (final || phase === "locked") && todayId && todayId !== id ? <span className="mk-over">This round is over. <Link className="tc-link" to={todayPath}>{nextDay ? "Go to the next round" : "Go to today's round"} ›</Link></span> : null;
   const headline: ReactNode = useMemo(() => phase === "seeding" ? (beforeOpen
       ? <>Funded · opens <b>{hm(l.opensAt)}</b> New York. The House takes deposits now; the tower shows the odds it opens with.</>
       : <>Opening in a moment, on the live price. Deposits are open.</>)
@@ -206,7 +209,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
     : phase === "settling" ? <>The bell rang. {waitText ? `Waiting for the closing price: ${waitText}.` : "The closing price settles it in a moment."}</>
     : phase === "settled" ? <>Settled on chain at {hm(l.settlesAt)} New York. {mine.length ? <button className="tc-link" onClick={toTicket}>{won > 0n ? `Collect ${money(won)}` : "See your calls"}</button> : null}{goToday}</>
     : <>This round was void. Deposits come back first; open calls share the rest. {mine.length || (tranches.data ?? []).length ? <button className="tc-link" onClick={toTicket}>Get your refund</button> : null}{goToday}</>,
-    [phase, beforeOpen, waitText, won, mine.length, tranches.data?.length, l.opensAt, money, todayPath]); // eslint-disable-line react-hooks/exhaustive-deps
+    [phase, beforeOpen, waitText, won, mine.length, tranches.data?.length, l.opensAt, money, todayPath, todayId, nextDay]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── the head of the card: the question, the price, the clock ──
   const onHelp = useCallback(() => goCoach(1), []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -72,6 +72,10 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
   // Held to what the transaction may take, not the point quote: a balance
   // between the two would pass here and fail on chain.
   const funded = limit !== null && balance.data !== undefined && balance.data >= limit;
+  // The Max spend: the most whose signed limit still fits the balance. The
+  // limit is the gross plus a 0.5% slippage pad, so Max holds back 0.6%: the
+  // pad and a little room for rounding.
+  const maxBudget = balance.data !== undefined && balance.data > 0n ? (balance.data * 10_000n) / 10_060n : null;
   // A first call of a few dollars is on Stook, the coins it lacks included.
   const coin = sponsorCoin(l.quoteMint), offer = useSponsorOffer(publicKey, coin, p.refs.ladder.toBase58());
   const sponsored = !!offer && pays !== null && p.usd !== null && offer(toUsd(pays, dec, p.usd), funded);
@@ -92,7 +96,7 @@ export function useCallOrder(p: { refs: stook.LadderRefs; ladder: stook.LadderAc
       sponsor: coin ? { coin, ladder: p.refs.ladder.toBase58(), shape: s, shares, limit, spend: `${unit}:${text}`, trade, tokenProgram: p.refs.tokenProgram, covered: sponsored } : null,
     });
   };
-  return { unit, setUnit, text, setText, budget, shape: s, stale, feeBps, shares, q, pays, lands, next, limit, rising, short, sponsored, existing, toWin, mult, multOf, at, submit, send, balance, connected: !!publicKey };
+  return { unit, setUnit, text, setText, budget, shape: s, stale, feeBps, shares, q, pays, lands, next, limit, maxBudget, rising, short, sponsored, existing, toWin, mult, multOf, at, submit, send, balance, connected: !!publicKey };
 }
 
 export type CallOrder = ReturnType<typeof useCallOrder>;

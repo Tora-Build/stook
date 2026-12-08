@@ -155,8 +155,10 @@ function Buy(p: Props & { held?: boolean }) {
     const coins = p.usd ? [1, 5, 25].map((v) => nice(v / p.usd!)) : [10, 100, 1000];
     return coins.map((v) => ({ label: fmtCompact(BigInt(Math.round(v * 10 ** dec)), dec), text: String(v) }));
   }, [unit, p.usd, dec]);
-  const maxText = connected && balance.data !== undefined && balance.data > 0n
-    ? (unit === "usd" ? (p.usd ? String(Math.floor(toUsd(balance.data, dec, p.usd) * 100) / 100) : null) : plain(balance.data, dec)) : null;
+  // Max is the balance less the limit's slippage pad (see useCallOrder), so it never reads as "Not enough".
+  const maxB = o.maxBudget;
+  const maxText = connected && maxB !== null && maxB > 0n
+    ? (unit === "usd" ? (p.usd ? String(Math.floor(toUsd(maxB, dec, p.usd) * 100) / 100) : null) : plain(maxB, dec)) : null;
   const other = budget && budget > 0n ? (unit === "usd" ? coinText(budget, dec, p.quoteSymbol) : p.usd !== null ? `≈ ${fmtUsd(toUsd(budget, dec, p.usd))}` : "") : "";
   const ready = !!q && !o.stale && p.tradeable && !send.isPending && !short && !!p.shape;
 

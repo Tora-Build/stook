@@ -2,7 +2,7 @@
 // seed, and the receipt to sign. Then the listed state, with a clock to the
 // first round.
 import { Link } from "react-router-dom";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "../ConnectWallet";
 import { stook } from "@sooth/sdk-solana";
 import { LISTABLE } from "../../lib/listed";
 import { fmtCompact } from "../../lib/format";
@@ -143,7 +143,7 @@ function Receipt({ L }: { L: Listing }) {
 }
 
 export function ListFlow({ L, onApply }: { L: Listing; onApply: () => void }) {
-  const modal = useWalletModal();
+  const connect = useConnect();
   const { publicKey, send, ready, sym, anchor } = L;
   // The send hook already shows the error as a toast; this only keeps the
   // rejected promise from going unhandled.
@@ -157,7 +157,7 @@ export function ListFlow({ L, onApply }: { L: Listing; onApply: () => void }) {
       <Step n={4} title="Review and sign" done={false}>
         <Receipt L={L} />
         {!publicKey
-          ? <button className="btn btn-block" onClick={() => modal.setVisible(true)}>Connect a wallet to list</button>
+          ? <button className="btn btn-block" onClick={() => connect()}>Connect a wallet to list</button>
           : <button className="btn btn-block" disabled={!ready || send.isPending} onClick={() => void list()}>{send.isPending ? "Listing" : `List ${sym ? sym : "the coin"}${anchor ? ` on ${anchor.name}` : ""}`} {!send.isPending && <span aria-hidden="true">→</span>}</button>}
         <p className="list-hint list-sign-note">{publicKey && !ready && !send.isPending ? "Finish the steps above to sign." : "The house can lose. Lock only what you can lose."}</p>
       </Step>

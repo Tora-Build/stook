@@ -5,7 +5,7 @@
 // away once your real row scrolls into view.
 import { useEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "../ConnectWallet";
 import { ago, shortAddr, type Player, type Score } from "./data";
 import { Trader } from "./Trader";
 
@@ -93,7 +93,7 @@ function Row({ p, score, mine, pinned, innerRef }: { p: Player; score: Score; mi
 
 /** Where the viewer stands: on the board, below the top of it, not on it yet, or not connected. */
 function Me({ me, on, shown, total, where, callTo }: { me?: string; on: boolean; shown: number; total: number; where: string; callTo: string }) {
-  const modal = useWalletModal();
+  const connect = useConnect();
   if (me && on) return null;
   const cut = total > shown;
   return (
@@ -105,7 +105,7 @@ function Me({ me, on, shown, total, where, callTo }: { me?: string; on: boolean;
           ? <p><b>You are not in the top {shown}.</b> The board shows the best {shown} of {total} callers in this period. If you have not called in {where} yet, make a call: when the round settles, your record counts.</p>
           : <p><b>You are not on this board yet.</b> Make a call in {where}. When the round settles, your record lands here.</p>}
       {!me
-        ? <button className="btn btn-sm btn-ghost" onClick={() => modal.setVisible(true)}>Connect</button>
+        ? <button className="btn btn-sm btn-ghost" onClick={() => connect()}>Connect</button>
         : <div className="board-me-act">
           {cut && <Link className="btn btn-sm btn-ghost" to={`/yours?account=${me}&tab=history`}>Your rounds</Link>}
           <Link className="btn btn-sm btn-ghost" to={callTo}>Make a call</Link>

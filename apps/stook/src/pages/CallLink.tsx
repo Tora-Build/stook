@@ -1,7 +1,8 @@
 // A call link (/call/:symbol): the coin's round of the day on the same page as
 // any round, so a link from a chat opens straight on the tower. /floors uses
 // the same TodayRound.
-import { useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import { Title } from "../components/Title";
 import { useStreetRounds } from "../components/home/useStreet";
 import { Empty } from "../components/yours/Invite";
@@ -10,11 +11,21 @@ import { useNow } from "../hooks/useNow";
 import { coinPath, COINS, keyOf, type Coin } from "../lib/coins";
 import { RoundAt } from "./Market";
 
-/** Today's Floors round for a coin, or a short card when there is none yet. */
+/**
+ * Today's Floors round for a coin, or a short card when there is none yet.
+ * At the bell the street moves on to the next round, but this page keeps the
+ * round it first showed: the player sees it settle and collects. The round
+ * page then links to the next one. A visit to that link starts a new
+ * TodayRound (its parent keys it by the visit), which picks the next round.
+ */
 export function TodayRound({ coin }: { coin: Coin }) {
   const rounds = useStreetRounds(useNow());
   const r = rounds.data?.find((x) => x.coin === coin);
-  if (r?.round) return <RoundAt id={r.round.pubkey.toBase58()} />;
+  const live = r?.round?.pubkey.toBase58();
+  const [pin, setPin] = useState<string | null>(null);
+  useEffect(() => { if (live && !pin) setPin(live); }, [live, pin]);
+  const id = pin ?? live;
+  if (id) return <RoundAt id={id} />;
   const sym = keyOf(coin);
   return (
     <div className="wrap notfound">
@@ -31,7 +42,8 @@ export function TodayRound({ coin }: { coin: Coin }) {
 export function CallLink() {
   const sym = (useParams().symbol ?? "").toUpperCase();
   const coin = COINS.find((c) => keyOf(c) === sym);
-  if (coin) return <TodayRound coin={coin} />;
+  const visit = useLocation().key;
+  if (coin) return <TodayRound key={visit} coin={coin} />;
   return (
     <div className="wrap notfound">
       <Title text="Not found" />

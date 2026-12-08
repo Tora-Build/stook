@@ -7,7 +7,7 @@ import { ataOf, ensureAta } from "../lib/chain";
 import { useBalance, useMint, useSend, useTranches } from "../hooks/useChain";
 import { approxUsd, coinText, fromUsd } from "../lib/usd";
 import { Rack } from "./Rack";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "./ConnectWallet";
 import { FAUCET_AUTHORITY_BYTES } from "../lib/config";
 import { Notice } from "./Notice";
 
@@ -15,7 +15,7 @@ interface Props { refs: stook.LadderRefs; ladder: stook.LadderAccount; quoteSymb
 
 export function LpPanel(p: Props) {
   const { publicKey } = useWallet();
-  const modal = useWalletModal();
+  const connect = useConnect();
   const rate = p.usd ?? null;
   // Dollars first when the coin has a price, as on the call side.
   const [unitPicked, setInUsd] = useState<boolean | null>(null);
@@ -147,7 +147,7 @@ export function LpPanel(p: Props) {
           )}
           {depth && deposit && rising && <Notice tone="warn" title="Transfer fee rising">The coin's issuer has set its transfer fee to rise to {next!.bps / 100}%. If that happens before this goes through, it fails and nothing moves.</Notice>}
           {short && <Notice tone="stop" title={`Not enough ${p.quoteSymbol}`}>You hold {fmtCompact(balance.data!, dec)}; this needs {fmtCompact(gross!, dec)}.{FAUCET_AUTHORITY_BYTES ? <> Get <b>test coins</b> at the top of the page, or in More on a phone.</> : null}</Notice>}
-          <button className="primary" disabled={publicKey ? !depth || join.isPending || short : false} onClick={() => (publicKey ? submit() : modal.setVisible(true))}>
+          <button className="primary" disabled={publicKey ? !depth || join.isPending || short : false} onClick={() => (publicKey ? submit() : connect())}>
             {!publicKey ? "Connect a wallet" : join.isPending ? "Sending…" : `Deposit ${deposit ? coinText(deposit, dec, p.quoteSymbol) : `0 ${p.quoteSymbol}`}`}
           </button>
         </>

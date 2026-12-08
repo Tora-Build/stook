@@ -5,7 +5,7 @@ import type { stook } from "@sooth/sdk-solana";
 import { aboutMultiple, clamp, fx, MAX_S, nearAt, nudgeCall, SURE, toShape, type Grid, type Role } from "../lib/call";
 import type { Desk } from "../hooks/useDesk";
 import type { CallOrder } from "../hooks/useCallOrder";
-import { useWalletModal } from "@solana/wallet-adapter-react-ui";
+import { useConnect } from "./ConnectWallet";
 import { useFaucet } from "./Faucet";
 
 /** A small picture of the kind: a peak for "near a price" (most in the
@@ -149,7 +149,7 @@ function PriceField(p: { value: string; label: string; onCommit: (t: string) => 
 // ── phones: the call, what it wins and Place, always on screen ──────────────
 export function CallBar(p: { order: CallOrder; symbol: string; money: (u: bigint) => string; state: "open" | "closed"; closedText: string; pending: boolean; hasCall: boolean; held: boolean; controls?: ReactNode }) {
   const o = p.order;
-  const modal = useWalletModal();
+  const connect = useConnect();
   // The kind-and-how-sure row folds away while you scroll down the page and
   // comes back on the way up, or on a tap on the bar.
   const [folded, setFolded] = useState(false);
@@ -185,7 +185,7 @@ export function CallBar(p: { order: CallOrder; symbol: string; money: (u: bigint
         <div className="tw"><span className="label">To win</span>{win}</div>
         {needCoins
           ? <button className="btn btn-sm mb-faucet" disabled={faucet.busy} onClick={(e) => { e.stopPropagation(); void faucet.mint(); }}>{faucet.busy ? "Sending…" : "Get test coins"}</button>
-          : <button className="btn btn-sm" data-coach="place-m" disabled={p.state === "closed" || (o.connected && (!o.q || o.stale || o.send.isPending || o.short))} onClick={() => (o.connected ? o.submit() : modal.setVisible(true))}>{label}</button>}
+          : <button className="btn btn-sm" data-coach="place-m" disabled={p.state === "closed" || (o.connected && (!o.q || o.stale || o.send.isPending || o.short))} onClick={() => (o.connected ? o.submit() : connect())}>{label}</button>}
       </div>
     </div>
   );

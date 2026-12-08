@@ -10,7 +10,7 @@ import { EVERY_COIN, mintOf } from "../lib/coins";
 import { QUOTE_MINT } from "../lib/config";
 import { useUsdRates } from "../lib/usd";
 import { short } from "../lib/format";
-import { Sheet } from "./ui";
+import { Sheet } from "./ui/Sheet";
 
 const MOBILE = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 const NO_WALLET = "stook:nowallet";
@@ -21,16 +21,24 @@ function useFound() {
   return wallets.some((w) => w.readyState === WalletReadyState.Installed || w.readyState === WalletReadyState.Loadable);
 }
 
+/** This page, opened inside Phantom's own browser (for a phone with no wallet). */
+function phantomBrowse(): string {
+  return `https://phantom.app/ul/browse/${encodeURIComponent(location.href)}?ref=${encodeURIComponent(location.origin)}`;
+}
+
 /**
- * Open the way to connect. A desktop with no wallet gets our own sheet, which
- * says where to get one. Any other browser gets the usual wallet list.
+ * Open the way to connect. Every Connect button uses this.
+ * A phone with no wallet opens this page in Phantom. A desktop with no wallet
+ * gets our own sheet, which says where to get one. Any other browser gets the
+ * usual wallet list.
  */
 export function useConnect(): () => void {
   const found = useFound();
   const { setVisible } = useWalletModal();
   return () => {
-    if (!found && !MOBILE) window.dispatchEvent(new Event(NO_WALLET));
-    else setVisible(true);
+    if (found) setVisible(true);
+    else if (MOBILE) location.href = phantomBrowse();
+    else window.dispatchEvent(new Event(NO_WALLET));
   };
 }
 
@@ -108,8 +116,7 @@ export function ConnectWallet({ children, nav = false }: { children?: ReactNode;
   const connect = useConnect();
   const total = useWalletUsd(nav && connected ? publicKey : null);
   if (MOBILE && !found && !connected) {
-    const href = `https://phantom.app/ul/browse/${encodeURIComponent(location.href)}?ref=${encodeURIComponent(location.origin)}`;
-    return <a className={`wallet-adapter-button wallet-adapter-button-trigger ${nav ? "ss-wallet" : ""}`} href={href}>Open in Phantom</a>;
+    return <a className={`wallet-adapter-button wallet-adapter-button-trigger ${nav ? "ss-wallet" : ""}`} href={phantomBrowse()}>Open in Phantom</a>;
   }
   // A desktop with no wallet: our sheet says where to get one.
   if (!found && !MOBILE && !connected) return (
