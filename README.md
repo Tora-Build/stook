@@ -122,6 +122,10 @@ from 1 Dec, for the Long Tail hackathon and after:
   CoinGecko's own answer for the same instant, asked again (`/gecko/at`), and
   says whether they match. The CoinGecko credit now uses CoinGecko's own
   wording and logo.
+- **A second look before posting:** the keeper checks each CoinGecko price
+  against the same asset's deepest Solana pool (CoinGecko's on-chain OHLCV)
+  and refuses to post one more than 3% apart. A round with no price voids
+  after a week and pays everyone back, rather than settle on a wrong number.
 - **The risk panel** on every round: the daily move the program learned
   from the closes posted on chain beside CoinGecko's own last 30 closes, how
   often a Tight, Medium or Wide call on the opening price would have paid,
@@ -150,6 +154,7 @@ CoinGecko is the price behind both tables.
 | The live price on the round page and the call card | `/simple/price` | `site/worker.js`, route `/pyth` |
 | The day's chart and the table's price | `/coins/{id}/market_chart` | `site/worker.js` |
 | Dollar values of ZCAT and SI | `/onchain/simple/networks/solana/token_price/{mints}` | `site/worker.js`, route `/coins` |
+| A second look before any price goes on chain: the same asset on its deepest Solana pool; more than 3% apart and the price is not posted | `/onchain/networks/solana/tokens/{mint}/pools`, `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | `infra/ladder-crank/src/gecko.mjs` (`check`) |
 | The risk panel: the last 30 daily closes, how far each day moved, how often Tight, Medium and Wide would have paid | `/coins/{id}/market_chart/range` (32 days, hourly) | `site/worker.js`, route `/gecko/history`; `apps/stook/src/components/trade/RiskPanel.tsx` |
 | Check the close: the settled price asked again, by the keeper's rule | `/coins/{id}/market_chart/range` (`interval=5m` with the key) | `site/worker.js`, route `/gecko/at`; `apps/stook/src/components/trade/CloseCheck.tsx` |
 

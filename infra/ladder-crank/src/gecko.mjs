@@ -39,6 +39,33 @@ export function priceAt(points, at, maxGap = MAX_GAP_SECS) {
 
 export const raw = (price) => BigInt(Math.round(price * 10 ** -stook.POSTED_EXPONENT));
 
+/**
+ * A second look before a price goes on chain: the same asset's price on its
+ * deepest Solana pool, from CoinGecko's on-chain data (needs the key). A
+ * price further than `CHECK_MAX_BPS` from it is not posted: the open, settle
+ * or learn step fails, says why, and tries again. A round that never gets a
+ * price voids after a week and pays everyone back, which is better than
+ * settling on a wrong one. No pool answer is no check, never a block.
+ */
+export const CHECK_MINTS = {
+  zcash: "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+  "nvidia-xstock": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+};
+export const CHECK_MAX_BPS = Number(process.env.GECKO_CHECK_BPS ?? 300);
+/** A pool's five-minute candle may start at most this long before the instant. */
+const CHECK_CANDLE_SECS = 300;
+
+/** The pool's price at `at` from OHLCV rows [start, open, high, low, close, volume]. */
+export function candlePrice(rows, at) {
+  let best = null;
+  for (const r of rows ?? []) if (r[0] <= at && at - r[0] < CHECK_CANDLE_SECS && (!best || r[0] > best[0])) best = r;
+  if (!best) return null;
+  return best[0] === at ? best[1] : best[4];
+}
+
+/** How far `price` is from `ref`, in basis points. */
+export const offBps = (price, ref) => Math.abs(price / ref - 1) * 10_000;
+
 export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, get = fetch, now = () => Math.floor(Date.now() / 1000), log = console.log } = {}) {
   const base = key ? "https://pro-api.coingecko.com/api/v3" : "https://api.coingecko.com/api/v3";
   const cache = new Map();
@@ -133,6 +160,37 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     return Number.isFinite(newest) ? [minute(newest), priceAt(points, minute(newest))] : null;
   }
 
+  /** The deepest Solana pool of `mint`, by reserve (kept six hours). */
+  async function poolOf(mint) {
+    const pools = (await ask(`/onchain/networks/solana/tokens/${mint}/pools?page=1`, 6 * 3_600_000))?.data ?? [];
+    const best = pools.map((p) => p?.attributes).filter((a) => a?.address).sort((a, b) => Number(b.reserve_in_usd) - Number(a.reserve_in_usd))[0];
+    return best?.address ?? null;
+  }
+
+  /** CoinGecko's on-chain price of coin `id` at `at`, or null: no check. */
+  async function poolPrice(id, at) {
+    const mint = CHECK_MINTS[id];
+    if (!key || !mint) return null;
+    try {
+      const pool = await poolOf(mint);
+      if (!pool) return null;
+      const age = now() - at;
+      const body = await ask(`/onchain/networks/solana/pools/${pool}/ohlcv/minute?aggregate=5&before_timestamp=${at + CHECK_CANDLE_SECS}&limit=3&currency=usd&token=${mint}`, age < 900 ? CACHE_MS : PAST_CACHE_MS);
+      return candlePrice(body?.data?.attributes?.ohlcv_list, at);
+    } catch (e) {
+      log(`coingecko: no pool check for ${id} at ${at}: ${e?.message ?? e}`);
+      return null;
+    }
+  }
+
+  /** Throws when `price` (raw, posted exponent) is too far from the pool. */
+  async function check(id, at, price) {
+    const ref = await poolPrice(id, at);
+    if (ref === null || !(ref > 0)) return;
+    const p = Number(price) * 10 ** stook.POSTED_EXPONENT, off = offBps(p, ref);
+    if (off > CHECK_MAX_BPS) throw new Error(`coingecko: ${id} at ${at} is ${p} but its Solana pool says ${ref.toFixed(4)} (${(off / 100).toFixed(2)}% apart); not posted`);
+  }
+
   const coinId = (feedHex) => stook.postedCoinId(Buffer.from(feedHex, "hex"));
 
   /**
@@ -177,6 +235,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     spot,
     coinId,
     isPosted: (feedHex) => coinId(feedHex) !== null,
+    poolPrice,
     /**
      * The price for `at` (or, `live`, a late open's), in Hermes' `parsed`
      * shape. `maxGap`: how late CoinGecko's point may be (the learn pass
@@ -199,6 +258,8 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
         if (p === null) return none;
         price = raw(p);
       }
+      // A new price, about to be posted for good: check it first.
+      if (!there) await check(id, t, price);
       // `pool`: exact for its instant, as a pool's average is (crank.ts).
       return {
         parsed: { id: feedHex, price: { price: String(price), conf: "0", expo: stook.POSTED_EXPONENT, publish_time: t }, metadata: { prev_publish_time: t - 1 }, pool: true },

@@ -197,3 +197,54 @@ test("a wider gap finds the first point within the hour, for a recent close and 
   const routed = geckoRouted(make(hourly, { now: at + 2 * 86_400 }), async () => { throw new Error("not CoinGecko"); });
   assert.equal((await routed(`/v2/updates/price/${at}`, ZEC, { maxGap: 3600 })).parsed.price.price, String(875e8));
 });
+
+// ── the pool check before posting ───────────────────────────────────────────
+import { candlePrice, offBps, CHECK_MINTS } from "../src/gecko.mjs";
+
+const routed = (chart, pools, ohlcv) => async (url) => {
+  calls.push({ url });
+  const body = url.includes("/onchain/networks/solana/tokens/") ? pools
+    : url.includes("/ohlcv/") ? ohlcv
+    : chart;
+  if (body === "fail") return { ok: false, status: 500, json: async () => ({}) };
+  return { ok: true, status: 200, json: async () => body };
+};
+const POOLS = { data: [
+  { attributes: { address: "Small", reserve_in_usd: "1000" } },
+  { attributes: { address: "Deep", reserve_in_usd: "2900000" } },
+] };
+const candles = (open, close) => ({ data: { attributes: { ohlcv_list: [[AT, open, open, close, close, 1], [AT - 300, 1, 1, 1, 1, 1]] } } });
+const checked = (chart, pools, ohlcv) => { calls = []; return geckoPrices(empty, { key: "k", now: () => NOW, get: routed(chart, pools, ohlcv), log: () => {} }); };
+
+test("a candle gives the pool's price at the instant: its open on the instant, else its close", () => {
+  assert.equal(candlePrice([[AT, 10, 11, 9, 10.5, 1]], AT), 10);
+  assert.equal(candlePrice([[AT - 120, 10, 11, 9, 10.5, 1]], AT), 10.5);
+  assert.equal(candlePrice([[AT - 300, 10, 11, 9, 10.5, 1]], AT), null);
+  assert.equal(Math.round(offBps(103, 100)), 300);
+});
+
+test("a price near the deepest pool is posted; the pool asked is the deepest", async () => {
+  const g = checked({ prices: [[AT * 1e3, 884.75]] }, POOLS, candles(884.2, 885));
+  assert.equal((await g.price(ZEC, String(AT))).parsed.price.price, "88475000000");
+  const ohlcv = calls.find((c) => c.url.includes("/ohlcv/")).url;
+  assert.ok(ohlcv.includes("/pools/Deep/") && ohlcv.includes(`token=${CHECK_MINTS.zcash}`));
+});
+
+test("a price far from the pool is not posted, and says why", async () => {
+  const g = checked({ prices: [[AT * 1e3, 950]] }, POOLS, candles(884, 885));
+  await assert.rejects(g.price(ZEC, String(AT)), /Solana pool says 884\.0000 \(7\.47% apart\); not posted/);
+});
+
+test("no pool answer is no check, never a block", async () => {
+  for (const [pools, ohlcv] of [["fail", null], [POOLS, "fail"], [{ data: [] }, null], [POOLS, { data: { attributes: { ohlcv_list: [] } } }]]) {
+    const g = checked({ prices: [[AT * 1e3, 950]] }, pools, ohlcv);
+    assert.equal((await g.price(ZEC, String(AT))).parsed.price.price, "95000000000");
+  }
+});
+
+test("without the key nothing is checked", async () => {
+  calls = [];
+  const g = geckoPrices(empty, { now: () => NOW, get: routed({ prices: [[AT * 1e3, 950]] }, POOLS, candles(884, 885)) });
+  assert.equal((await g.price(ZEC, String(AT))).parsed.price.price, "95000000000");
+  assert.ok(!calls.some((c) => c.url.includes("/onchain/")));
+});
