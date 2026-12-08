@@ -56,13 +56,17 @@ const ALL_COINS: Coin[] = [
     anchor: { symbol: "STONK", name: "STONK", mint: "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx", logo: "/logos/stonk.png", feedId: "f68272be1240150c36b54dce26a9b75f62f507a94f49f43533a5050c77e07049", hours: "24/7", dp: 4 },
   },
   {
+    symbol: "WIF", name: "dogwifhat", logo: "/logos/wif.jpg", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6, feeBps: 0,
+    anchor: { symbol: "WIF", name: "dogwifhat", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", logo: "/logos/wif.jpg", feedId: "636f696e6765636b6f3a646f67776966636f696e000000000000000000000000", hours: "24/7", dp: 4 },
+  },
+  {
     symbol: "GP", name: "RuneScape Gold", logo: "/logos/gp.jpg", mint: "HTmQz7My6MehV7bjhJ6jde8nDND1yvsz68d24LP7YgUQ", decimals: 6, feeBps: 300,
     anchor: { symbol: "GLDx", name: "Gold", mint: "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re", logo: "/logos/gldx.png", feedId: "e7d1138d0083368634087268c64b7bea0b4101a6365f83915cba9e76a8364b96", hours: "24/7", dp: 2 },
   },
 ];
 
 /** The tables on the street. */
-export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI" || c.symbol === "KNOTS");
+export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI" || c.symbol === "WIF");
 /** Every coin that ever had a table: calls and house shares held in one that
  *  left must still be named, listed and collected. */
 export const EVERY_COIN: Coin[] = ALL_COINS;

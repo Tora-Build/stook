@@ -256,7 +256,7 @@ const FEED_COINS = {
   "e62df6c8": ["STOOK", "BTC"], "ff61491a": ["ZCAT", "ETH"], "ef0d8b6f": ["KNOTS", "SOL"], "dcef50dd": ["GP", "DOGE"],
 };
 // CoinGecko feeds, by coin id.
-const GECKO_COINS = { zcash: ["ZCAT", "Zcash"], "nvidia-xstock": ["SI", "Nvidia"], "stonk-3": ["KNOTS", "STONK"] };
+const GECKO_COINS = { zcash: ["ZCAT", "Zcash"], "nvidia-xstock": ["SI", "Nvidia"], "stonk-3": ["KNOTS", "STONK"], dogwifcoin: ["WIF", "dogwifhat"] };
 const SITE = process.env.SITE_URL ?? "https://stookstreet.xyz";
 /** The coin a series' rounds are in, by its feed ("ZCAT", "SI"), or null. */
 const coinOfFeed = (feedId) => (GECKO_COINS[stook.postedCoinId(feedId)] ?? FEED_COINS[hex(feedId).slice(0, 8)])?.[0] ?? null;

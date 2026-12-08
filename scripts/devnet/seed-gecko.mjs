@@ -3,10 +3,10 @@
 // be written only eight days back, so a new daily series could never reach the
 // twenty closes its warm-up needs; the authority seeds it once instead:
 //
-//   node seed-gecko.mjs post KNOTS   on the box, as the poster (KEYPAIR): posts
+//   node seed-gecko.mjs post WIF   on the box, as the poster (KEYPAIR): posts
 //                                    CoinGecko's price for the series' latest
 //                                    close, by the keeper's rule and pool check
-//   node seed-gecko.mjs seed KNOTS   as the protocol authority: the variance of
+//   node seed-gecko.mjs seed WIF   as the protocol authority: the variance of
 //                                    CoinGecko's last 30 daily closes, and the
 //                                    latest close at the posted price
 //
@@ -19,10 +19,10 @@ import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction 
 import { stook } from "@sooth/sdk-solana";
 import { geckoPrices } from "../../infra/ladder-crank/src/gecko.mjs";
 
-const IDS = { ZCAT: "zcash", SI: "nvidia-xstock", KNOTS: "stonk-3" };
+const IDS = { ZCAT: "zcash", SI: "nvidia-xstock", WIF: "dogwifcoin" };
 const [cmd, sym] = process.argv.slice(2);
 const id = IDS[sym];
-if (!id || !["post", "seed"].includes(cmd)) { console.error("usage: node seed-gecko.mjs post|seed <ZCAT|SI|KNOTS>"); process.exit(1); }
+if (!id || !["post", "seed"].includes(cmd)) { console.error("usage: node seed-gecko.mjs post|seed <ZCAT|SI|WIF>"); process.exit(1); }
 
 const c = new Connection(process.env.RPC_URL ?? "https://api.devnet.solana.com", "confirmed");
 const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(process.env.KEYPAIR ?? `${homedir()}/.config/solana/id.json`, "utf8"))));

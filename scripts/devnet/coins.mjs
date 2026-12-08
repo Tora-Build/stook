@@ -15,7 +15,7 @@ import { stook } from "@sooth/sdk-solana";
 const COINS = [
   { symbol: "ZCAT", decimals: 9, feeBps: 300 },
   { symbol: "SI", decimals: 6, feeBps: 100 },
-  { symbol: "KNOTS", decimals: 6, feeBps: 300 },
+  { symbol: "WIF", decimals: 6, feeBps: 0 },
 ];
 const ENV = new URL("../../apps/stook/.env.local", import.meta.url);
 const c = new Connection(process.env.RPC_URL ?? "https://soo-rpc.zak-a35.workers.dev", "confirmed");

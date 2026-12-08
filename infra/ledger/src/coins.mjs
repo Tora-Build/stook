@@ -18,6 +18,7 @@ export const FEEDS = {
   "636f696e6765636b6f3a7a636173680000000000000000000000000000000000": { coin: "ZCAT", symbol: "ZEC", name: "Zcash", dp: 2 },
   "636f696e6765636b6f3a6e76696469612d7873746f636b000000000000000000": { coin: "SI", symbol: "NVDAx", name: "Nvidia", dp: 2 },
   "636f696e6765636b6f3a73746f6e6b2d33000000000000000000000000000000": { coin: "KNOTS", symbol: "STONK", name: "STONK", dp: 5 },
+  "636f696e6765636b6f3a646f67776966636f696e000000000000000000000000": { coin: "WIF", symbol: "WIF", name: "dogwifhat", dp: 4 },
   // mainnet anchors (lib/coins.ts COINS)
   "45541ba20dabe3e68b11405564e749ac0119de0e5f4a1aa441e60e3335b737c8": { coin: "STOOK", symbol: "POLY", name: "Polymarket", dp: 2 },
   "2817b78438c769357182c04346fddaad1178c82f4048828fe0997c3c64624e14": { coin: "STOOK", symbol: "SPYx", name: "S&P 500", dp: 2 },
