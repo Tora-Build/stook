@@ -110,7 +110,7 @@ the bot stores a chat id and public wallet addresses.
 ## Built from 1 Dec 2026
 
 Stook's daily price ladder existed before December. Everything below was built
-from 1 Dec, for the Long Tail hackathon and after:
+from 1 Dec 2026:
 
 - **CoinGecko prices on chain.** A round's feed can be `coingecko:<coin id>`.
   The keeper posts CoinGecko's price for an instant into an account that is
