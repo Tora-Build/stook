@@ -24,10 +24,12 @@ closing at 4 PM New York:
 
 ### The Cone: the 15-minute game
 
-[The Cone](https://stookstreet.xyz/cone) runs on ZCAT's second series: a
-ZEC round closes every 15 minutes, and four rounds take calls at once.
+[The Cone](https://stookstreet.xyz/cone) gives a table a second series,
+with a round that closes every 15 minutes. Four rounds take calls at once.
+Today it runs on ZEC (around the clock) and NVDAx (in market hours); any
+table can have one.
 
-- **What you see.** The ZEC price, and a cone of where the market thinks it
+- **What you see.** The asset's live price, and a cone of where the market thinks it
   goes in the next hour. The darker the gold, the more money says it lands there.
 - **One swipe.** Draw a line through the cone. It crosses the next four closes.
   Narrow points pay more, wide points hit more often.
@@ -82,7 +84,7 @@ A posted price is accepted only in the devnet build.
 
 Share a link in any chat. The person who opens it lands on today's round.
 
-1. **The link.** `/call/ZCAT` or `/call/SI` opens the coin's round of the day
+1. **The link.** `/call/<COIN>` (for example `/call/SI`) opens the coin's round of the day
    on the same page as every round (`apps/stook/src/pages/CallLink.tsx`).
 2. **The API.** `GET /api/call/:SYM` describes the round, and `POST` with a
    wallet address returns one unsigned transaction. The wallet signs it.
@@ -201,7 +203,8 @@ app carries "Powered by CoinGecko API" and CoinGecko's logo, linked to
 
 ## Try it in a minute
 
-1. Open https://stookstreet.xyz/call/ZCAT with a Solana wallet set to devnet.
+1. Open https://stookstreet.xyz with a Solana wallet set to devnet and pick
+   any table: ZCAT (Zcash), SI (the Nvidia stock token) or WIF (dogwifhat).
    If calls are closed, the next round opens after the bell, at 4 PM New York.
 2. Connect. Press **Test coins** if you need coins. Unless your first call is
    sponsored, the wallet also needs a little devnet SOL for fees
