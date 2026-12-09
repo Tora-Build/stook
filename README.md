@@ -157,19 +157,42 @@ from 1 Dec 2026:
 
 CoinGecko is the price behind all three tables, and the data behind their risk numbers.
 
-| What | Endpoint | Where |
-|---|---|---|
-| The open and the close of every round | `/coins/{id}/market_chart/range`: the first price at or within five minutes after that instant | `infra/ladder-crank/src/gecko.mjs` |
-| A round opened late | `/simple/price`, with its update time; else the newest point of `/coins/{id}/market_chart/range` under five minutes old | `gecko.mjs` |
-| A new series' past closes, for its volatility | `/coins/{id}/market_chart/range`, up to 46 days | `gecko.mjs` |
-| A new daily table seeded warm: the variance of the last 30 daily closes | `/coins/{id}/market_chart/range` (32 days, hourly) | `scripts/devnet/seed-gecko.mjs` |
-| When the site's Worker is down, the browser asks the source itself | `/simple/price`, `/coins/{id}/market_chart`, `/coins/{id}/market_chart/range` | `apps/stook/src/lib/direct.ts` |
-| The live price on the round page and the call card | `/simple/price` | `site/worker.js`, route `/pyth` |
-| The day's chart and the table's price | `/coins/{id}/market_chart` | `site/worker.js` |
-| Dollar values of the coins a round is paid in (ZCAT, SI, WIF) | `/onchain/simple/networks/solana/token_price/{mints}` | `site/worker.js`, route `/coins` |
-| A second look before any price goes on chain: the same asset on its deepest Solana pool; more than 3% apart and the price is not posted | `/onchain/networks/solana/tokens/{mint}/pools`, `/onchain/networks/solana/pools/{pool}/ohlcv/minute` | `infra/ladder-crank/src/gecko.mjs` (`check`) |
-| The risk panel: the last 30 daily closes, how far each day moved, how often Tight, Medium and Wide would have paid | `/coins/{id}/market_chart/range` (32 days, hourly) | `site/worker.js`, route `/gecko/history`; `apps/stook/src/components/trade/RiskPanel.tsx` |
-| Check the close: the settled price asked again, by the keeper's rule | `/coins/{id}/market_chart/range` (`interval=5m` with the key) | `site/worker.js`, route `/gecko/at`; `apps/stook/src/components/trade/CloseCheck.tsx` |
+Six endpoints, by job:
+
+**Settles rounds** (the keeper, `infra/ladder-crank/src/gecko.mjs`)
+
+| Job | Endpoint |
+|---|---|
+| Open and close price | `/coins/{id}/market_chart/range` |
+| Late open | `/simple/price` |
+| Price check | `/onchain/networks/solana/tokens/{mint}/pools`<br>`/onchain/networks/solana/pools/{pool}/ohlcv/minute` |
+| Volatility of a new table | `/coins/{id}/market_chart/range` |
+
+**Shows risk and proof** (the site, `site/worker.js`, and the app)
+
+| Job | Endpoint |
+|---|---|
+| Risk panel | `/coins/{id}/market_chart/range` |
+| Check the close | `/coins/{id}/market_chart/range` |
+| Live price | `/simple/price` |
+| Price chart | `/coins/{id}/market_chart` |
+| Dollar value of each coin | `/onchain/simple/networks/solana/token_price/{mints}` |
+
+What each job does:
+
+- **Open and close price:** the first CoinGecko price at, or up to five
+  minutes after, the round's open or close. A late open takes the newest
+  price under five minutes old.
+- **Price check:** before any price goes on chain, the keeper reads the same
+  asset on its deepest Solana pool. More than 3% apart, and it does not post.
+- **Volatility of a new table:** the last 30 daily closes seed the table's
+  band width (`scripts/devnet/seed-gecko.mjs`).
+- **Risk panel:** the last 30 daily closes, how far each day moved, and how
+  often Tight, Medium and Wide would have paid (`RiskPanel.tsx`, route `/gecko/history`).
+- **Check the close:** a settled round's price, asked again by the keeper's
+  rule, beside the price on chain (`CloseCheck.tsx`, route `/gecko/at`).
+- **When the site's Worker is down,** the browser asks CoinGecko directly
+  (`apps/stook/src/lib/direct.ts`).
 
 How a price gets on chain: the round's feed id is the text
 `coingecko:<coin id>`. The keeper reads the price and posts it with
