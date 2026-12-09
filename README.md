@@ -204,8 +204,7 @@ the keeper's wallet may post.
 The API key is optional. With it the calls use the paid API; without it the
 public one. It is sent only as a request header, from the server. Dollar values
 use the key when it is set and Jupiter otherwise. Charts fall back to Yahoo.
-If the site's Worker is down, the browser reads CoinGecko and Jupiter directly. Those
-two are for display and never settle a round. Every CoinGecko number in the
+Jupiter and Yahoo are for display only and never settle a round. Every CoinGecko number in the
 app carries "Powered by CoinGecko API" and CoinGecko's logo, linked to
 [coingecko.com/en/api](https://www.coingecko.com/en/api).
 
