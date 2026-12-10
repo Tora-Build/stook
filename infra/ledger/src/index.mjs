@@ -22,6 +22,8 @@
 //      The combo is the one part that sends: from its own wallet, COMBO_KEYPAIR.
 //      KEEPER_GATES_FILE (~/ladder-crank.gates.json): the keeper's CoinGecko
 //      refusals by gate, served on /gates (gates.mjs).
+//      LEDGER_OPENINGS (25): settled rounds whose opening odds are read per
+//      pass, every two minutes, for /calibration (opening.mjs); 0 turns it off.
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -39,6 +41,8 @@ import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
 import { openHouses, seriesOf, snapshot } from "./houses.mjs";
 import { makeCombo } from "./combo.mjs";
 import { readGates } from "./gates.mjs";
+import { fillOpenings } from "./opening.mjs";
+import { buildCalibration } from "./calibration.mjs";
 
 const env = process.env;
 const cfg = {
@@ -53,6 +57,7 @@ const cfg = {
   store: env.LEDGER_STORE || "auto",
   usdUrl: env.LEDGER_USD_URL || "https://stookstreet.xyz/usd",
   gatesFile: env.KEEPER_GATES_FILE || join(homedir(), "ladder-crank.gates.json"),
+  openings: /^\d+$/.test(env.LEDGER_OPENINGS ?? "") ? Number(env.LEDGER_OPENINGS) : 25,
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -211,6 +216,8 @@ export function handle(req, res) {
     if (!isPubkey(s)) return json(res, 400, { error: "series must be a base58 address" });
     return readGates(cfg.gatesFile, s).then((g) => json(res, 200, { series: s, ...g }), () => json(res, 503, { error: "gates unavailable" }));
   }
+  // /calibration: are the opening odds right? Under the board's path too, as /stats.
+  if (u.pathname === "/calibration" || (u.pathname === "/leaderboard" && u.searchParams.has("calibration"))) return json(res, 200, calibration());
   // /lines under the board's path too, for the same reason as /stats.
   if (u.pathname === "/lines" || (u.pathname === "/leaderboard" && u.searchParams.has("lines"))) return lines(u.searchParams, res);
   // /stats under the board's path too: the tape passes /leaderboard on, so
@@ -289,6 +296,20 @@ function daysOf(coin, from, to) {
   return out.sort((a, b) => a.index - b.index);
 }
 
+// ── /calibration ────────────────────────────────────────────────────────────
+// Worked out from every settled round at most once every five minutes; each
+// answer in between is the last one worked out.
+let calib = null;
+const CALIBRATION_MS = 5 * 60_000;
+function calibration() {
+  if (!calib || Date.now() - calib.at > CALIBRATION_MS) {
+    const head = store.getKv("head"), bf = store.getKv("backfill");
+    const body = buildCalibration({ rounds: store.rounds(), series: store.series, coins });
+    calib = { at: Date.now(), body: { ...body, at: Math.floor(Date.now() / 1000), indexed: { through: head?.time ?? null, complete: !!bf?.done } } };
+  }
+  return calib.body;
+}
+
 // The board reads every row, so the rounds are scored every five minutes, in the
 // background, and each answer ranks from the last scoring.
 // The usage counts are taken from the same read.
@@ -334,6 +355,13 @@ async function fill() {
 
 void loop("backfill", backfill, 0);
 void loop("fill", fill, 10 * 60_000);
+// The opening odds of settled rounds, for /calibration: a few rounds a pass,
+// about three RPC calls each, once the backfill is done.
+if (cfg.openings > 0) void loop("openings", async () => {
+  if (!store.getKv("backfill")?.done) return;
+  const n = await fillOpenings({ store, rpc, programId: cfg.programId, max: cfg.openings, log });
+  if (n) log(`ledger: read the opening odds of ${n} round${n === 1 ? "" : "s"}`);
+}, 2 * 60_000);
 void loop("poll", poll, cfg.pollMs);
 void loop("board", async () => rescore(), 5 * 60_000);
 void loop("usd", readUsd, 5 * 60_000);

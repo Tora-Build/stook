@@ -664,6 +664,26 @@ export default {
       if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
+    // /calibration.json: are the opening odds right? Every settled round's opening
+    // odds against the band it settled in, from the ledger by the board's path
+    // (as /houses/history). The ledger works it out every five minutes; ten
+    // minutes at the edge, so the page costs about six Worker requests an hour.
+    if (url.pathname === "/calibration.json") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const cache = caches.default, key = new Request(`${url.origin}/calibration.json`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"calibration unavailable"}', status = 503;
+      if (base) {
+        // a ledger without /calibration answers this path with a board or an error: still "unavailable"
+        try { const r = await fetch(`${base}/leaderboard?calibration=1`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) { const t = await r.text(); const o = JSON.parse(t); if (o?.all && typeof o.all.n === "number") { body = t; status = 200; } } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 600 : 5}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     // /usd: dollars per coin. /coins: the same with each coin's 24h move.
     if (url.pathname === "/usd" || url.pathname === "/coins") {
       const cache = caches.default, key = new Request(url.origin + url.pathname);

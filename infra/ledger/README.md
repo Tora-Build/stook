@@ -123,6 +123,45 @@ the board's scoring. Also at `/leaderboard?stats=1`, the path the tape passes on
 finished days, closed rounds included, for the coin page's calendar:
 `{ coin, days: [{ index, ladder, status, bin, p0, expo, stepBps, closed }] }`.
 
+`GET /calibration` (`src/calibration.mjs`, also at `/leaderboard?calibration=1`,
+the path the tape passes on; the site serves it as `/calibration.json`): are
+the opening odds right? Every settled round's opening odds against the floor
+it settled on, worked out at most every five minutes.
+
+    { all: G, games: { floors: G, cone: G, … }, coins: [{ game, coin, symbol, ...G }],
+      left: { voided, waiting, unread, reasons: { why: count } }, method, at, indexed }
+    G = { n, from, to, thin, brier, brierEven, skill, hitOdds, hitOddsEven,
+          buckets: [{ lo, hi, bands, odds, hits, expected, landed }],
+          central: [{ size, held, hits, landed }] }
+
+- `buckets`: every floor of every round, by its opening odds (0-2%, 2-5%,
+  5-10%, 10-20%, 20%+): how many floors, their average odds, how many caught
+  the close. `expected` is the sum of their odds (the landings right odds
+  would give).
+- `brier`: the mean over rounds of Σ (p − hit)² over the 64 floors. Even odds
+  (1/64 each) score `brierEven` = 0.984375; `skill` = 1 − brier / brierEven.
+- `hitOdds`: the average opening odds of the floor the close landed on.
+- `central`: the smallest run of whole floors around the middle holding at
+  least 50% (80%) of the odds. `held` is what it held on average, `landed`
+  how often the close was in it.
+- `thin`: fewer than 30 rounds. `from`/`to`: the first and last close counted.
+- Games by the series' period: `floors` (daily), `cone` (15 minutes),
+  `hourly`. Voided rounds count for nothing (`left.voided`).
+
+The opening odds (`src/opening.mjs`): `ladder_open` sets them to
+`prior(var_bands_e9 · 1e9)` and the depth to `b = liquidity_for_deposit(bell,
+deposits)`. The event carries `b`, not the width, and most rounds are closed
+by the time anyone asks. So for each settled round the ledger reads the
+round's own transactions up to its open (`getSignaturesForAddress(ladder,
+before: the open)`, then `getTransaction` each: about three calls a round),
+adds up the deposits made before the open (LadderCreated's seed, a house's
+HouseStarted, each LadderLpJoined made while seeding) and searches for the
+width whose bell gives back `b` exactly. That width is stored on the round as
+`opening: { varBandsE9, matches, deposit, b, decimals }`. A round where no
+width gives back `b` exactly is stored as `opening: { fail }` and left out of
+`/calibration`, by reason. `LEDGER_OPENINGS` rounds a pass (25), every two
+minutes, newest first, once the backfill is done.
+
 `GET /health`: the poll's age, the backfill's progress, row counts, RPC calls.
 
 ## Storage
@@ -140,6 +179,7 @@ reading a transaction twice changes nothing.
 wallets, `keeper:<address>,house:<address>,…`, names optional), `LEDGER_STORE` (auto, sqlite, jsonl),
 `LEDGER_BACKFILL_MAX` (stop the backfill after that many signatures; for a
 local sample), `LEDGER_MINTS` or `DEVNET_MINTS` ({symbol: mint}; else the
-`DEVNET_MINTS` line of `~/sim/sim.env`).
+`DEVNET_MINTS` line of `~/sim/sim.env`), `LEDGER_OPENINGS` (25: settled rounds
+whose opening odds are read per two-minute pass; 0 turns it off).
 
 How it runs on the box: `infra/vps/README.md`, "Ledger".

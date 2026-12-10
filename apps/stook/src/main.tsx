@@ -17,6 +17,7 @@ import "./web/yours.css";
 import "./web/board.css";
 import "./web/list.css";
 import "./web/how.css";
+import "./web/calibration.css";
 // The simple kit (u- classes) last, so its parts win ties.
 import "./web/ui.css";
 import { RPC_URL, WS_URL, rpcFetch } from "./lib/config";
@@ -36,6 +37,7 @@ const BoardPage = lazy(() => import("./pages/Board").then((m) => ({ default: m.B
 const List = lazy(() => import("./pages/List").then((m) => ({ default: m.List })));
 const Earn = lazy(() => import("./pages/Earn").then((m) => ({ default: m.Earn })));
 const Cone = lazy(() => import("./pages/Cone").then((m) => ({ default: m.Cone })));
+const Calibration = lazy(() => import("./pages/Calibration").then((m) => ({ default: m.Calibration })));
 const NotFound = lazy(() => import("./pages/NotFound").then((m) => ({ default: m.NotFound })));
 /** The old /rush page is gone: its links land on /cone, query kept. */
 function ToCone() {
@@ -78,6 +80,7 @@ function App() {
                     <Route path="/yours" element={<Page><Yours /></Page>} />
                     <Route path="/board" element={<Page><BoardPage /></Page>} />
                     <Route path="/list" element={<Page><List /></Page>} />
+                    <Route path="/calibration" element={<Page><Calibration /></Page>} />
                     <Route path="/rush" element={<ToCone />} />
                     <Route path="/cone" element={<Page><Cone /></Page>} />
                     <Route path="/floors" element={<Page><Floors /></Page>} />

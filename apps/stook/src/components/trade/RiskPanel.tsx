@@ -133,6 +133,7 @@ export function RiskPanel(p: Props) {
             : <>All of the house's money, <b>{p.money(house.inRound)}</b>, is in this round. It is a new house: once it earns fees, it holds part of its money back. In a round, the most it can lose is what it put in.</>}
         </p>
       </>}
+      <p style={{ margin: "6px 0 0" }}><a href="/calibration">Are the opening odds right? See how past rounds landed ›</a></p>
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
     </section>
   );

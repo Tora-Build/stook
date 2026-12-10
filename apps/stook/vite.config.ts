@@ -24,6 +24,8 @@ export default defineConfig({
     "/leaderboard": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/days": { target: "https://stookstreet.xyz", changeOrigin: true },
     "/houses": { target: process.env.LEDGER_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
+    // the site's /calibration.json is the ledger's /calibration
+    "/calibration.json": process.env.LEDGER_DEV_URL ? { target: process.env.LEDGER_DEV_URL, changeOrigin: true, rewrite: () => "/calibration" } : { target: "https://stookstreet.xyz", changeOrigin: true },
     "/api": { target: process.env.ACTIONS_DEV_URL || "https://stookstreet.xyz", changeOrigin: true },
     "/chatter": { target: "https://stookstreet.xyz", changeOrigin: true },
   } },

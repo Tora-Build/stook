@@ -86,6 +86,8 @@ const EVENTS = {
   LadderSettled: [["ladder", "pk"], ["price", "i64"], ["exponent", "i32"], ["bin", "u8"], ["owed_to_winners", "u64"], ["lp_pool", "u64"], ["bounty", "u64"]],
   LadderLpClaimed: [["ladder", "pk"], ["owner", "pk"], ["index", "u8"], ["deposit", "u64"], ["principal", "u64"], ["fees", "u64"]],
   LadderClosed: [["ladder", "pk"], ["dust", "u64"]],
+  // A house's round (house.rs): read only for the deposit a round opened on (opening.mjs).
+  HouseStarted: [["house", "pk"], ["ladder", "pk"], ["index", "u32"], ["amount", "u64"]],
 };
 export const EVENT_DISC = Object.fromEntries(Object.keys(EVENTS).map((n) => [n, disc("event", n)]));
 const EVENT_BY_DISC = new Map(Object.keys(EVENTS).map((n) => [EVENT_DISC[n], n]));
