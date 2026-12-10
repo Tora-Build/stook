@@ -23,8 +23,9 @@ prices all of them at once, so the odds always add up to 100%. A target pays
 most on its band and less on each band away; a range pays the same anywhere
 inside. You can sell out any time before trading locks.
 
-**Live on devnet:** https://stookstreet.xyz. Three tables, one round each a day,
-closing at 4 PM New York:
+**Live on devnet:** https://stookstreet.xyz. Three tables. Each has two games:
+Floors, one round a day that closes at 4 PM New York, and the Cone, a round
+every 15 minutes. Call links cover ZCAT and SI.
 
 | Table | The round asks | Paid in | Price source |
 |---|---|---|---|
@@ -40,8 +41,8 @@ closing at 4 PM New York:
 
 [The Cone](https://stookstreet.xyz/cone) gives a table a second series,
 with a round that closes every 15 minutes. Four rounds take calls at once.
-Today it runs on ZEC (around the clock) and NVDAx (in market hours); any
-table can have one.
+It runs on all three tables: ZEC and WIF around the clock, NVDAx in market
+hours.
 
 - **What you see.** The asset's live price, and a cone of where the market thinks it
   goes in the next hour. The darker the gold, the more money says it lands there.
@@ -137,7 +138,7 @@ from 1 Dec 2026:
   (`series_seed`, `scripts/devnet/seed-gecko.mjs`) ([`d75dfbb`](https://github.com/Tora-Build/stook/commit/d75dfbb), [`abaf19e`](https://github.com/Tora-Build/stook/commit/abaf19e), [`37e9b5d`](https://github.com/Tora-Build/stook/commit/37e9b5d), [`aab25e4`](https://github.com/Tora-Build/stook/commit/aab25e4)).
 - **The Cone,** the 15-minute game: draw the next hour, four calls with one
   signature, rounds that overlap and thin toward the close, a shared house pot
-  and a house odds bot ([`439db74`](https://github.com/Tora-Build/stook/commit/439db74), [`0b6a8ab`](https://github.com/Tora-Build/stook/commit/0b6a8ab), [`84dad88`](https://github.com/Tora-Build/stook/commit/84dad88), [`cd0eba8`](https://github.com/Tora-Build/stook/commit/cd0eba8), [`11a18bc`](https://github.com/Tora-Build/stook/commit/11a18bc)).
+  and a house odds bot, on all three tables ([`a8544b4`](https://github.com/Tora-Build/stook/commit/a8544b4), [`439db74`](https://github.com/Tora-Build/stook/commit/439db74), [`0b6a8ab`](https://github.com/Tora-Build/stook/commit/0b6a8ab), [`84dad88`](https://github.com/Tora-Build/stook/commit/84dad88), [`cd0eba8`](https://github.com/Tora-Build/stook/commit/cd0eba8), [`11a18bc`](https://github.com/Tora-Build/stook/commit/11a18bc)).
 - **Check the close:** every settled round shows the price on chain beside
   CoinGecko's own answer for the same instant, asked again (`/gecko/at`), and
   says whether they match. The CoinGecko credit now uses CoinGecko's own
@@ -148,9 +149,25 @@ from 1 Dec 2026:
   after a week and pays everyone back, rather than settle on a wrong number
   ([`e1a86c9`](https://github.com/Tora-Build/stook/commit/e1a86c9)).
 - **The risk panel** on every round: the daily move the program learned
-  from the closes posted on chain beside CoinGecko's own last 30 closes, how
-  often a Tight, Medium or Wide call on the opening price would have paid,
-  and what the house has in the round and holds back ([`25b4d14`](https://github.com/Tora-Build/stook/commit/25b4d14)).
+  from the closes posted on chain beside CoinGecko's own last 30 closes, and
+  how often a Tight, Medium or Wide call on the opening price would have paid,
+  with the return per 1 spent at today's odds, fee included. Past closes use
+  the settlement rule where CoinGecko has 5-minute data, and the panel says
+  which ones do not ([`25b4d14`](https://github.com/Tora-Build/stook/commit/25b4d14), [`3cf734c`](https://github.com/Tora-Build/stook/commit/3cf734c)).
+- **Are the odds right?** The [calibration page](https://stookstreet.xyz/calibration)
+  puts every settled round's opening odds beside where the price closed:
+  a reliability chart, a Brier score against even odds, and how often the
+  close fell in the middle half and the middle 80% of the odds. On 377 devnet
+  rounds the Cone's odds were close to right (53% of closes in a middle half
+  that held 55%), and the daily odds were too wide (69% in a middle half that
+  held 55%). Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
+- **House risk in numbers:** the round page shows the house's worst floor
+  and its best one for the round as it stands, and the share of the fund at
+  risk. A house can lose at most what it put into a round. The house page
+  shows each house's past rounds: up, down, net, best and worst ([`2d6b20c`](https://github.com/Tora-Build/stook/commit/2d6b20c)).
+- **Named checks before a price goes on chain:** `fresh`, `minute`, `point`,
+  `pool` and `chain`. A round that waits for its price shows which check
+  refused it and why ([`6f4ec0e`](https://github.com/Tora-Build/stook/commit/6f4ec0e), [`docs/keeper-gates.md`](docs/keeper-gates.md)).
 - **Prices that stay up:** the site's Worker runs only for its data routes,
   the browser reads the chain from the public devnet RPC, and when a data
   route fails the browser asks CoinGecko and Jupiter directly
