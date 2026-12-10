@@ -1,13 +1,27 @@
 # Stook
 
-Price prediction on Solana. You call where an asset closes, and you trade
-against a curve that prices every band at once: a target pays most on its
-band and less on each band away, a range pays the same anywhere inside.
+**Call where the price closes, not just up or down.**
 
-A Stook market is not "will X happen" but "where will X be". The answer is
-a distribution across price bands, and the market's job is to price all of them
-together so they always sum to one. Place your call, buy the band it falls in,
-and sell out any time before trading locks.
+Stook is for two people:
+
+- **A holder or trader** of a long-tail asset (ZEC, the Nvidia stock token
+  NVDAx, WIF) who has a view on where it closes today. They pick a price
+  band, see the odds, the past 30 days from CoinGecko and the most they can
+  lose, and size the position before they sign. The loss is defined: it is
+  the amount they put in.
+- **A liquidity provider** who takes the other side. Each asset has one
+  house. The house earns 90% of every fee, and the round page shows what it
+  has at stake.
+
+Every round settles on a CoinGecko price that the keeper writes on chain
+once, after it checks it against the asset's deepest Solana pool. Anyone can
+check a settled round against CoinGecko. Everything runs on devnet, so it is
+paper trading with test coins.
+
+How the market works: a round splits the price into 64 bands, and one curve
+prices all of them at once, so the odds always add up to 100%. A target pays
+most on its band and less on each band away; a range pays the same anywhere
+inside. You can sell out any time before trading locks.
 
 **Live on devnet:** https://stookstreet.xyz. Three tables, one round each a day,
 closing at 4 PM New York:
@@ -84,7 +98,7 @@ A posted price is accepted only in the devnet build.
 
 Share a link in any chat. The person who opens it lands on today's round.
 
-1. **The link.** `/call/<COIN>` (for example `/call/SI`) opens the coin's round of the day
+1. **The link.** `/call/ZCAT` or `/call/SI` opens the coin's round of the day (call links cover these two tables)
    on the same page as every round (`apps/stook/src/pages/CallLink.tsx`).
 2. **The API.** `GET /api/call/:SYM` describes the round, and `POST` with a
    wallet address returns one unsigned transaction. The wallet signs it.
