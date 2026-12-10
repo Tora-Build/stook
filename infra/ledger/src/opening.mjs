@@ -153,7 +153,11 @@ export async function readOpening({ rpc, ladder, openedSig, decimals, programId 
 }
 
 /** A settled round whose opening is still to read. */
-export const wantsOpening = (r) => !!(r && r.settled && r.settled.bin != null && !r.voided && !r.opening && r.p0);
+// A failed read is tried again a day later, up to 3 times in all, except
+// a round funded under the earlier rule: that answer cannot change.
+const RETRY_MS = 86_400_000, MAX_TRIES = 3;
+const retryable = (o, now) => !!o?.fail && o.fail !== "funded under the earlier rule" && (o.tries ?? 1) < MAX_TRIES && now - (o.failedAt ?? 0) >= RETRY_MS;
+export const wantsOpening = (r, now = Date.now()) => !!(r && r.settled && r.settled.bin != null && !r.voided && r.p0 && (!r.opening || retryable(r.opening, now)));
 
 /**
  * Read the openings of up to `max` settled rounds that lack one, newest
@@ -167,6 +171,7 @@ export async function fillOpenings({ store, rpc, programId = PROGRAM_ID, max = 2
     let opening;
     try { opening = await readOpening({ rpc, ladder, openedSig: r.openedSig, decimals: r.decimals, programId }); }
     catch (e) { log(`ledger: opening ${ladder.slice(0, 8)}: ${String(e.message ?? e).slice(0, 120)}`); break; }
+    if (opening?.fail) opening = { ...opening, failedAt: Date.now(), tries: (r.opening?.tries ?? 0) + 1 };
     store.apply({ rounds: { [ladder]: { opening } } });
     n++;
   }

@@ -61,7 +61,7 @@ export function unchecked(rounds, houseOf, now) {
     if (!r || r.houseOut || r.houseChecked || !r.series || !houseOf.has(r.series)) continue;
     const done = r.settled?.time ?? r.voided?.time ?? (r.settled || r.voided ? r.settlesAt : null);
     if (!done || now - done < HOUR) continue;   // the keeper collects within minutes; give it an hour
-    out.push([ladder, houseOf.get(r.series)]);
+    out.push([ladder, houseOf.get(r.series), r.houseTries ?? 0]);
   }
   return out;
 }
@@ -70,18 +70,27 @@ export function unchecked(rounds, houseOf, now) {
  * Check up to `max` unchecked rounds: read the transactions on each one's
  * house tranche with `take` (index.mjs: read one signature into the store),
  * then mark it. A signature the node has not served yet leaves the round
- * unmarked, for the next run. Returns { checked, left }.
+ * unmarked, for the next run, up to MAX_TRIES runs: then the round is marked
+ * `houseMissed` and the catch-up can finish. Returns { checked, left }.
  */
+/** Runs a round's transactions may stay unserved before it is given up. */
+export const MAX_TRIES = 5;
+
 export async function fillHouseRounds({ store, rpc, programId, houseOf, take, now, max = 100 }) {
   const want = unchecked(store.rounds(), houseOf, now);
   const pid = new PublicKey(programId);
   let checked = 0;
-  for (const [ladder, house] of want.slice(0, max)) {
+  for (const [ladder, house, tries] of want.slice(0, max)) {
     const tranche = stook.deriveLadderTranche(new PublicKey(ladder), new PublicKey(house), 0, pid).toBase58();
     const sigs = await rpc.call("getSignaturesForAddress", [tranche, { limit: 20, commitment: "finalized" }]);
     let all = true;
     for (const s of sigs ?? []) if (!s.err && !(await take(s.signature))) all = false;
-    if (!all) continue;
+    if (!all) {
+      if (tries + 1 < MAX_TRIES) { store.apply({ rounds: { [ladder]: { houseTries: tries + 1 } } }); continue; }
+      store.apply({ rounds: { [ladder]: { houseChecked: now, houseMissed: true } } });
+      checked++;
+      continue;
+    }
     store.apply({ rounds: { [ladder]: { houseChecked: now } } });
     checked++;
   }

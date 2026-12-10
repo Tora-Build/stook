@@ -47,12 +47,15 @@ export function oddsOf(e9) {
 
 /** The smallest run of whole bands around the middle with at least `size` of the odds: [lo, hi, mass]. */
 export function centralRange(p, size) {
-  const tail = (1 - size) / 2;
-  let cum = 0, lo = 0;
-  for (; lo < p.length; lo++) { if (cum + p[lo] > tail + 1e-12) break; cum += p[lo]; }
-  let mass = 0, hi = lo;
-  for (; hi < p.length; hi++) { mass += p[hi]; if (mass >= size - 1e-12) break; }
-  return [lo, Math.min(hi, p.length - 1), mass];
+  // From the two middle floors outward, one floor at a time, the side with
+  // more odds first, until the run holds at least `size`.
+  let lo = Math.max(0, p.length / 2 - 1), hi = Math.min(p.length - 1, p.length / 2);
+  let mass = p[lo] + (hi !== lo ? p[hi] : 0);
+  while (mass < size - 1e-12 && (lo > 0 || hi < p.length - 1)) {
+    const left = lo > 0 ? p[lo - 1] : -1, right = hi < p.length - 1 ? p[hi + 1] : -1;
+    if (left >= right) mass += p[--lo]; else mass += p[++hi];
+  }
+  return [lo, hi, mass];
 }
 
 function group() {

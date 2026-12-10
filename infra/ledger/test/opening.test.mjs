@@ -134,3 +134,16 @@ test("fillOpenings writes settled rounds only, newest first, and stops at an RPC
   assert.equal(rounds.get(L1).opening, undefined, "tried again next pass");
   assert.equal(calls[0], L2, "newest first");
 });
+
+test("a failed opening read is tried again after a day, at most 3 times; the earlier-rule answer is final", async () => {
+  const { wantsOpening } = await import("../src/opening.mjs");
+  const base = { settled: { bin: 3 }, p0: "1", voided: false };
+  const day = 86_400_000, t = 10 * day;
+  assert.equal(wantsOpening({ ...base }, t), true);
+  assert.equal(wantsOpening({ ...base, opening: { b: "1" } }, t), false);
+  assert.equal(wantsOpening({ ...base, opening: { fail: "open unreadable", failedAt: t - 1000, tries: 1 } }, t), false);
+  assert.equal(wantsOpening({ ...base, opening: { fail: "open unreadable", failedAt: t - day, tries: 1 } }, t), true);
+  assert.equal(wantsOpening({ ...base, opening: { fail: "open unreadable", failedAt: t - day, tries: 3 } }, t), false);
+  assert.equal(wantsOpening({ ...base, opening: { fail: "funded under the earlier rule", failedAt: 0 } }, t), false);
+  assert.equal(wantsOpening({ ...base, opening: { fail: "open unreadable" } }, t), true); // a fail stored before this rule: tried again
+});

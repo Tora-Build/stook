@@ -79,7 +79,7 @@ test("unchecked: finished an hour ago, of a house's series, not read and not che
     ["f", { series: "S" }],                                           // not finished
     ["g", { series: "S", voided: { time: null }, settlesAt: now - 5000 }],
   ];
-  assert.deepEqual(unchecked(rounds, houseOf, now), [["a", H], ["g", H]]);
+  assert.deepEqual(unchecked(rounds, houseOf, now), [["a", H, 0], ["g", H, 0]]);
 });
 
 test("fillHouseRounds reads the tranche's transactions, marks what it read, retries what it could not", async () => {
@@ -98,4 +98,16 @@ test("fillHouseRounds reads the tranche's transactions, marks what it read, retr
   assert.deepEqual(took, ["s1", "late"], "a failed transaction is not read");
   assert.equal(facts.get(L1).houseChecked, 10_000);
   assert.equal(facts.get(L2).houseChecked, undefined, "not served yet: asked again next run");
+});
+
+test("a round whose transactions stay unserved is given up after MAX_TRIES runs, so the catch-up can finish", async () => {
+  const { MAX_TRIES } = await import("../src/houseRounds.mjs");
+  const X = "So11111111111111111111111111111111111111112", rounds = new Map([[X, { series: "S", settled: { time: 1 } }]]);
+  const store = { rounds: () => rounds, apply: ({ rounds: u }) => { for (const [k, v] of Object.entries(u)) rounds.set(k, { ...rounds.get(k), ...v }); } };
+  const rpc = { call: async () => [{ signature: "sig", err: null }] };
+  const args = { store, rpc, programId: "55kGEMHJyNbD3qcdonCD8UPTqzM85yg2kr6M5UF5P353", houseOf: new Map([["S", "11111111111111111111111111111111"]]), take: async () => false, now: 10_000 };
+  let r;
+  for (let i = 0; i < MAX_TRIES; i++) r = await fillHouseRounds(args);
+  assert.equal(r.left, 0);
+  assert.equal(rounds.get(X).houseMissed, true);
 });
