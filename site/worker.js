@@ -268,7 +268,7 @@ function geckoHistory(env, ctx, origin, coinId) {
   const k = (what) => new Request(`${origin}/gecko/history-cache/${coinId}/${what}`);
   const range = (from, to) => `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`;
   return kept(ctx, k("all"), HIST_TTL, async () => {
-    const to = Math.floor(Date.now() / 300_000) * 300, from = to - 32 * 86_400;
+    const to = Math.floor(Date.now() / 300_000) * 300, from = to - 46 * 86_400;
     const [hourly, recent] = await Promise.all([
       gecko(env, range(from, to)).then(chartPoints),
       gecko(env, range(to - FIVE_MIN_RECENT, to)).then(chartPoints).catch(() => []),
@@ -409,7 +409,7 @@ export default {
       const head = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
       const nowS = Math.floor(Date.now() / 1000);
       const ts = (url.searchParams.get("t") ?? "").split(",").filter(Boolean).map(Number);
-      if (!coinId || ts.length > 100 || ts.some((t) => !Number.isInteger(t) || t % 60 !== 0 || t > nowS || t < nowS - 40 * 86_400)) return new Response(JSON.stringify({ error: "unknown feed or time" }), { status: 400, headers: head });
+      if (!coinId || ts.length > 100 || ts.some((t) => !Number.isInteger(t) || t % 60 !== 0 || t > nowS || t < nowS - 90 * 86_400)) return new Response(JSON.stringify({ error: "unknown feed or time" }), { status: 400, headers: head });
       let body, status = 200;
       try {
         const raw = await geckoHistory(env, ctx, url.origin, coinId);

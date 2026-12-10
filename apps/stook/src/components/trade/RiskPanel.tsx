@@ -61,7 +61,7 @@ export function RiskPanel(p: Props) {
   const hist = useQuery({
     queryKey: ["gecko-history", coin, ats.join(",")],
     enabled: !!coin && ats.length > 0,
-    staleTime: 300_000,
+    staleTime: 600_000,
     queryFn: async (): Promise<Close[]> => {
       const r = await fetch(`/gecko/history?id=${feedHex(p.feedId)}&t=${ats.join(",")}`).catch(() => null);
       if (r?.ok) {
@@ -82,7 +82,7 @@ export function RiskPanel(p: Props) {
     const a = closes[k - 1]!.price, b = closes[k]!.price;
     if (a && b) moves.push(Math.log(b / a));
   }
-  const used = closes.slice(1).filter((c, k) => c.price && closes[k]!.price);
+  const used = closes.filter((c, k) => c.price && ((k > 0 && closes[k - 1]!.price) || closes[k + 1]?.price));
   const n5 = used.filter((c) => c.rule === "5m").length, n1 = used.length - n5;
   const priced = closes.filter((c) => c.price);
   // The floors are equal steps in the log of the price (sdk `binBounds`), and
@@ -94,7 +94,7 @@ export function RiskPanel(p: Props) {
   const learned = stook.seriesVariance(s) > 0n ? Math.sqrt(Number(stook.seriesVariance(s)) / 1e18) : null;
   const mine = house && house.round?.equals(p.ladder);
   const day = (t: number) => nyWhen(t, { month: "short", day: "numeric" });
-  const fee = p.feeBps !== undefined ? `${(p.feeBps / 100).toFixed(p.feeBps % 100 ? 1 : 0)}%` : null;
+  const fee = p.feeBps !== undefined ? `${Number((p.feeBps / 100).toFixed(2))}%` : null;
 
   return (
     <section className="risk-panel" aria-label="Risk" style={{ margin: "12px 0", padding: "12px 14px", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, fontSize: 14, lineHeight: 1.5 }}>
@@ -121,8 +121,8 @@ export function RiskPanel(p: Props) {
               })}
             </ul>
             <p style={{ margin: "4px 0 0", opacity: 0.75 }}>
-              CoinGecko closes, {day(priced[0]!.at)} to {day(priced[priced.length - 1]!.at)}. {n5} taken by the settlement rule (the first price up to 5 minutes after the close){n1 > 0 && <>, {n1} from hourly prices (up to an hour off)</>}.
-              {p.pays && fee && <> A close off the centre pays less, and the figures count that. Multiples as quoted now, fee {fee} included.</>} A past day is not a promise for the next one.
+              CoinGecko closes, {day(priced[0]!.at)} to {day(priced[priced.length - 1]!.at)}. {n5 > 0 && <>{n5} taken by the settlement rule (the first price up to 5 minutes after the close){n1 > 0 ? ", " : "."}</>}{n1 > 0 && <>{n1} from hourly prices (up to an hour off).</>}
+              {p.pays && Object.keys(p.pays).length > 0 && fee && <> A close off the center pays less, and the figures count that. Multiples as quoted now, fee {fee} included.</>} A past day is not a promise for the next one.
             </p>
           </>}
       {mine && house && <>

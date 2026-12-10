@@ -54,13 +54,22 @@ export function gateText(r: GateRefusal, dp: number): string {
   }
 }
 
+/** The rule behind each gate, in the app's words (keeper text: gecko.mjs GATES). */
+const RULE: Record<string, string> = {
+  fresh: "A round that opens late takes a CoinGecko price under 5 minutes old.",
+  minute: "A price is for a whole minute.",
+  point: "The price is CoinGecko's first price at the close or up to 5 minutes after it.",
+  pool: "The price must be within 3% of the coin's deepest Solana pool.",
+  chain: "The program must accept the price.",
+};
+
 export function PriceWait({ feedId, series, settlesAt, dp }: { feedId: Uint8Array; series: PublicKey; settlesAt: bigint; dp: number }) {
   const coin = stook.postedCoinId(feedId);
   const key = series.toBase58();
   const q = useQuery({
     queryKey: ["gecko-gates", key],
     enabled: !!coin,
-    refetchInterval: 60_000,
+    refetchInterval: 120_000,
     retry: false,
     queryFn: async () => {
       const r = await fetch(`/gecko/gates?series=${key}`);
@@ -74,7 +83,7 @@ export function PriceWait({ feedId, series, settlesAt, dp }: { feedId: Uint8Arra
     <section className="price-wait" aria-label="Why the price waits" style={{ margin: "12px 0", padding: "12px 14px", border: "1px solid rgba(255,255,255,0.12)", borderRadius: 12, fontSize: 14, lineHeight: 1.5 }}>
       <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Why the price waits</h3>
       <p style={{ margin: 0 }}>{gateText(r, dp)} The keeper did not post it.</p>
-      <p style={{ margin: "4px 0 0" }} className="dim">Rule: {r.says}</p>
+      <p style={{ margin: "4px 0 0" }} className="dim">Rule: {RULE[r.gate] ?? "The keeper posts a price only after it passes every check."}</p>
       <p style={{ margin: "4px 0 0" }}>Last check {hm(Math.floor(r.last / 1000))} New York. The keeper tries again.</p>
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
     </section>

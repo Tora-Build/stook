@@ -253,7 +253,7 @@ test("without the key nothing is checked", async () => {
 import { GATES, GateError, gateBook, gateOf, refusal } from "../src/gecko.mjs";
 
 test("the gates, in the order they run, each with a plain reason", () => {
-  assert.deepEqual(GATES.map((g) => g.id), ["minute", "point", "fresh", "pool", "chain"]);
+  assert.deepEqual(GATES.map((g) => g.id), ["fresh", "minute", "point", "pool", "chain"]);
   for (const g of GATES) assert.ok(g.says.length > 10 && !g.says.includes("—"), g.id);
 });
 

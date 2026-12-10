@@ -65,11 +65,11 @@ const CHECK_CANDLE_SECS = 300;
  * round page shows it while the round waits for its price.
  */
 export const GATES = [
+  { id: "fresh", says: `Only for a late open, in place of minute and point: a CoinGecko price under ${MAX_GAP_SECS / 60} minutes old, from a past minute, not on a 5-minute mark.` },
   { id: "minute", says: "The price is for a whole minute." },
   { id: "point", says: `CoinGecko has a price at the instant or at most ${MAX_GAP_SECS / 60} minutes after it. The learn step allows ${WIDE_GAP_SECS / 60} minutes for a close older than 2 hours.` },
-  { id: "fresh", says: `A late open uses a CoinGecko price under ${MAX_GAP_SECS / 60} minutes old, from a past minute, not on a 5-minute mark.` },
   { id: "pool", says: `The price is at most ${CHECK_MAX_BPS / 100}% from the coin's deepest Solana pool. No pool answer means no check.` },
-  { id: "chain", says: "The program takes one price per feed and minute, above zero, not in the future, at most 8 days old." },
+  { id: "chain", says: "The program refused the price (for a post: one price per feed and minute, above zero, not in the future, at most 8 days old)." },
 ];
 const SAYS = Object.fromEntries(GATES.map((g) => [g.id, g.says]));
 
@@ -330,7 +330,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
       // No price: `refused` names the gate that held it back.
       const none = (r) => ({ parsed: undefined, vaas: {}, refused: r });
       const found = live ? await livePrice(id) : null;
-      if (live && !found) return none(refusal("fresh", `no CoinGecko ${id} price under ${MAX_GAP_SECS}s old`, { instant: now(), maxAgeSecs: MAX_GAP_SECS }));
+      if (live && !found) return none(refusal("fresh", `no CoinGecko ${id} price under ${MAX_GAP_SECS}s old`, { instant: Number(at) > 0 ? Number(at) : now(), maxAgeSecs: MAX_GAP_SECS }));
       const t = found ? found[0] : Number(at);
       if (t % 60) return none(refusal("minute", `${t} is not a whole minute`, { instant: t }));
       const account = stook.derivePostedPrice(feedId, BigInt(t));
