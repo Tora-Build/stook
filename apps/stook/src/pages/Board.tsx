@@ -8,7 +8,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { COINS, anchorOf, isDevnet, keyOf, type Coin } from "../lib/coins";
+import { COINS, anchorOf, callPath, isDevnet, keyOf, type Coin } from "../lib/coins";
 import { fmtUsd, toUsd, useUsdRates } from "../lib/usd";
 import { nyWhen } from "../lib/time";
 import { Title } from "../components/Title";
@@ -37,7 +37,7 @@ export function BoardPage() {
   const list = b ? (people ? b.peopleBoard : b.board) : [];
   const mine = me ? list.find((p) => p.wallet === me) : undefined;
   const sym = coin?.symbol ?? null;
-  const callTo = coin ? `/call/${keyOf(coin)}` : "/floors";
+  const callTo = coin ? callPath(coin) : "/floors";
   const scored = b?.scoredAt ? nyWhen(b.scoredAt, { hour: "numeric", minute: "2-digit" }) : null;
   const week = b?.week ?? null;
   const score = all ? pointsScore(rates) : netScore(coin, b, rates[coin.symbol] ?? null);

@@ -2,13 +2,13 @@
 // any round, so a link from a chat opens straight on the tower. /floors uses
 // the same TodayRound.
 import { useEffect, useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import { Title } from "../components/Title";
 import { useStreetRounds } from "../components/home/useStreet";
 import { Empty } from "../components/yours/Invite";
 import { LotArt } from "../components/list/Art";
 import { useNow } from "../hooks/useNow";
-import { coinPath, COINS, keyOf, type Coin } from "../lib/coins";
+import { coinPath, COINS, keyOf, takesCalls, type Coin } from "../lib/coins";
 import { RoundAt } from "./Market";
 
 /**
@@ -43,6 +43,8 @@ export function CallLink() {
   const sym = (useParams().symbol ?? "").toUpperCase();
   const coin = COINS.find((c) => keyOf(c) === sym);
   const visit = useLocation().key;
+  // A table with no call link (not in CALL_COINS) opens on its Floors page.
+  if (coin && !takesCalls(coin)) return <Navigate to={`/floors?t=${keyOf(coin)}`} replace />;
   if (coin) return <TodayRound key={visit} coin={coin} />;
   return (
     <div className="wrap notfound">

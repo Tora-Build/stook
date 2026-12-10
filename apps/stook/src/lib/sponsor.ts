@@ -11,7 +11,7 @@ import { Transaction, type Connection, type PublicKey, type TransactionInstructi
 import type { stook } from "@sooth/sdk-solana";
 import { doneTitle, stagedWallet, useToast } from "../components/Toast";
 import type { ErrCtx } from "./errors";
-import { coinByMint, keyOf } from "./coins";
+import { coinByMint, keyOf, takesCalls } from "./coins";
 import { CLUSTER, FAUCET_AUTHORITY_BYTES } from "./config";
 import { askAgain, covers, declined, hideMs, isOrder, markOf, readOffer, type Offer } from "./sponsorOrder";
 import { explainAll, send, sendBuilt, Unconfirmed } from "./chain";
@@ -135,8 +135,8 @@ export function useSponsorOffer(owner: PublicKey | null, coin: string | null, la
 }
 const told = new Set<string>();
 
-/** The server's name for the coin a round is paid in; null when it is not one of ours. */
-export const sponsorCoin = (mint: PublicKey): string | null => { const c = coinByMint(mint); return c ? keyOf(c) : null; };
+/** The server's name for the coin a round is paid in; null when it is not one of ours or has no call API (CALL_COINS). */
+export const sponsorCoin = (mint: PublicKey): string | null => { const c = coinByMint(mint); return c && takesCalls(c) ? keyOf(c) : null; };
 
 /** useSend for a call: the same toasts and refetches, the sponsored way first. */
 export function useCallSend(label: string, ctx?: () => ErrCtx) {

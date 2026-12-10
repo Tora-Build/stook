@@ -67,6 +67,15 @@ const ALL_COINS: Coin[] = [
 
 /** The tables on the street. */
 export const COINS: Coin[] = ALL_COINS.filter((c) => c.symbol === "ZCAT" || c.symbol === "SI" || c.symbol === "WIF");
+/** The coins with a call link (/call/SYM in chats) and the call API behind it
+ *  (/api/call, /api/sponsor). Keep in step with CALL_COINS in
+ *  infra/actions/wrangler.toml. A table not in this list (WIF) is played on
+ *  its Floors page only. */
+export const CALL_COINS: readonly string[] = ["ZCAT", "SI"];
+/** Whether a coin has a call link and the call API. */
+export const takesCalls = (c: Pick<Coin, "symbol" | "key">): boolean => CALL_COINS.includes(keyOf(c));
+/** Where to make a call on a coin: its call link, or its Floors page when it has none. */
+export const callPath = (c: Pick<Coin, "symbol" | "key">): string => (takesCalls(c) ? `/call/${keyOf(c)}` : `/floors?t=${keyOf(c)}`);
 /** Every coin that ever had a table: calls and house shares held in one that
  *  left must still be named, listed and collected. */
 export const EVERY_COIN: Coin[] = ALL_COINS;
