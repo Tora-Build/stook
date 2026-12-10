@@ -215,6 +215,12 @@ reads it. There is one account per feed and instant. It can be written once
 and never changed, so everyone can check the number a round settled on. Only
 the keeper's wallet may post.
 
+Before it posts, the keeper runs five named checks: `fresh` (late opens only),
+`minute`, `point`, `pool` and `chain`. A refused price is not posted, the
+keeper tries again, and a round that waits shows the reason, for example
+"pool: 4.2% apart, limit 3%". The list is in
+[`docs/keeper-gates.md`](docs/keeper-gates.md).
+
 The API key is optional. With it the calls use the paid API; without it the
 public one. It is sent only as a request header, from the server. Dollar values
 use the key when it is set and Jupiter otherwise. Charts fall back to Yahoo.
