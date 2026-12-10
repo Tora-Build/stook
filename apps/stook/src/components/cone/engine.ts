@@ -595,7 +595,7 @@ export class ConeEngine {
     // Axes.
     c.fillStyle = col.ink3; c.font = `600 ${this.W >= 600 ? 12 : 11}px Inter, system-ui, sans-serif`; c.textBaseline = "middle"; c.textAlign = "left";
     if (yr) {
-      const dp = yr.step < 1 ? 2 : 0;
+      const dp = yr.step >= 1 ? 0 : Math.min(6, Math.max(2, Math.ceil(-Math.log10(yr.step) - 1e-9)));
       for (let v = Math.ceil(this.yLo.v / yr.step) * yr.step; v <= this.yHi.v + 1e-9; v += yr.step) {
         const y = this.Y(v);
         if (y < 6 || y > ph - 4) continue;

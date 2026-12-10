@@ -22,7 +22,7 @@ import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
 import type { CanvasLine, ConeEngine, DraftNode, EngineGate, EngineHooks, EngineState, FocusLine, Pt } from "../components/cone/engine";
 import { bandFor, cOf, fewText, PATH_TEXT, snapPrice, SURE_C, quotePath, usdToBase, useLineSell, usePath, type PathPoint, type SellPick, type Sure, type SureName } from "../components/cone/pathApi";
 import { coneMock, makeClock, mockConeData, mockFinished, mockHistory, mockYours } from "../components/cone/mock";
-import { focusOf, hm, legResult, mmss, money, multText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
+import { focusOf, hm, legResult, mmss, money, multText, priceText, raceShape, rangeShort, rangeText, scoreLine, type GhostLine, type LegResult, type PlacedLine } from "../components/cone/model";
 import { Bot, Dock, GhostRace, HowCone, PlaceSheet, Readout, ResultCard, type BetMode, type CallRow, type CellView, type ComboView, type DockProps } from "../components/cone/Parts";
 import { comboWhyText, type ComboCtx } from "../lib/comboPath";
 import { comboItem, saveCombo, settleDue, useComboBook, useComboSettle, useMyCombos, type ComboItem } from "../hooks/useComboBook";
@@ -838,7 +838,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
           <h1>Cone</h1>
           <div className="cone-now" aria-live="off">
             <span className="label">{A} now</span>
-            <b>{price !== null ? money(price) : "…"}</b>
+            <b>{price !== null ? priceText(price) : "…"}</b>
           </div>
         </div>
         <p className="cone-lede">The crowd's forecast for {A} over the next hour. Draw your path through it. Each point you hit pays.</p>

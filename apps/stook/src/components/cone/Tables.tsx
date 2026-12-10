@@ -7,7 +7,7 @@ import { stook } from "@sooth/sdk-solana";
 import { useLivePrice, useSeries, useSeriesRounds } from "../../hooks/useChain";
 import { useHouse } from "../../hooks/useHouse";
 import { coneDrain, coneOpen, conePath, rushIndices, type ConeTable } from "../../lib/rush";
-import { money } from "./model";
+import { priceText } from "./model";
 
 export type TableStatus = "open" | "soon" | "learning" | "closed" | "paused" | "reset";
 export const STATUS_TEXT: Record<TableStatus, string> = { open: "open", soon: "opens soon", learning: "learning", closed: "closed", paused: "paused", reset: "reset" };
@@ -74,7 +74,7 @@ function Chip({ t, on, now, fake }: { t: ConeTable; on: boolean; now: number; fa
       title={status === "closed" && opens ? `Closed. Opens ${opens} New York.` : undefined}>
       {t.coin?.logo && <img src={t.coin.logo} alt="" width={20} height={20} />}
       <span className="cone-tbl-n"><b>{t.sym}</b>{t.anchor !== t.sym && <span> · {t.anchor}</span>}</span>
-      <span className="cone-tbl-p">{price !== null ? money(price) : "…"}</span>
+      <span className="cone-tbl-p">{price !== null ? priceText(price) : "…"}</span>
       {status && text && <span className={`cone-tbl-s s-${status}`}>{text}</span>}
     </Link>
   );

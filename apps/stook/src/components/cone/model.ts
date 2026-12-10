@@ -60,6 +60,9 @@ export function scoreLine(line: PlacedLine, results: LegResult[]): LineScore {
   return { hits, of: counted.length, done, payUsd, results, perfect: done && counted.length >= 2 && hits === counted.length && line.legs.length === 4 && counted.length === 4 };
 }
 
+/** A price: 2 decimals, or 4 under $1 (WIF trades near $0.12). */
+export const priceDp = (v: number) => (Math.abs(v) < 1 ? 4 : 2);
+export const priceText = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: priceDp(v), maximumFractionDigits: priceDp(v) })}`;
 export const money = (v: number) => `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const hm = (t: number) => nyWhen(t, { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/, "");
 export const mmss = (s: number) => { const v = Math.max(0, Math.floor(s)); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`; };
@@ -67,7 +70,8 @@ export const multText = (v: number) => `${v >= 10 ? Math.round(v) : v.toFixed(1)
 
 /** "$421.20 to 422.40", "above $425.10". */
 export function rangeText(lo: number, hi: number): string {
-  const f = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dp = priceDp(Number.isFinite(lo) ? lo : hi);
+  const f = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
   if (!Number.isFinite(lo) && !Number.isFinite(hi)) return "any price";
   if (!Number.isFinite(lo)) return `below $${f(hi)}`;
   if (!Number.isFinite(hi)) return `above $${f(lo)}`;
@@ -76,7 +80,7 @@ export function rangeText(lo: number, hi: number): string {
 
 /** The same range for a narrow cell: no "$", one decimal ("421.2-422.4", "above 425.1"). */
 export function rangeShort(lo: number, hi: number): string {
-  const f = (v: number) => (v >= 10_000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(v >= 1000 ? 0 : 1));
+  const f = (v: number) => (v >= 10_000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(v >= 1000 ? 0 : v < 1 ? 4 : 1));
   if (!Number.isFinite(lo) && !Number.isFinite(hi)) return "any price";
   if (!Number.isFinite(lo)) return `below ${f(hi)}`;
   if (!Number.isFinite(hi)) return `above ${f(lo)}`;
