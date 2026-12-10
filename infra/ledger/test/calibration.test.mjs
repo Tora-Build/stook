@@ -85,3 +85,15 @@ test("games, coins, and what was left out", () => {
   assert.equal(gameOf(3600), "hourly");
   assert.equal(gameOf(undefined), "unknown");
 });
+
+test("a round with no known series is placed by how long it ran", async () => {
+  const { buildCalibration } = await import("../src/calibration.mjs");
+  const v = Array.from({ length: 63 }, () => "1000000000");
+  const mk = (ran) => ({ settled: { bin: 32, time: 10_000 + ran }, openedAt: 10_000, opening: { varBandsE9: "1000000000" }, p0: "1" });
+  const rounds = [["a", mk(3600)], ["b", mk(86_400)]];
+  const coins = { feed: () => null, coin: () => null };
+  const out = buildCalibration({ rounds, series: () => null, coins });
+  assert.equal(out.games.cone?.n, 1);
+  assert.equal(out.games.floors?.n, 1);
+  assert.equal(out.games.unknown, undefined);
+});

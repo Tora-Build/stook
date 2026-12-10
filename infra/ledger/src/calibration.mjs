@@ -113,7 +113,11 @@ export function buildCalibration({ rounds, series, coins }) {
     if (!(k >= 0 && k < BINS)) { left.unread++; left.reasons["bad band"] = (left.reasons["bad band"] ?? 0) + 1; continue; }
     const p = oddsOf(r.opening.varBandsE9);
     const sf = r.series ? series(r.series) : null;
-    const game = gameOf(sf?.periodSecs);
+    // A round whose series the ledger never read (created before its
+    // backfill) is placed by how long it ran: a Cone round opens about an
+    // hour before its close, a daily round about a day before.
+    const ran = r.openedAt && r.settled.time ? r.settled.time - r.openedAt : null;
+    const game = gameOf(sf?.periodSecs ?? (ran == null ? null : ran <= 3 * 3600 ? 900 : 0));
     const feed = sf?.feedId ? coins.feed(sf.feedId) : null;
     const coin = coins.coin(r.quoteMint, sf?.feedId) ?? feed?.coin ?? "OTHER";
     const symbol = feed?.symbol ?? "unknown";
