@@ -86,8 +86,10 @@ const EVENTS = {
   LadderSettled: [["ladder", "pk"], ["price", "i64"], ["exponent", "i32"], ["bin", "u8"], ["owed_to_winners", "u64"], ["lp_pool", "u64"], ["bounty", "u64"]],
   LadderLpClaimed: [["ladder", "pk"], ["owner", "pk"], ["index", "u8"], ["deposit", "u64"], ["principal", "u64"], ["fees", "u64"]],
   LadderClosed: [["ladder", "pk"], ["dust", "u64"]],
-  // A house's round (house.rs): read only for the deposit a round opened on (opening.mjs).
+  // instructions/house.rs: a house's round, what went in and what came home.
   HouseStarted: [["house", "pk"], ["ladder", "pk"], ["index", "u32"], ["amount", "u64"]],
+  HouseCollected: [["house", "pk"], ["ladder", "pk"], ["epoch", "u32"], ["sent", "u64"], ["returned", "u64"], ["withdrawals_paid", "u64"], ["deposits_minted", "u64"], ["wiped", "bool"]],
+  HouseRoundCollected: [["house", "pk"], ["ladder", "pk"], ["sent", "u64"], ["returned", "u64"], ["live_rounds", "u8"], ["share_price", "u64"], ["peak_price", "u64"], ["drained", "bool"], ["epoch", "u32"], ["withdrawals_paid", "u64"], ["deposits_minted", "u64"], ["wiped", "bool"]],
 };
 export const EVENT_DISC = Object.fromEntries(Object.keys(EVENTS).map((n) => [n, disc("event", n)]));
 const EVENT_BY_DISC = new Map(Object.keys(EVENTS).map((n) => [EVENT_DISC[n], n]));
@@ -237,6 +239,10 @@ export function parseTransaction(tx, programId = PROGRAM_ID) {
     else if (ev.name === "LadderSettled") round(ev.ladder, { settled: { price: s(ev.price), expo: ev.exponent, bin: ev.bin, time, sig, owedToWinners: s(ev.owed_to_winners), lpPool: s(ev.lp_pool) } });
     else if (ev.name === "LadderVoided") round(ev.ladder, { voided: { time, sig, refundable: s(ev.refundable) } });
     else if (ev.name === "LadderClosed") round(ev.ladder, { closed: { time, sig, dust: s(ev.dust) } });
+    // A house's round: its start (what it put in) and its collect (what came
+    // home, fees included). Two fields, one event kind each, as above.
+    else if (ev.name === "HouseStarted") round(ev.ladder, { houseIn: { house: ev.house, amount: s(ev.amount), time, sig } });
+    else if (ev.name === "HouseCollected" || ev.name === "HouseRoundCollected") round(ev.ladder, { houseOut: { house: ev.house, sent: s(ev.sent), returned: s(ev.returned), time, sig } });
   }
 
   for (const x of ixs) {

@@ -43,6 +43,8 @@ export function openHouses(dir, { file = "houses.json" } = {}) {
     },
     /** One house's rows, oldest first. */
     rowsFor: (house) => rows.filter((r) => r.house === house).map(({ day, sharePrice, assets }) => ({ day, sharePrice, assets })),
+    /** Every house the book has a row of, by its series. */
+    bySeries: () => new Map(rows.filter((r) => typeof r.series === "string").map((r) => [r.series, r.house])),
     count: () => rows.length,
   };
 }

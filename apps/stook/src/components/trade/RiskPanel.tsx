@@ -13,6 +13,8 @@ import { feedHex } from "../../lib/feeds";
 import { nyWhen } from "../../lib/time";
 import { useHouse } from "../../hooks/useHouse";
 import { PoweredByCoinGecko } from "../CoinGeckoCredit";
+import { rangeName } from "../Ticket";
+import { roundRisk } from "../../lib/houseRisk";
 
 const DAYS = 30;
 const SPREADS: [number, string][] = [[1, "Tight"], [3, "Medium"], [6, "Wide"]];
@@ -37,6 +39,11 @@ type Props = {
   settlesAt: bigint;
   stepBps: number;
   ladder: PublicKey;
+  /** The round's account, as the page last read it: its books give the
+   *  house's result for each band. */
+  round?: stook.LadderAccount;
+  /** Decimals to show a price with. */
+  dp?: number;
   sharedVault: boolean;
   money: (units: bigint) => string;
   /** What a call on the opening price returns for each 1 spent if the close
@@ -132,9 +139,35 @@ export function RiskPanel(p: Props) {
             ? <>The house put <b>{p.money(house.inRound)}</b> into this round and holds back <b>{p.money(house.assets)}</b>. Its stake is sized to the fees it earns, so one bad day cannot take the whole fund. In a round, the most it can lose is what it put in.</>
             : <>All of the house's money, <b>{p.money(house.inRound)}</b>, is in this round. It is a new house: once it earns fees, it holds part of its money back. In a round, the most it can lose is what it put in.</>}
         </p>
+        {p.round && <HouseBands l={p.round} fund={house.assets + house.inRound} dp={p.dp ?? 2} money={p.money} />}
       </>}
       <p style={{ margin: "6px 0 0" }}><a href="/calibration">Are the opening odds right? See how past rounds landed ›</a></p>
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
     </section>
   );
+}
+
+/** The house's result in this round by band, from the round's books (lib/houseRisk). */
+function HouseBands({ l, fund, dp, money }: { l: stook.LadderAccount; fund: bigint; dp: number; money: (units: bigint) => string }) {
+  const line = { margin: "4px 0 0" };
+  const put = l.depositTotal;
+  if (put <= 0n) return null;
+  if (l.status === "settled" && l.settledBin !== null) {
+    // Settled: the pool the winners left is the house's, its fees on top.
+    return <p style={line}>The close landed at {rangeName(l, l.settledBin, l.settledBin, dp)}. The house gets back <b>{money(l.lpPool)}</b> of the <b>{money(put)}</b> it put in, before fees.</p>;
+  }
+  if (l.status !== "open" || l.p0 <= 0n) return null;
+  const r = roundRisk(l, fund);
+  if (!r) return null;
+  if (r.flat) return <p style={line}>{r.worst.result === 0n ? <>No calls are open yet, so every close gives the house back the <b>{money(put)}</b> it put in.</> : <>Every close gives the house back <b>{money(r.worst.back)}</b> of the <b>{money(put)}</b> it put in, before fees.</>}</p>;
+  const signed = (v: bigint) => (v < 0n ? `−${money(-v)}` : `+${money(v)}`);
+  return <>
+    <p style={line}>
+      Worst close for the house now: <b>{rangeName(l, r.worst.bin, r.worst.bin, dp)}</b>{r.worstTies > 1 && <> (and {r.worstTies - 1} more band{r.worstTies > 2 ? "s" : ""} like it)</>}.
+      {" "}It would get back {money(r.worst.back)} of the {money(put)} it put in: <b>{signed(r.worst.result)}</b>{r.worst.result < 0n && r.worstShareOfFund !== null && <>, {pct(r.worstShareOfFund)} of its whole fund</>}.
+    </p>
+    <p style={line}>
+      Best close: <b>{signed(r.best.result)}</b>, {r.bestTies > 1 ? <>in {r.bestTies} bands, such as {rangeName(l, r.best.bin, r.best.bin, dp)}</> : <>at {rangeName(l, r.best.bin, r.best.bin, dp)}</>}. Counted from the calls open now, before fees.
+    </p>
+  </>;
 }

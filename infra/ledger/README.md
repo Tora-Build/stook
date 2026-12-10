@@ -162,6 +162,23 @@ width gives back `b` exactly is stored as `opening: { fail }` and left out of
 `/calibration`, by reason. `LEDGER_OPENINGS` rounds a pass (25), every two
 minutes, newest first, once the backfill is done.
 
+`GET /houses/history?house=<address>` (also `/leaderboard?houses=1&house=`):
+the house's share value once a UTC day (`src/houses.mjs`), and `rounds`, what
+it put into each round and got back (`src/houseRounds.mjs`):
+
+    { house, rows: [{ day, sharePrice, assets }],
+      rounds: { count, won, lost, voided, sent, returned, net, ratio,
+                best, worst, last: [{ ladder, index, settlesAt, time, void, sent, returned, net, ratio, total }],
+                complete } }
+
+`sent` and `returned` come from the program's `HouseCollected` and
+`HouseRoundCollected` events (returned includes the fees); `total` is the
+running total; best and worst are by `ratio` (net per unit put in), voids
+left out. The ledger decoded these events only from this change on, so once,
+every finished round of a house's series is checked through its house tranche
+(touched only by `house_start` and the collect): 100 rounds every five
+minutes after the backfill. `complete` is false until that is done.
+
 `GET /health`: the poll's age, the backfill's progress, row counts, RPC calls.
 
 ## Storage

@@ -39,6 +39,7 @@ import { isPubkey } from "./b58.mjs";
 import { hydrate } from "./hydrate.mjs";
 import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
 import { openHouses, seriesOf, snapshot } from "./houses.mjs";
+import { fillHouseRounds, houseRounds } from "./houseRounds.mjs";
 import { makeCombo } from "./combo.mjs";
 import { readGates } from "./gates.mjs";
 import { fillOpenings } from "./opening.mjs";
@@ -159,6 +160,7 @@ function health() {
     skippedFailed: state.skippedFailed,
     counts: store.counts(),
     houseRows: houses.count(),
+    houseRounds: houseFill,
     combo: combo.health(),
     rpc: { ...st, perDayAtThisRate: Math.round((total / up) * 86_400) },
     uptime: Math.round(up),
@@ -186,7 +188,7 @@ export function handle(req, res) {
   if (u.pathname === "/houses/history" || (u.pathname === "/leaderboard" && u.searchParams.has("houses"))) {
     const house = u.searchParams.get("house") ?? "";
     if (!isPubkey(house)) return json(res, 400, { error: "house must be a base58 address" });
-    return json(res, 200, { house, rows: houses.rowsFor(house) });
+    return json(res, 200, { house, rows: houses.rowsFor(house), rounds: roundsOf(house) });
   }
   // /combo and /combo/status under the board's path too, as /lines.
   const comboAsk = u.pathname === "/leaderboard" ? u.searchParams.get("combo") : null;
@@ -239,6 +241,20 @@ export function handle(req, res) {
     return json(res, 200, board(coin, days, limit, w === null ? null : Number(w)));
   }
   json(res, 404, { error: "not found" });
+}
+
+// ── a house's rounds, for /houses/history ───────────────────────────────────
+// Every round's facts are read for it, so an answer is kept a minute.
+// `complete`: the one-time check of older rounds (houseRounds.mjs) is done.
+const houseRoundsCache = new Map();
+const houseFill = { left: null, done: false };
+function roundsOf(house) {
+  const hit = houseRoundsCache.get(house);
+  if (hit && Date.now() - hit.at < 60_000) return hit.body;
+  const body = { ...houseRounds(store.rounds(), house), complete: houseFill.done };
+  if (houseRoundsCache.size > 100) houseRoundsCache.clear();
+  houseRoundsCache.set(house, { at: Date.now(), body });
+  return body;
 }
 
 // ── /lines: Ghost Race data ─────────────────────────────────────────────────
@@ -371,6 +387,15 @@ void loop("houses", async () => {
   const n = await snapshot({ book: houses, series: seriesOf(store.rounds()), rpc, programId: cfg.programId, now: Math.floor(Date.now() / 1000) });
   if (n) log(`ledger: house values for ${n} house${n === 1 ? "" : "s"}`);
 }, 60 * 60_000);
+// Older house rounds' collects, read once (houseRounds.mjs), 100 rounds every
+// five minutes once the backfill is done, so the poll keeps most of the budget.
+void loop("houseRounds", async () => {
+  if (!store.getKv("backfill")?.done) return;
+  const r = await fillHouseRounds({ store, rpc, programId: cfg.programId, houseOf: houses.bySeries(), take, now: Math.floor(Date.now() / 1000) });
+  houseFill.left = r.left;
+  if (r.left === 0) houseFill.done = true;   // later rounds come in by the poll
+  if (r.checked) log(`ledger: house rounds: ${r.checked} checked, ${r.left} left`);
+}, 5 * 60_000);
 // The combo bonus, once a minute. run() catches its own errors, and the loop
 // catches anything else, so the combo can never stop the ledger.
 void loop("combo", () => combo.run(), 60_000);
