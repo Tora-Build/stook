@@ -16,7 +16,7 @@ import { getAssociatedTokenAddressSync, TOKEN_2022_PROGRAM_ID } from "@solana/sp
 import { stook } from "@sooth/sdk-solana";
 
 /** The Cone's tables: coin symbol → its CoinGecko id (the feed `coingecko:<id>`). */
-export const CONE_COINS = { ZCAT: "zcash", SI: "nvidia-xstock" };
+export const CONE_COINS = { ZCAT: "zcash", SI: "nvidia-xstock" , WIF: "dogwifcoin" };
 export const PERIOD_SECS = 900;
 // Account sizes (programs-core state/house.rs: House::SPACE, HouseStake::SPACE).
 export const HOUSE_SPACE = 278, STAKE_SPACE = 145;

@@ -55,7 +55,7 @@ await run(async () => {
   console.log(`   - keeper (~/stook.env): add ${x.series.toBase58()} to RUSH_SERIES (comma list); RUSH_HOUSE=1 as now.`);
   if (coin === "SI") console.log("   - keeper: RUSH_HOURS_SI=09:30-16:00 (rounds only in US market hours).");
   console.log(`   - odds bot: add it to ODDS_SERIES; its wallet needs ${coin} (ODDS_MAX_DAY a day; 1,000 is plenty at 200).`);
-  const anchor = { ZCAT: "ZEC", SI: "NVDAx" }[coin] ?? coin;
+  const anchor = { ZCAT: "ZEC", SI: "NVDAx", WIF: "WIF" }[coin] ?? coin;
   // ZCAT's series is derived from its mint by the app, so the list needs no address for it.
   const tables = coin === "ZCAT" ? [{ sym: "ZCAT", anchor: "ZEC" }] : [{ sym: "ZCAT", anchor: "ZEC" }, { sym: coin, series: x.series.toBase58(), anchor }];
   console.log(`   - app build: VITE_CONE_SERIES='${JSON.stringify(tables)}' (JSON list, ZCAT first; the Cone and Earn pages both read it).`);

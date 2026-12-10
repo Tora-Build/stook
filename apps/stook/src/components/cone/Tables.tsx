@@ -73,7 +73,7 @@ function Chip({ t, on, now, fake }: { t: ConeTable; on: boolean; now: number; fa
     <Link to={conePath(t, keep)} replace className={`cone-tbl ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}
       title={status === "closed" && opens ? `Closed. Opens ${opens} New York.` : undefined}>
       {t.coin?.logo && <img src={t.coin.logo} alt="" width={20} height={20} />}
-      <span className="cone-tbl-n"><b>{t.sym}</b><span> · {t.anchor}</span></span>
+      <span className="cone-tbl-n"><b>{t.sym}</b>{t.anchor !== t.sym && <span> · {t.anchor}</span>}</span>
       <span className="cone-tbl-p">{price !== null ? money(price) : "…"}</span>
       {status && text && <span className={`cone-tbl-s s-${status}`}>{text}</span>}
     </Link>
