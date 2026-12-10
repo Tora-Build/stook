@@ -29,7 +29,7 @@ import { feedByHex, feedHex } from "../lib/feeds";
 import { anchorOf, COINS, coinByMint, coinPath, keyOf, poolCoinOf } from "../lib/coins";
 import { fmtCompact, fmtPrice, untilText } from "../lib/format";
 import { nyDate, nyWhen } from "../lib/time";
-import { callName, callShort, clamp, fromShape, makeGrid, nearAt, sameShape, toShape, type Grid, type Call } from "../lib/call";
+import { aboutMultiple, callName, callShort, clamp, fromShape, makeGrid, nearAt, sameShape, SURE, toShape, type Grid, type Call } from "../lib/call";
 import type { MintInfo } from "../lib/chain";
 import { Title } from "../components/Title";
 import { useStreetRounds } from "../components/home/useStreet";
@@ -140,6 +140,20 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
   const shape = tradeable && !desk.pending && desk.call ? toShape(desk.call) : null;
   const order = useCallOrder({ refs, ladder: shown, shape, transferFee: mint?.report.transferFee, now, usd, positions: mine });
   const sel = mine.find((r) => r.pubkey.toBase58() === selected) ?? null;
+  // What a call on the opening price (the middle floor) returns for each 1
+  // spent if the close lands on its centre, by width: the How sure chips'
+  // multiple at the spend in the box, else the curve's estimate. The risk
+  // panel weighs the past days with it.
+  const riskPays = useMemo(() => {
+    if (!tradeable) return null;
+    const out: Record<number, number> = {};
+    for (const [, s] of SURE) {
+      const c: Call = { kind: "near", c: stook.BINS / 2, s };
+      const m = order.multOf(toShape(c)) ?? aboutMultiple(shown.curve, c, order.feeBps);
+      if (m > 0) out[s] = m;
+    }
+    return out;
+  }, [tradeable, shown, order.budget, order.feeBps, mint?.report.transferFee]); // eslint-disable-line react-hooks/exhaustive-deps
   // A held call edited on the tower is a new call.
   useEffect(() => { if (tradeable && sel && !sameShape(shape, sel.position.shape)) setSelected(null); }, [shape?.lo, shape?.hi, shape?.h]); // eslint-disable-line react-hooks/exhaustive-deps
   // Add more or Sell on a held call; a newly picked call opens on Sell.
@@ -319,7 +333,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
           <RoundFacts items={facts} />
           <p className="mk-settle">{l.status === "settled" ? "Settled" : "Settles"} on the CoinGecko price of {anchorSym} at {hm(l.settlesAt)} New York. The price is written on chain once.</p>
           {l.status === "settled" && <CloseCheck feedId={l.feedId} settlesAt={l.settlesAt} dp={feed.dp} />}
-          {l.status !== "void" && <RiskPanel feedId={l.feedId} series={l.series} account={series.data ?? undefined} settlesAt={l.settlesAt} stepBps={stepBps} ladder={refs.ladder} sharedVault={l.sharedVault} money={big} />}
+          {l.status !== "void" && <RiskPanel feedId={l.feedId} series={l.series} account={series.data ?? undefined} settlesAt={l.settlesAt} stepBps={stepBps} ladder={refs.ladder} sharedVault={l.sharedVault} money={big} pays={riskPays} feeBps={order.feeBps} />}
           {coneHere && <Link className="trade-other" to={conePath(coneHere)}><span>Want it faster?</span><b>Draw the next hour <span aria-hidden="true">›</span></b></Link>}
           {step === "void" && publicKey && <p className="trade-void"><button className="btn btn-sm btn-ghost" onClick={() => voidIt.mutate([stook.voidLadderIx(refs, publicKey)])} disabled={voidIt.isPending}>Void this round</button><span>It cannot finish. Deposits come back first; open calls share the rest.</span></p>}
         </div>

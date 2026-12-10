@@ -233,6 +233,64 @@ async function cached(cache, key) {
   return res;
 }
 
+// /gecko/history's prices for one coin. Kept at the edge for ten minutes, so
+// CoinGecko sees two requests per coin per ten minutes from it:
+// - hourly points for the last 32 days (any plan, auto granularity);
+// - five-minute points for the last 22 hours (any plan: CoinGecko gives
+//   them for a range within a day of now).
+// Older five-minute points need `interval=5m`. CoinGecko's docs list it for
+// the Enterprise plan only, at most 10 days a request. So it is asked only
+// with the key, once per 10-day block; a block that is over is kept a week,
+// the open one an hour. A refusal is kept a day, so it costs one request a day.
+const HIST_TTL = 600, FIVE_MIN_BLOCK = 10 * 86_400, FIVE_MIN_RECENT = 22 * 3600;
+async function chartPoints(r) {
+  if (!r.ok) throw Object.assign(new Error(`coingecko ${r.status}`), { status: r.status });
+  const j = await r.json();
+  return (Array.isArray(j?.prices) ? j.prices : []).filter(([, p]) => p > 0).map(([ms, p]) => [Math.round(ms / 1000), p]).sort((a, b) => a[0] - b[0]);
+}
+/** True when the points are five minutes apart or closer: CoinGecko may answer hourly instead. */
+const fiveMinutely = (pts) => pts.length > 2 && (pts[pts.length - 1][0] - pts[0][0]) / (pts.length - 1) <= 360;
+/** The first point [unix s, price] at or up to `gap` seconds after `at`, or null. */
+function firstAfter(points, at, gap) {
+  let best = null;
+  for (const pt of points) if (pt[0] >= at && pt[0] <= at + gap && pt[1] > 0 && (!best || pt[0] < best[0])) best = pt;
+  return best;
+}
+/** A JSON value from the edge cache, or made now and kept `ttl` seconds. */
+async function kept(ctx, key, ttl, make) {
+  const hit = await caches.default.match(key);
+  if (hit) return hit.json();
+  const v = await make();
+  ctx.waitUntil(caches.default.put(key, new Response(JSON.stringify(v), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` } })));
+  return v;
+}
+function geckoHistory(env, ctx, origin, coinId) {
+  const k = (what) => new Request(`${origin}/gecko/history-cache/${coinId}/${what}`);
+  const range = (from, to) => `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`;
+  return kept(ctx, k("all"), HIST_TTL, async () => {
+    const to = Math.floor(Date.now() / 300_000) * 300, from = to - 32 * 86_400;
+    const [hourly, recent] = await Promise.all([
+      gecko(env, range(from, to)).then(chartPoints),
+      gecko(env, range(to - FIVE_MIN_RECENT, to)).then(chartPoints).catch(() => []),
+    ]);
+    if (!hourly.length) throw new Error("empty");
+    const fine = fiveMinutely(recent) ? [...recent] : [];
+    if (env.COINGECKO_API_KEY && !(await caches.default.match(k("5m-refused")))) {
+      const refused = () => ctx.waitUntil(caches.default.put(k("5m-refused"), new Response("1", { headers: { "cache-control": "public, max-age=86400" } })));
+      for (let lo = Math.floor(from / FIVE_MIN_BLOCK) * FIVE_MIN_BLOCK; lo < to - FIVE_MIN_RECENT; lo += FIVE_MIN_BLOCK) {
+        const hi = lo + FIVE_MIN_BLOCK;
+        try {
+          const pts = await kept(ctx, k(`5m-${lo}`), hi < to - FIVE_MIN_RECENT ? 7 * 86_400 : 3600, () => gecko(env, `${range(lo, hi)}&interval=5m`).then(chartPoints));
+          if (!fiveMinutely(pts)) { refused(); break; }
+          fine.push(...pts.filter(([t]) => t >= from && t < to - FIVE_MIN_RECENT));
+        } catch (e) { if (e.status >= 400 && e.status < 500 && e.status !== 429) refused(); break; }
+      }
+      fine.sort((a, b) => a[0] - b[0]);
+    }
+    return { hourly, fine };
+  });
+}
+
 const HOME = "stookstreet.xyz";
 
 export default {
@@ -338,27 +396,31 @@ export default {
       if (status === 200 && body.price) ctx.waitUntil(cache.put(key, new Response(res.clone().body, { headers: { ...head, "cache-control": "public, max-age=86400" } })));
       return res;
     }
-    // /gecko/history?id=<feed hex>: CoinGecko's hourly prices for the last
-    // 32 days, for the round page's risk panel (the daily moves the floors
-    // are sized from). Display only.
+    // /gecko/history?id=<feed hex>&t=<close>,<close>,…: CoinGecko's price for
+    // each past close, for the round page's risk panel. Display only. Each
+    // close is taken by the keeper's settlement rule (gecko.mjs) where
+    // CoinGecko has five-minute points: the first point at or up to five
+    // minutes after it ("5m"). Where it has only hourly points: the first
+    // point within the hour after it ("1h"). Also `points`, the hourly
+    // prices for the last 32 days, as before.
     if (url.pathname === "/gecko/history") {
       const id = (url.searchParams.get("id") ?? "").toLowerCase().replace(/^0x/, "");
       const coinId = Object.hasOwn(GECKO_FEEDS, id) ? GECKO_FEEDS[id] : null;
       const head = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
-      if (!coinId) return new Response(JSON.stringify({ error: "unknown feed" }), { status: 400, headers: head });
-      const cache = caches.default, key = new Request(`${url.origin}/gecko/history?id=${id}`);
-      const hit = await cached(cache, key); if (hit) return hit;
+      const nowS = Math.floor(Date.now() / 1000);
+      const ts = (url.searchParams.get("t") ?? "").split(",").filter(Boolean).map(Number);
+      if (!coinId || ts.length > 100 || ts.some((t) => !Number.isInteger(t) || t % 60 !== 0 || t > nowS || t < nowS - 40 * 86_400)) return new Response(JSON.stringify({ error: "unknown feed or time" }), { status: 400, headers: head });
       let body, status = 200;
       try {
-        const to = Math.floor(Date.now() / 3_600_000) * 3600;
-        const r = await gecko(env, `/coins/${coinId}/market_chart/range?vs_currency=usd&from=${to - 32 * 86_400}&to=${to}`);
-        const points = (await r.json())?.prices;
-        if (!Array.isArray(points) || !points.length) throw new Error("empty");
-        body = { coin: coinId, points: points.map(([ms, p]) => [Math.round(ms / 1000), p]) };
+        const raw = await geckoHistory(env, ctx, url.origin, coinId);
+        const closes = ts.map((at) => {
+          const fine = firstAfter(raw.fine, at, 300), hour = fine ? null : firstAfter(raw.hourly, at, 3600);
+          const hit = fine ?? hour;
+          return hit ? { at, pointAt: hit[0], price: hit[1], rule: fine ? "5m" : "1h" } : { at, price: null, rule: null };
+        });
+        body = { coin: coinId, source: "coingecko", fineFrom: raw.fine[0]?.[0] ?? null, closes, points: raw.hourly };
       } catch { body = { error: "unavailable" }; status = 502; }
-      const res = new Response(JSON.stringify(body), { status, headers: { ...head, "cache-control": `public, max-age=${status === 200 ? 300 : 10}` } });
-      if (status === 200) ctx.waitUntil(cache.put(key, new Response(res.clone().body, { headers: { ...head, "cache-control": "public, max-age=3600" } })));
-      return res;
+      return new Response(JSON.stringify(body), { status, headers: { ...head, "cache-control": `public, max-age=${status === 200 ? 300 : 10}` } });
     }
     // An application to list a coin (the list page's form; site/apply.js).
     if (url.pathname === "/apply" && request.method === "POST") return apply(request, env);
