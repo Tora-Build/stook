@@ -128,7 +128,9 @@ export function RiskPanel(p: Props) {
       {mine && house && <>
         <h3 style={{ margin: "10px 0 6px", fontSize: 15 }}>What the house has at stake</h3>
         <p style={{ margin: 0 }}>
-          The house put <b>{p.money(house.inRound)}</b> into this round and holds back <b>{p.money(house.assets)}</b>. Its stake is sized to the fees it earns, so one bad day cannot take the whole fund. In a round, the most it can lose is what it put in.
+          {house.assets > 0n
+            ? <>The house put <b>{p.money(house.inRound)}</b> into this round and holds back <b>{p.money(house.assets)}</b>. Its stake is sized to the fees it earns, so one bad day cannot take the whole fund. In a round, the most it can lose is what it put in.</>
+            : <>All of the house's money, <b>{p.money(house.inRound)}</b>, is in this round. It is a new house: once it earns fees, it holds part of its money back. In a round, the most it can lose is what it put in.</>}
         </p>
       </>}
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
