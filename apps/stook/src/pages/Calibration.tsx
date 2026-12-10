@@ -131,7 +131,7 @@ function BucketTable({ g }: { g: Group }) {
 export function Calibration() {
   const q = useCalibration();
   const d = q.data;
-  const games = useMemo(() => (d ? Object.entries(d.games).filter(([, g]) => g.n > 0) : []), [d]);
+  const games = useMemo(() => (d ? Object.entries(d.games).filter(([, g]) => g.n >= 10) : []), [d]);
   const [pick, setPick] = useState("all");
   const g = !d ? null : pick === "all" ? d.all : d.games[pick] ?? d.all;
   const coins = d ? d.coins.filter((c) => pick === "all" || c.game === pick) : [];
