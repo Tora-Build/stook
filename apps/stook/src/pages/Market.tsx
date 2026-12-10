@@ -18,6 +18,7 @@ import { RoundFacts, type Fact } from "../components/trade/Facts";
 import { YourCalls } from "../components/trade/YourCalls";
 import { Payouts } from "../components/trade/Payouts";
 import { CloseCheck } from "../components/trade/CloseCheck";
+import { PriceWait } from "../components/trade/PriceWait";
 import { RiskPanel } from "../components/trade/RiskPanel";
 import { FAUCET_AUTHORITY_BYTES } from "../lib/config";
 import { coinText, fmtUsd, toUsd, useUsdPerCoin } from "../lib/usd";
@@ -333,6 +334,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
           <RoundFacts items={facts} />
           <p className="mk-settle">{l.status === "settled" ? "Settled" : "Settles"} on the CoinGecko price of {anchorSym} at {hm(l.settlesAt)} New York. The price is written on chain once.</p>
           {l.status === "settled" && <CloseCheck feedId={l.feedId} settlesAt={l.settlesAt} dp={feed.dp} />}
+          {waiting && <PriceWait feedId={l.feedId} series={l.series} settlesAt={l.settlesAt} dp={feed.dp} />}
           {l.status !== "void" && <RiskPanel feedId={l.feedId} series={l.series} account={series.data ?? undefined} settlesAt={l.settlesAt} stepBps={stepBps} ladder={refs.ladder} sharedVault={l.sharedVault} money={big} pays={riskPays} feeBps={order.feeBps} />}
           {coneHere && <Link className="trade-other" to={conePath(coneHere)}><span>Want it faster?</span><b>Draw the next hour <span aria-hidden="true">›</span></b></Link>}
           {step === "void" && publicKey && <p className="trade-void"><button className="btn btn-sm btn-ghost" onClick={() => voidIt.mutate([stook.voidLadderIx(refs, publicKey)])} disabled={voidIt.isPending}>Void this round</button><span>It cannot finish. Deposits come back first; open calls share the rest.</span></p>}

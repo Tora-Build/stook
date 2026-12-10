@@ -57,6 +57,88 @@ export const CHECK_MAX_BPS = Number(process.env.GECKO_CHECK_BPS ?? 300);
 /** A pool's five-minute candle may start at most this long before the instant. */
 const CHECK_CANDLE_SECS = 300;
 
+/**
+ * The gates a CoinGecko price passes before it goes on chain, in the order
+ * they run. Each refusal names its gate (`GateError`, or `refused` on an
+ * answer without a price) with the numbers behind it. The keeper writes the
+ * latest refusal per series to its gates file (index.mjs `gateBook`); the
+ * round page shows it while the round waits for its price.
+ */
+export const GATES = [
+  { id: "minute", says: "The price is for a whole minute." },
+  { id: "point", says: `CoinGecko has a price at the instant or at most ${MAX_GAP_SECS / 60} minutes after it. The learn step allows ${WIDE_GAP_SECS / 60} minutes for a close older than 2 hours.` },
+  { id: "fresh", says: `A late open uses a CoinGecko price under ${MAX_GAP_SECS / 60} minutes old, from a past minute, not on a 5-minute mark.` },
+  { id: "pool", says: `The price is at most ${CHECK_MAX_BPS / 100}% from the coin's deepest Solana pool. No pool answer means no check.` },
+  { id: "chain", says: "The program takes one price per feed and minute, above zero, not in the future, at most 8 days old." },
+];
+const SAYS = Object.fromEntries(GATES.map((g) => [g.id, g.says]));
+
+/** A refusal at gate `gate`, with its numbers (`detail`: one plain line). */
+export class GateError extends Error {
+  constructor(gate, detail, numbers = {}) {
+    super(detail);
+    this.gate = gate;
+    this.says = SAYS[gate];
+    this.numbers = numbers;
+  }
+}
+/** The plain record of a refusal, for logs and the gates file. */
+export const refusal = (gate, detail, numbers = {}) => ({ gate, says: SAYS[gate], detail, ...numbers });
+
+// The program's errors for a refused post (posted_oracle.rs check_post):
+// OracleStale 6011 (0x177b), OracleNonPositive 6012 (0x177c).
+const CHAIN_REFUSAL = /OracleStale|OracleNonPositive|custom program error: 0x177[bc]\b/i;
+/** The gate a thrown error names, or null: a fault (a 429, a dead node) is no gate. */
+export function gateOf(e) {
+  if (e?.gate && SAYS[e.gate]) return refusal(e.gate, e.message, e.numbers);
+  const why = `${e?.message ?? e} ${(e?.logs ?? []).join(" ")}`;
+  if (CHAIN_REFUSAL.test(why)) return refusal("chain", (why.match(/Error Code: (\w+)/) ?? [])[1] ?? "the program refused the post");
+  return null;
+}
+
+/**
+ * The latest refusals per series, for the round page (through the ledger,
+ * which reads the file `write` fills). Per series, the newest `keep`
+ * instants, each with its last refusal. `write(json)` runs when a refusal is
+ * new or changed, and at most once a minute for one only seen again. Entries
+ * older than a day are dropped.
+ */
+export function gateBook({ write = () => {}, clock = () => Date.now(), keep = 8, maxAgeMs = 86_400_000 } = {}) {
+  const book = new Map(); // series (base58) → Map(instant → entry)
+  let wroteAt = 0;
+  const json = () => {
+    const out = {};
+    for (const [k, m] of book) out[k] = [...m.values()].sort((a, b) => b.instant - a.instant);
+    return JSON.stringify({ at: clock(), gates: GATES, series: out });
+  };
+  const flush = (force) => {
+    if (!force && clock() - wroteAt < 60_000) return;
+    wroteAt = clock();
+    try { write(json()); } catch {}
+  };
+  return {
+    /** Record refusal `r` (from `refusal` or `gateOf`) of `step` for `instant` (unix s) of `series`. */
+    note(series, step, instant, r) {
+      if (!r?.gate) return;
+      const k = typeof series === "string" ? series : series.toBase58();
+      const t = clock(), at = Number(r.instant ?? instant);
+      let m = book.get(k);
+      if (!m) book.set(k, (m = new Map()));
+      const was = m.get(at);
+      const { gate, says, detail, instant: _i, ...numbers } = r;
+      const same = was && was.gate === gate && was.detail === detail && was.step === step;
+      m.set(at, { instant: at, step, gate, says, detail, numbers, first: same ? was.first : t, last: t });
+      while (m.size > keep) m.delete(Math.min(...m.keys()));
+      for (const [s, mm] of book) {
+        for (const [i, e] of mm) if (t - e.last > maxAgeMs) mm.delete(i);
+        if (!mm.size) book.delete(s);
+      }
+      flush(!same);
+    },
+    json,
+  };
+}
+
 /** The pool's price at `at` from OHLCV rows [start, open, high, low, close, volume]. */
 export function candlePrice(rows, at) {
   let best = null;
@@ -185,12 +267,12 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
     }
   }
 
-  /** Throws when `price` (raw, posted exponent) is too far from the pool. */
+  /** Throws (gate `pool`) when `price` (raw, posted exponent) is too far from the pool. */
   async function check(id, at, price) {
     const ref = await poolPrice(id, at);
     if (ref === null || !(ref > 0)) return;
     const p = Number(price) * 10 ** stook.POSTED_EXPONENT, off = offBps(p, ref);
-    if (off > CHECK_MAX_BPS) throw new Error(`coingecko: ${id} at ${at} is ${p} but its Solana pool says ${ref.toFixed(4)} (${(off / 100).toFixed(2)}% apart); not posted`);
+    if (off > CHECK_MAX_BPS) throw new GateError("pool", `coingecko: ${id} at ${at} is ${p} but its Solana pool says ${ref.toFixed(4)} (${(off / 100).toFixed(2)}% apart); not posted`, { instant: at, price: p, pool: ref, offPct: Math.round(off) / 100, maxPct: CHECK_MAX_BPS / 100 });
   }
 
   const coinId = (feedHex) => stook.postedCoinId(Buffer.from(feedHex, "hex"));
@@ -245,11 +327,12 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
      */
     async price(feedHex, at, live = false, maxGap = MAX_GAP_SECS) {
       const id = coinId(feedHex), feedId = Uint8Array.from(Buffer.from(feedHex, "hex"));
-      const none = { parsed: undefined, vaas: {} };
+      // No price: `refused` names the gate that held it back.
+      const none = (r) => ({ parsed: undefined, vaas: {}, refused: r });
       const found = live ? await livePrice(id) : null;
-      if (live && !found) return none;
+      if (live && !found) return none(refusal("fresh", `no CoinGecko ${id} price under ${MAX_GAP_SECS}s old`, { instant: now(), maxAgeSecs: MAX_GAP_SECS }));
       const t = found ? found[0] : Number(at);
-      if (t % 60) return none;
+      if (t % 60) return none(refusal("minute", `${t} is not a whole minute`, { instant: t }));
       const account = stook.derivePostedPrice(feedId, BigInt(t));
       const there = await connection.getAccountInfo(account);
       let price;
@@ -257,7 +340,7 @@ export function geckoPrices(connection, { key = process.env.COINGECKO_API_KEY, g
       else if (found) price = raw(found[1]);
       else {
         const p = await lookup(id, t, maxGap);
-        if (p === null) return none;
+        if (p === null) return none(refusal("point", `no CoinGecko ${id} price from ${t} to ${t + maxGap}`, { instant: t, gapSecs: maxGap }));
         price = raw(p);
       }
       // A new price, about to be posted for good: check it first.

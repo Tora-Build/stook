@@ -6,6 +6,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { stook } from "@sooth/sdk-solana";
 import { createKeeper, parseArgs, main, watch } from "../src/index.mjs";
+import { GateError, gateBook, refusal } from "../src/gecko.mjs";
 
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 const key = () => Keypair.generate().publicKey;
@@ -210,6 +211,41 @@ test("learn: OracleStale on a CoinGecko close is final for that close, not a fai
   // A Pyth feed's OracleStale is still a failure to retry.
   const pyth = await geckoRun(midnight - 3n * DAY, hermes, { feedId }, { postAndConsume: stale });
   assert.equal(pyth.failing, 1);
+});
+
+test("a CoinGecko refusal is kept by its gate, per series and instant; a Pyth feed's and a fault are not", async () => {
+  const run = async (feed, hermes) => {
+    const l = { ...toSettle(), feedId: feed };
+    const book = gateBook();
+    const w = world({ ladders: { open: [l] }, accounts: new Map([[l.quoteMint.toBase58(), { owner: TOKEN_PROGRAM_ID }]]), hermes });
+    const failing = await silenced(() => createKeeper({ ...w.keeperArgs, gates: book }).pass());
+    return { failing, kept: JSON.parse(book.json()).series[l.series.toBase58()] ?? [], l };
+  };
+  const zec = stook.postedFeedId("zcash");
+  // No point yet: waiting, not failing, and kept as gate "point".
+  const wait = await run(zec, async () => ({ parsed: undefined, vaas: {}, refused: refusal("point", "no price", { instant: 1, gapSecs: 300 }) }));
+  assert.deepEqual([wait.failing, wait.kept.map((e) => [e.gate, e.step, e.numbers.gapSecs])], [0, [["point", "settle", 300]]]);
+  // The pool check: a failure, kept as gate "pool" for the round's close.
+  const far = await run(zec, async () => { throw new GateError("pool", "7.47% apart", { offPct: 7.47 }); });
+  assert.deepEqual([far.failing, far.kept.map((e) => [e.gate, e.instant, e.numbers.offPct])], [1, [["pool", Number(far.l.settlesAt), 7.47]]]);
+  // A fault names no gate; a Pyth feed keeps nothing.
+  assert.deepEqual((await run(zec, async () => { throw new Error("coingecko: 429"); })).kept, []);
+  assert.deepEqual((await run(feedId, async () => { throw new GateError("pool", "x"); })).kept, []);
+});
+
+test("learn: a CoinGecko close refused at a gate is kept by its gate", async () => {
+  const midnight = midnightOf(), book = gateBook();
+  const s = { pubkey: key(), ...geckoBase, lastAt: midnight - 3n * DAY };
+  const w = world({ series: [s], hermes: async (path) => ({ parsed: undefined, vaas: {}, refused: refusal("point", "no price", { instant: Number(path.split("/").pop()), gapSecs: 300 }) }) });
+  await silenced(() => createKeeper({ ...w.keeperArgs, gates: book }).learn());
+  const kept = JSON.parse(book.json()).series[s.pubkey.toBase58()];
+  assert.deepEqual(kept.map((e) => [e.gate, e.step, e.instant]), [["point", "learn", Number(midnight - 2n * DAY)]]);
+  // The program's refusal of a post is gate "chain".
+  const stale = () => { throw Object.assign(new Error("failed"), { logs: ["Error Code: OracleStale. Error Number: 6011."] }); };
+  const book2 = gateBook(), s2 = { pubkey: key(), ...geckoBase, lastAt: midnight - 3n * DAY };
+  const w2 = world({ series: [s2], hermes: async (path) => { const at = Number(path.split("/").pop()); return { parsed: { metadata: { prev_publish_time: at - 1 }, price: { publish_time: at } }, vaas: {} }; }, postAndConsume: stale });
+  await silenced(() => createKeeper({ ...w2.keeperArgs, gates: book2 }).learn());
+  assert.ok(JSON.parse(book2.json()).series[s2.pubkey.toBase58()].every((e) => e.gate === "chain" && e.detail === "OracleStale"));
 });
 
 test("learn passes over an unpostable close only where the program would take the jump", async () => {

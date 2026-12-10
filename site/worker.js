@@ -422,6 +422,29 @@ export default {
       } catch { body = { error: "unavailable" }; status = 502; }
       return new Response(JSON.stringify(body), { status, headers: { ...head, "cache-control": `public, max-age=${status === 200 ? 300 : 10}` } });
     }
+    // /gecko/gates?series=<base58>: why the keeper has not posted a CoinGecko
+    // price for this series yet, by gate (infra/ladder-crank gecko.mjs
+    // GATES), from the ledger by the board's path (as /stats). The round page
+    // asks only while a round waits for its price, once a minute; a minute at
+    // the edge. Under /gecko/*, so wrangler.toml needs no new route.
+    if (url.pathname === "/gecko/gates") {
+      const cors = { "content-type": "application/json", "access-control-allow-origin": "*", "x-content-type-options": "nosniff" };
+      if (request.method !== "GET" && request.method !== "HEAD") return new Response('{"error":"read only"}', { status: 405, headers: { ...cors, allow: "GET, HEAD" } });
+      const series = url.searchParams.get("series") ?? "";
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(series)) return new Response(JSON.stringify({ error: "series must be a base58 address" }), { status: 400, headers: cors });
+      const cache = caches.default, key = new Request(`${url.origin}/gecko/gates?series=${series}`);
+      const hit = await cached(cache, key); if (hit) return hit;
+      const base = await tapeUrl(env);
+      let body = '{"error":"gates unavailable"}', status = 503;
+      if (base) {
+        // a ledger without /gates answers this path with a board or an error: still "unavailable"
+        try { const r = await fetch(`${base}/leaderboard?gates=1&series=${series}`, { signal: AbortSignal.timeout(8000) }); if (r.status === 200) { const t = await r.text(); if (Array.isArray(JSON.parse(t).refusals)) { body = t; status = 200; } } }
+        catch { status = 502; }
+      }
+      const res = new Response(body, { status, headers: { ...cors, "cache-control": `public, max-age=${status === 200 ? 60 : 30}` } });
+      if (status === 200) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
     // An application to list a coin (the list page's form; site/apply.js).
     if (url.pathname === "/apply" && request.method === "POST") return apply(request, env);
     // /chatter: conversations for the floor, from the grammar (new every

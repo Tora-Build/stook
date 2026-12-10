@@ -21,6 +21,9 @@
 //   RPC_URL              Solana RPC (default: the devnet proxy, infra/rpc-proxy)
 //   KEYPAIR              fee payer, path to a JSON keypair (default ~/.config/solana/id.json)
 //   COINGECKO_API_KEY    the paid CoinGecko API; without it the public one
+//   GATES_FILE           where the latest CoinGecko refusals per series go, by gate
+//                        (gecko.mjs GATES), for the ledger's /gates (default
+//                        ~/ladder-crank.gates.json)
 //   ORACLE_SOURCE        Pyth feeds only. "push" (default): read Pyth's push-feed account on chain,
 //                        free and keyless; the program takes the first push price
 //                        at or after an instant (devnet build only). "hermes":
@@ -68,7 +71,7 @@ import { stook, SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import pyth from "./pyth.cjs";
 import { historyConnection, historyPrices } from "./history.mjs";
 import { poolPrices, routed } from "./pools.mjs";
-import { geckoPrices, geckoRouted, WIDE_GAP_SECS } from "./gecko.mjs";
+import { gateBook, gateOf, geckoPrices, geckoRouted, WIDE_GAP_SECS } from "./gecko.mjs";
 import { startOdds } from "./odds.mjs";
 import { rateGate } from "./rpcgate.mjs";
 import {
@@ -88,6 +91,9 @@ const KEYPAIR = process.env.KEYPAIR ?? `${homedir()}/.config/solana/id.json`;
 const INTERVAL = Number(process.env.CRANK_INTERVAL_SECS ?? 5) * 1000;
 const HEARTBEAT = process.env.HEARTBEAT_FILE ?? `${homedir()}/ladder-crank.beat`;
 const HEALTH = process.env.HEALTH_FILE ?? `${homedir()}/ladder-crank.health`;
+// The latest CoinGecko refusals per series (gecko.mjs `gateBook`), for the
+// ledger to serve to the round page.
+const GATES_FILE = process.env.GATES_FILE ?? `${homedir()}/ladder-crank.gates.json`;
 const FULL = process.env.FULL_VERIFICATION === "1";
 
 const hex = (b) => Buffer.from(b).toString("hex");
@@ -294,6 +300,8 @@ export function createKeeper({
   // COMBO_CRANK: "0" off; anything else settles combos, on devnet only.
   // `comboCodec` decodes Combo and ComboBook accounts (tests pass mocks).
   comboCrank = "1", comboCodec = { decodeCombo, decodeComboBook },
+  // Where a CoinGecko price's refusals go, by gate (gecko.mjs `gateBook`).
+  gates = gateBook(),
 }) {
   const stook = sdk;
   const decodeBrief = sdk.decodeLadderBrief ?? decodeLadderBrief;
@@ -331,6 +339,13 @@ export function createKeeper({
   const succeeded = (key) => backoff.delete(key);
   // Telegram notes never hold up or fail a pass.
   const tell = (text) => { if (text) Promise.resolve().then(() => notify(text)).catch(() => {}); };
+  // A CoinGecko refusal, by its gate: logged with its numbers and kept per
+  // series for the round page. Only for CoinGecko feeds; a fault is no gate.
+  const refused = (tag, series, feedId, step, instant, r) => {
+    if (!r?.gate || stook.postedCoinId?.(feedId) == null) return;
+    console.log(tag, `gate ${r.gate}:`, r.detail);
+    try { gates.note(series, step, instant, r); } catch {}
+  };
   // The note needs the round's series period; a failed read only costs the note.
   const note = (step, pubkey, ladder, parsed, extra, seriesOf) =>
     Promise.resolve(seriesOf(ladder.series)).then((s) => tell(roundNote(step, pubkey, ladder, parsed, extra, s?.periodSecs ?? 0))).catch(() => {});
@@ -431,8 +446,8 @@ export function createKeeper({
         // open (past the on-time minutes) takes a live one: the first update
         // from a few seconds ago, and the round starts when it lands.
         const at = step === "open" ? (late ? nowSecs() - 3n : ladder.opensAt) : ladder.settlesAt;
-        const { parsed, vaas } = await fetchUpdate(`/v2/updates/price/${at}`, feed, { live: late });
-        if (!parsed) { console.log(tag, "hermes returned no update yet"); continue; }
+        const { parsed, vaas, refused: why } = await fetchUpdate(`/v2/updates/price/${at}`, feed, { live: late });
+        if (!parsed) { if (why) refused(tag, ladder.series, ladder.feedId, step, at, why); else console.log(tag, "hermes returned no update yet"); continue; }
 
         const problem = step === "open" ? stook.openProblem(parsed, ladder, late ? nowSecs() : undefined) : stook.settlementProblem(parsed, ladder);
         if (problem) {
@@ -476,6 +491,7 @@ export function createKeeper({
         }
       } catch (e) {
         console.error(tag, "failed:", e?.message ?? e);
+        if (step !== "void") refused(tag, ladder.series, ladder.feedId, step, step === "open" ? ladder.opensAt : ladder.settlesAt, gateOf(e));
         // An on-time open is tried again within seconds while it can still
         // be on time: a late one costs a second price account.
         if (step === "open" && !late) failed(key, true, 5_000);
@@ -1093,7 +1109,7 @@ export function createKeeper({
         const tag = `${name.slice(0, 8)} observe ${new Date(Number(at) * 1000).toISOString()}`;
         const posted = stook.postedCoinId(s.feedId) !== null;
         try {
-          let { parsed, vaas } = await fetchPast(`/v2/updates/price/${at}`, feed);
+          let { parsed, vaas, refused: why } = await fetchPast(`/v2/updates/price/${at}`, feed);
           // No CoinGecko point within five minutes of a close two hours old:
           // the first one within the hour after it, so one gap in a thin
           // coin's chart, or hourly points only (a keeper down a day), does
@@ -1101,7 +1117,8 @@ export function createKeeper({
           // Only for a close no live round settles on: a posted price is
           // shared, and a round must settle on its close, not an hour after.
           if (!parsed && posted && now - at > 7_200n && !(await liveRoundAt(pubkey, index)))
-            ({ parsed, vaas } = await fetchPast(`/v2/updates/price/${at}`, feed, { maxGap: WIDE_GAP_SECS }));
+            ({ parsed, vaas, refused: why } = await fetchPast(`/v2/updates/price/${at}`, feed, { maxGap: WIDE_GAP_SECS }));
+          if (!parsed && why) refused(tag, pubkey, s.feedId, "learn", at, why);
           // Hermes answering without the update, or without its predecessor's
           // time, is a glitch to retry, not a close to give up on.
           // From the push feed, live or rebuilt from history, the price must
@@ -1157,6 +1174,7 @@ export function createKeeper({
           // reaching 20 days back). Not for a close under an hour old, which
           // a lagging cluster clock may still call the future.
           const stale = posted && now - at > 3_600n && ORACLE_STALE.test(why);
+          refused(tag, pubkey, s.feedId, "learn", at, gateOf(e));
           if (stale || /GuardianSetExpired|OracleWrongFeed|SeriesAlreadyObserved/.test(why)) {
             unobservable.add(key);
             if (index > (skippedTo.get(name) ?? -1)) skippedTo.set(name, index);
@@ -1275,7 +1293,8 @@ export async function main(argv = process.argv.slice(2)) {
   const rush = parseRushSeries(process.env.RUSH_SERIES ?? "");
   const rushHours = rushHoursFrom(process.env);
   const keeper = createKeeper({
-    connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
+    connection, scanner, payer, plan: mode.plan, notify, ...chainSenders(connection, payer),
+    gates: gateBook({ write: mode.plan ? () => {} : (json) => writeFileSync(GATES_FILE, json) }), hermes: geckoRouted(gecko, routed(pools, prices)), history: geckoRouted(gecko, routed(pools, past.history ?? prices)),
     rush, rushDeposit: Number(process.env.RUSH_DEPOSIT ?? RUSH_DEPOSIT_DEFAULT), rushHouse: parseRushHouse(process.env.RUSH_HOUSE), rushHours, priority: PRIORITY,
     prefetch: (feedHex, ats) => (gecko.isPosted(feedHex) ? gecko.prefetch(feedHex, ats) : 0),
     comboCrank: process.env.COMBO_CRANK ?? "1",

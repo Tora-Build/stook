@@ -20,6 +20,8 @@
 //      houses.json in LEDGER_DIR: each house's share value once a day (houses.mjs)
 //      COMBO=1 and COMBO_*: the combo bonus on Cone lines, devnet only (combo.mjs).
 //      The combo is the one part that sends: from its own wallet, COMBO_KEYPAIR.
+//      KEEPER_GATES_FILE (~/ladder-crank.gates.json): the keeper's CoinGecko
+//      refusals by gate, served on /gates (gates.mjs).
 
 import http from "node:http";
 import { homedir } from "node:os";
@@ -36,6 +38,7 @@ import { hydrate } from "./hydrate.mjs";
 import { buildLines, closesOf, LINES_MAX, roundsFor } from "./lines.mjs";
 import { openHouses, seriesOf, snapshot } from "./houses.mjs";
 import { makeCombo } from "./combo.mjs";
+import { readGates } from "./gates.mjs";
 
 const env = process.env;
 const cfg = {
@@ -49,6 +52,7 @@ const cfg = {
   backfillMax: Number(env.LEDGER_BACKFILL_MAX) || 0,
   store: env.LEDGER_STORE || "auto",
   usdUrl: env.LEDGER_USD_URL || "https://stookstreet.xyz/usd",
+  gatesFile: env.KEEPER_GATES_FILE || join(homedir(), "ladder-crank.gates.json"),
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -199,6 +203,13 @@ export function handle(req, res) {
     const from = Number(u.searchParams.get("from")), to = Number(u.searchParams.get("to"));
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to - from > 62) return json(res, 400, { error: "from and to must be day indices at most 62 apart" });
     return json(res, 200, { coin, days: daysOf(coin, from, to) });
+  }
+  // /gates?series=: the keeper's latest CoinGecko refusals for one series, by
+  // gate, from its file on this box. Under the board's path too, as /stats.
+  if (u.pathname === "/gates" || (u.pathname === "/leaderboard" && u.searchParams.has("gates"))) {
+    const s = u.searchParams.get("series") ?? "";
+    if (!isPubkey(s)) return json(res, 400, { error: "series must be a base58 address" });
+    return readGates(cfg.gatesFile, s).then((g) => json(res, 200, { series: s, ...g }), () => json(res, 503, { error: "gates unavailable" }));
   }
   // /lines under the board's path too, for the same reason as /stats.
   if (u.pathname === "/lines" || (u.pathname === "/leaderboard" && u.searchParams.has("lines"))) return lines(u.searchParams, res);

@@ -248,3 +248,70 @@ test("without the key nothing is checked", async () => {
   assert.equal((await g.price(ZEC, String(AT))).parsed.price.price, "95000000000");
   assert.ok(!calls.some((c) => c.url.includes("/onchain/")));
 });
+
+// ── the gates: every refusal names its gate and its numbers ─────────────────
+import { GATES, GateError, gateBook, gateOf, refusal } from "../src/gecko.mjs";
+
+test("the gates, in the order they run, each with a plain reason", () => {
+  assert.deepEqual(GATES.map((g) => g.id), ["minute", "point", "fresh", "pool", "chain"]);
+  for (const g of GATES) assert.ok(g.says.length > 10 && !g.says.includes("—"), g.id);
+});
+
+test("minute: an instant off the minute is refused by name", async () => {
+  const r = await make({ prices: [[AT * 1e3, 880]] }).price(ZEC, String(AT + 30));
+  assert.equal(r.parsed, undefined);
+  assert.deepEqual([r.refused.gate, r.refused.instant], ["minute", AT + 30]);
+});
+
+test("point: no CoinGecko price within the gap is refused by name, with the gap", async () => {
+  const r = await make({ prices: [[(AT - 300) * 1e3, 880]] }).price(ZEC, String(AT));
+  assert.deepEqual([r.refused.gate, r.refused.instant, r.refused.gapSecs], ["point", AT, 300]);
+  const wide = await make({ prices: [[(AT - 1200) * 1e3, 860]] }, { now: AT + 3 * 3600 }).price(ZEC, String(AT), false, 3600);
+  assert.deepEqual([wide.refused.gate, wide.refused.gapSecs], ["point", 3600]);
+});
+
+test("fresh: a late open with no recent price is refused by name", async () => {
+  const r = await late(OPENS + 700, OPENS + 700 - 301, []);
+  assert.equal(r.parsed, undefined);
+  assert.deepEqual([r.refused.gate, r.refused.maxAgeSecs], ["fresh", 300]);
+});
+
+test("pool: a price far from the pool throws its gate and the numbers", async () => {
+  const g = checked({ prices: [[AT * 1e3, 950]] }, POOLS, candles(884, 885));
+  const e = await g.price(ZEC, String(AT)).catch((x) => x);
+  assert.ok(e instanceof GateError);
+  assert.equal(e.gate, "pool");
+  assert.deepEqual(e.numbers, { instant: AT, price: 950, pool: 884, offPct: 7.47, maxPct: 3 });
+  assert.deepEqual([gateOf(e).gate, gateOf(e).offPct], ["pool", 7.47]);
+});
+
+test("chain: the program's refusal of a post is the chain gate; a fault is no gate", () => {
+  const stale = Object.assign(new Error("failed"), { logs: ["Program log: AnchorError occurred. Error Code: OracleStale. Error Number: 6011."] });
+  assert.deepEqual([gateOf(stale).gate, gateOf(stale).detail], ["chain", "OracleStale"]);
+  assert.equal(gateOf(new Error("custom program error: 0x177c")).gate, "chain");
+  assert.equal(gateOf(new Error("coingecko: 429")), null);
+  assert.equal(gateOf(new Error("primary RPC fetch failed")), null);
+});
+
+test("the gate book keeps the latest refusal per series and instant, and writes on change", () => {
+  let t = 1_000_000;
+  const writes = [];
+  const b = gateBook({ write: (j) => writes.push(JSON.parse(j)), clock: () => t });
+  const point = () => refusal("point", "no price", { instant: 600, gapSecs: 300 });
+  b.note("S1", "settle", 600, point());
+  b.note("S1", "settle", 600, point());
+  assert.equal(writes.length, 1, "the same refusal again inside a minute writes nothing");
+  t += 61_000;
+  b.note("S1", "settle", 600, point());
+  assert.equal(writes.length, 2, "seen again a minute on: written with its new time");
+  b.note("S1", "settle", 600, refusal("pool", "4.2% apart", { offPct: 4.2 }));
+  assert.equal(writes.length, 3, "a new gate is written at once");
+  const [e] = writes[2].series.S1;
+  assert.deepEqual([e.instant, e.step, e.gate, e.numbers.offPct, e.says.length > 0], [600, "settle", "pool", 4.2, true]);
+  assert.deepEqual(writes[2].gates.map((g) => g.id), GATES.map((g) => g.id));
+  b.note("S1", "settle", 600, null);
+  assert.equal(writes.length, 3, "no gate, nothing kept");
+  t += 2 * 86_400_000;
+  b.note("S2", "learn", 900, refusal("chain", "OracleStale"));
+  assert.deepEqual(Object.keys(JSON.parse(b.json()).series), ["S2"], "a day-old refusal is dropped");
+});
