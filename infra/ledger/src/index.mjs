@@ -22,7 +22,7 @@
 //      The combo is the one part that sends: from its own wallet, COMBO_KEYPAIR.
 //      KEEPER_GATES_FILE (~/ladder-crank.gates.json): the keeper's CoinGecko
 //      refusals by gate, served on /gates (gates.mjs).
-//      LEDGER_OPENINGS (25): settled rounds whose opening odds are read per
+//      LEDGER_OPENINGS (5): settled rounds whose opening odds are read per
 //      pass, every two minutes, for /calibration (opening.mjs); 0 turns it off.
 
 import http from "node:http";
@@ -58,7 +58,7 @@ const cfg = {
   store: env.LEDGER_STORE || "auto",
   usdUrl: env.LEDGER_USD_URL || "https://stookstreet.xyz/usd",
   gatesFile: env.KEEPER_GATES_FILE || join(homedir(), "ladder-crank.gates.json"),
-  openings: /^\d+$/.test(env.LEDGER_OPENINGS ?? "") ? Number(env.LEDGER_OPENINGS) : 25,
+  openings: /^\d+$/.test(env.LEDGER_OPENINGS ?? "") ? Number(env.LEDGER_OPENINGS) : 5,
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 

@@ -159,7 +159,7 @@ HouseStarted, each LadderLpJoined made while seeding) and searches for the
 width whose bell gives back `b` exactly. That width is stored on the round as
 `opening: { varBandsE9, matches, deposit, b, decimals }`. A round where no
 width gives back `b` exactly is stored as `opening: { fail }` and left out of
-`/calibration`, by reason. `LEDGER_OPENINGS` rounds a pass (25), every two
+`/calibration`, by reason. `LEDGER_OPENINGS` rounds a pass (5), every two
 minutes, newest first, once the backfill is done.
 
 `GET /houses/history?house=<address>` (also `/leaderboard?houses=1&house=`):
@@ -196,7 +196,7 @@ reading a transaction twice changes nothing.
 wallets, `keeper:<address>,house:<address>,…`, names optional), `LEDGER_STORE` (auto, sqlite, jsonl),
 `LEDGER_BACKFILL_MAX` (stop the backfill after that many signatures; for a
 local sample), `LEDGER_MINTS` or `DEVNET_MINTS` ({symbol: mint}; else the
-`DEVNET_MINTS` line of `~/sim/sim.env`), `LEDGER_OPENINGS` (25: settled rounds
+`DEVNET_MINTS` line of `~/sim/sim.env`), `LEDGER_OPENINGS` (5: settled rounds
 whose opening odds are read per two-minute pass; 0 turns it off).
 
 How it runs on the box: `infra/vps/README.md`, "Ledger".

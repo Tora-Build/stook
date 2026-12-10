@@ -5,6 +5,7 @@
 // from CoinGecko (the site's /gecko/history), the rest from the round, its
 // series and its house on chain.
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { directHistory } from "../../lib/direct";
 import type { PublicKey } from "@solana/web3.js";
@@ -136,12 +137,12 @@ export function RiskPanel(p: Props) {
         <h3 style={{ margin: "10px 0 6px", fontSize: 15 }}>What the house has at stake</h3>
         <p style={{ margin: 0 }}>
           {house.assets > 0n
-            ? <>The house put <b>{p.money(house.inRound)}</b> into this round and holds back <b>{p.money(house.assets)}</b>. Its stake is sized to the fees it earns, so one bad day cannot take the whole fund. In a round, the most it can lose is what it put in.</>
+            ? <>The house put <b>{p.money(house.liveRounds > 0 && p.round ? p.round.depositTotal : house.inRound)}</b> into this round and holds back <b>{p.money(house.assets)}</b>. Its stake is sized to the fees it earns, so one bad day cannot take the whole fund. In a round, the most it can lose is what it put in.</>
             : <>All of the house's money, <b>{p.money(house.inRound)}</b>, is in this round. It is a new house: once it earns fees, it holds part of its money back. In a round, the most it can lose is what it put in.</>}
         </p>
         {p.round && <HouseBands l={p.round} fund={house.assets + house.inRound} dp={p.dp ?? 2} money={p.money} />}
       </>}
-      <p style={{ margin: "6px 0 0" }}><a href="/calibration">Are the opening odds right? See how past rounds landed ›</a></p>
+      <p style={{ margin: "6px 0 0" }}><Link to="/calibration">Are the opening odds right? See how past rounds landed ›</Link></p>
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
     </section>
   );

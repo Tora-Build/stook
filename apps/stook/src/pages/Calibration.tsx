@@ -60,8 +60,9 @@ function wilson(k: number, n: number): [number, number] {
 
 /** Predicted against observed, one dot per bucket of floors, with the diagonal a right forecast sits on. */
 function Reliability({ g }: { g: Group }) {
-  const pts = g.buckets.filter((b) => b.bands > 0 && b.odds !== null);
-  const top = Math.min(1, Math.max(0.05, ...pts.map((b) => Math.max(b.odds!, wilson(b.hits, b.bands)[1]))) * 1.1);
+  // Buckets under 20 floors stay in the table, not the chart: their ranges are too wide to read.
+  const pts = g.buckets.filter((b) => b.bands >= 20 && b.odds !== null);
+  const top = Math.min(1, Math.max(0.05, ...pts.map((b) => Math.max(b.odds!, b.landed ?? 0))) * 1.3);
   const W = 360, H = 300, L = 48, R = 16, T = 16, B = 44;
   const x = (v: number) => L + (v / top) * (W - L - R);
   const y = (v: number) => H - B - (v / top) * (H - T - B);
@@ -82,7 +83,7 @@ function Reliability({ g }: { g: Group }) {
           const [lo, hi] = wilson(b.hits, b.bands);
           return (
             <g key={b.lo}>
-              <line x1={x(b.odds!)} x2={x(b.odds!)} y1={y(lo)} y2={y(hi)} className="cal-err" />
+              <line x1={x(b.odds!)} x2={x(b.odds!)} y1={y(lo)} y2={y(Math.min(hi, top))} className="cal-err" />
               <circle cx={x(b.odds!)} cy={y(b.landed!)} r={5} className="cal-dot" />
               <title>{`Floors opened at ${pct(b.lo)} to ${pct(b.hi)}: ${b.bands} floors, average odds ${pct(b.odds, 1)}, the close landed in ${b.hits} (${pct(b.landed, 1)})`}</title>
             </g>
