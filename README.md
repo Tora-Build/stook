@@ -37,6 +37,11 @@ every 15 minutes. Call links cover ZCAT and SI.
 |---|---|---|
 | ![Floors](docs/screens/floors.jpg) | ![The Cone](docs/screens/cone.jpg) | ![Check the close](docs/screens/check-the-close.jpg) |
 
+The risk panel on every round: the learned move beside CoinGecko's last 30
+closes, how often each call width paid, and what the house has at stake.
+
+<img src="docs/screens/risk-panel.jpg" alt="The risk panel" width="560">
+
 ### The Cone: the 15-minute game
 
 [The Cone](https://stookstreet.xyz/cone) gives a table a second series,
