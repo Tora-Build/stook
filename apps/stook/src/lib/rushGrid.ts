@@ -230,9 +230,22 @@ export function nextCallsStart(hours: Hours | null, now: number, periodSecs = 90
   return null;
 }
 
-/** "Mon 9:30 AM": a start as a person reads it, in New York time. */
-export const nyLabel = (at: number): string =>
-  new Date(at * 1000).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" });
+/** "today 9:30 AM", "tomorrow 9:30 AM" or "Mon 9:30 AM": a start as a person reads it, in New York time. */
+export const nyLabel = (at: number, now?: number): string => {
+  const clock = new Date(at * 1000).toLocaleString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
+  if (now !== undefined) {
+    const d = newYorkTime(at).day - newYorkTime(now).day;
+    if (d === 0) return `today ${clock}`;
+    if (d === 1) return `tomorrow ${clock}`;
+  }
+  return new Date(at * 1000).toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "2-digit" });
+};
+
+/** "5 h 20 min", "40 min": the wait until a start. */
+export const waitText = (secs: number): string => {
+  const m = Math.max(1, Math.ceil(secs / 60)), h = Math.floor(m / 60);
+  return h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+};
 
 /** 570 → "9:30 AM", 960 → "4 PM". */
 const clockText = (min: number): string => {

@@ -15,7 +15,7 @@ import { CONE_TABLES, coneDrain, coneHoursText, coneOpen, conePath, coneTable, t
 import { coinBySymbol, coinPath, keyOf, mintOf as mintOfCoin } from "../lib/coins";
 import { Loading } from "../components/ui";
 import { useFaucet } from "../components/Faucet";
-import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, type RushRound } from "../lib/rushGrid";
+import { binMid, mockPrice, mockRound, newYorkTime, parseHours, roundInHours, waitText, type RushRound } from "../lib/rushGrid";
 import { toUsd } from "../lib/usd";
 import { Title } from "../components/Title";
 import { ConePlot, type NodeAria } from "../components/cone/ConePlot";
@@ -171,7 +171,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
   };
   const reason: Reason | null = !warming ? null
     : learned !== null && learned < LEARN_CLOSES ? { kind: "learning", title: "Cone opens soon", short: "Learning", text: `Learning ${A}. ${learned} of ${LEARN_CLOSES} closes.`, detail: `The 15-minute rounds are learning ${A}'s moves. They need ${LEARN_CLOSES} closes first.` }
-    : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label} NY`, text: `Closed now. Opens ${hoursNow.label} New York.`, detail: `Opens ${hoursNow.label} New York.` }
+    : !hoursNow.open ? { kind: "closed", title: "Closed now", short: `Opens ${hoursNow.label} NY`, text: `Closed now. Opens ${hoursNow.label} New York, in ${waitText(hoursNow.opensAt - now)}.`, detail: `${A} trades in market hours: rounds run ${coneHoursText(table) ?? "in market hours"}. Opens ${hoursNow.label}, in ${waitText(hoursNow.opensAt - now)}.` }
     : !practice && tableState.status === "paused" ? { kind: "paused", title: "Paused for now", short: "Paused", text: "Paused for now.", detail: "No new rounds start for now. Rounds you are in still settle." }
     : drainNow ? { kind: "reset", title: "Daily reset", short: "Daily reset", text: `Daily reset. Full cone back at ${nyClock(drainNow.until)} New York.`, detail: `The pot settles up once a day. Full cone back at ${nyClock(drainNow.until)} New York.` }
     : { kind: "soon", title: "Cone opens soon", short: "Opens soon", text: "Cone opens soon.", detail: "The next round opens in a few minutes." };

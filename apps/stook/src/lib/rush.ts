@@ -79,7 +79,7 @@ export const conePath = (t: ConeTable, extra?: Record<string, string>): string =
  */
 export function coneOpen(t: ConeTable, now: number): { open: true } | { open: false; opensAt: number; label: string } {
   const at = nextCallsStart(t.hours, now, RUSH.periodSecs, Number(stook.roundSpan(RUSH.periodSecs)));
-  return at === null ? { open: true } : { open: false, opensAt: at, label: nyLabel(at) };
+  return at === null ? { open: true } : { open: false, opensAt: at, label: nyLabel(at, now) };
 }
 
 /** "9:30 AM to 4 PM New York, trading days", or null for a table that is always open. */
