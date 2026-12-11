@@ -103,6 +103,21 @@ function finish(g) {
 export function buildCalibration({ rounds, series, coins }) {
   const all = group(), games = new Map(), byCoin = new Map();
   const left = { voided: 0, waiting: 0, unread: 0, reasons: {} };
+  rounds = [...rounds];
+  // A round whose series the ledger never read has no feed. Its coin is
+  // still known from the token it pays in; when every round of that coin and
+  // game with a known feed used one price, that price is the round's too.
+  const ranOf = (r) => (r.openedAt && r.settled?.time ? r.settled.time - r.openedAt : null);
+  const gameFor = (r, sf) => { const ran = ranOf(r); return gameOf(sf?.periodSecs ?? (ran == null ? null : ran <= 3 * 3600 ? 900 : 0)); };
+  const seen = new Map();
+  for (const [, r] of rounds) {
+    const sf = r?.series ? series(r.series) : null;
+    const feed = sf?.feedId ? coins.feed(sf.feedId) : null;
+    if (!feed) continue;
+    const key = `${gameFor(r, sf)}:${coins.coin(r.quoteMint, sf.feedId) ?? feed.coin}`;
+    if (!seen.has(key)) seen.set(key, new Set());
+    seen.get(key).add(feed.symbol);
+  }
   for (const [, r] of rounds) {
     if (!r) continue;
     if (r.voided) { left.voided++; continue; }
@@ -116,11 +131,11 @@ export function buildCalibration({ rounds, series, coins }) {
     // A round whose series the ledger never read (created before its
     // backfill) is placed by how long it ran: a Cone round opens about an
     // hour before its close, a daily round about a day before.
-    const ran = r.openedAt && r.settled.time ? r.settled.time - r.openedAt : null;
-    const game = gameOf(sf?.periodSecs ?? (ran == null ? null : ran <= 3 * 3600 ? 900 : 0));
+    const game = gameFor(r, sf);
     const feed = sf?.feedId ? coins.feed(sf.feedId) : null;
     const coin = coins.coin(r.quoteMint, sf?.feedId) ?? feed?.coin ?? "OTHER";
-    const symbol = feed?.symbol ?? "unknown";
+    const only = seen.get(`${game}:${coin}`);
+    const symbol = feed?.symbol ?? (only?.size === 1 ? [...only][0] : "earlier feed");
     const at = r.settlesAt ?? null;
     add(all, p, k, at);
     if (!games.has(game)) games.set(game, group());

@@ -97,3 +97,15 @@ test("a round with no known series is placed by how long it ran", async () => {
   assert.equal(out.games.floors?.n, 1);
   assert.equal(out.games.unknown, undefined);
 });
+
+test("a round with no feed takes its coin's one price in that game, else 'earlier feed'", async () => {
+  const { buildCalibration } = await import("../src/calibration.mjs");
+  const mk = (extra) => ({ settled: { bin: 32, time: 13_600 }, openedAt: 10_000, opening: { varBandsE9: "1000000000" }, p0: "1", ...extra });
+  const rounds = [["a", mk({ series: "S", quoteMint: "M" })], ["b", mk({ quoteMint: "M" })], ["c", mk({ quoteMint: "N", settled: { bin: 32, time: 96_400 } })]];
+  const coins = { feed: (f) => (f === "F" ? { symbol: "ZEC", coin: "ZCAT" } : null), coin: (m) => ({ M: "ZCAT", N: "SI" })[m] ?? null };
+  const out = buildCalibration({ rounds, series: (k) => (k === "S" ? { periodSecs: 900, feedId: "F" } : null), coins });
+  const zec = out.coins.find((c) => c.game === "cone" && c.coin === "ZCAT");
+  assert.equal(zec.symbol, "ZEC");
+  assert.equal(zec.n, 2);
+  assert.equal(out.coins.find((c) => c.coin === "SI").symbol, "earlier feed");
+});
