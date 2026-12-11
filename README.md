@@ -6,9 +6,8 @@ Stook is for two people:
 
 - **A holder or trader** of a long-tail asset (ZEC, the Nvidia stock token
   NVDAx, WIF) who has a view on where it closes today. They pick a price
-  band, see the odds, the past 30 days from CoinGecko and the most they can
-  lose, and size the position before they sign. The loss is defined: it is
-  the amount they put in.
+  band, see the odds and the past 30 days from CoinGecko, and size the
+  position before they sign.
 - **A liquidity provider** who takes the other side. Each asset has one
   house. The house earns 90% of every fee, and the round page shows what it
   has at stake.
