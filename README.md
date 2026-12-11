@@ -162,10 +162,10 @@ from 1 Dec 2026:
 - **Are the odds right?** The [calibration page](https://stookstreet.xyz/calibration)
   puts every settled round's opening odds beside where the price closed:
   a reliability chart, a Brier score against even odds, and how often the
-  close fell in the middle half and the middle 80% of the odds. On 377 devnet
-  rounds the Cone's odds were close to right (53% of closes in a middle half
-  that held 55%), and the daily odds were too wide (69% in a middle half that
-  held 55%). Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
+  close fell in the middle half and the middle 80% of the odds. On 933 devnet
+  rounds the daily odds were too wide (65% of closes in a middle half that
+  held 55%), and the Cone's were a little wide (58% against 55%), close to
+  right on ZEC. That is the next thing to tune. Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
 - **House risk in numbers:** the round page shows the house's worst floor
   and its best one for the round as it stands, and the share of the fund at
   risk. A house can lose at most what it put into a round. The house page

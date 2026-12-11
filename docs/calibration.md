@@ -26,13 +26,16 @@ Groups: all rounds, each game (Floors: daily series; The Cone: 15-minute series;
 
 #### Current numbers
 
-Computed on 2026-12-10 from devnet, read only, with the ledger's own code (`opening.mjs`, `calibration.mjs`). The list of finished rounds came from the live ledger (the site's `/days` and `/lines`); each round's opening came from its transactions on chain. All 377 settled rounds were pinned exactly: one width each gave back the opening depth to the last unit, and none failed. 20 voided rounds are left out.
+Read from the live ledger's `/calibration` on 2026-12-11 (devnet). 933
+settled rounds counted; 70 voided rounds are left out, and 8 more were still
+being read. Every counted round's opening odds were pinned exactly from its
+own transactions.
 
 | | Rounds | Dates (close) | Middle half: landed / held | Middle 80%: landed / held | Odds of the landing floor | Brier (even odds 0.984) | Skill |
 |---|---|---|---|---|---|---|---|
-| All | 377 | Sep 23 to Dec 10 | 57.6% (217) / 54.7% | 83.3% (314) / 82.6% | 7.23% | 0.927 | 5.8% |
-| Floors (daily) | 100 | Sep 24 to Dec 9 | 69.0% (69) / 54.6% | 88.0% (88) / 82.6% | 7.75% | 0.916 | 7.0% |
-| The Cone (15 min) | 276 | Dec 4 to Dec 10 | 53.3% (147) / 54.7% | 81.5% (225) / 82.6% | 7.01% | 0.932 | 5.4% |
+| All | 933 | Sep 23 to Dec 11 | 59.3% (553) / 54.7% | 85.2% (795) / 82.6% | 7.29% | 0.925 | 6.0% |
+| Floors (daily) | 161 | Sep 24 to Dec 10 | 64.6% (104) / 54.6% | 87.6% (141) / 82.6% | 7.59% | 0.919 | 6.7% |
+| The Cone (15 min) | 771 | Dec 4 to Dec 11 | 58.1% (448) / 54.7% | 84.7% (653) / 82.6% | 7.22% | 0.927 | 5.8% |
 | Hourly | 1 | Sep 23 | too few | | | | |
 
 Even odds give the landing floor 1.56%.
@@ -41,22 +44,22 @@ All rounds, by the opening odds of a floor:
 
 | Opening odds | Floors | Average odds | Landings expected | Landed |
 |---|---|---|---|---|
-| 0-2% | 18,904 | 0.16% | 30.2 | 42 (0.22%) |
-| 2-5% | 1,502 | 3.27% | 49.1 | 37 (2.46%) |
-| 5-10% | 3,596 | 7.86% | 282.6 | 287 (7.98%) |
-| 10-20% | 124 | 11.83% | 14.7 | 11 (8.87%) |
+| 0-2% | 46,732 | 0.16% | 75.2 | 86 (0.18%) |
+| 2-5% | 3,728 | 3.26% | 121.7 | 92 (2.47%) |
+| 5-10% | 8,986 | 7.85% | 705.7 | 735 (8.18%) |
+| 10-20% | 264 | 11.38% | 30.0 | 20 (7.58%) |
 | 20%+ | 2 | 21.40% | 0.4 | 0 |
 
 By game and price (middle half landed / held):
 
-- The Cone, ZEC: 225 rounds, 52.4% / 54.6%; middle 80% 81.8% / 82.6%.
-- The Cone, NVDAx: 51 rounds, 56.9% / 55.2%; middle 80% 80.4% / 82.8%.
-- Floors, ETH: 26 rounds, 65.4% / 54.5%. BTC: 25, 76.0% / 54.8%. SOL: 25, 64.0% / 54.7%. DOGE: 16, 75.0% / 54.6%. Four newer feeds have 1 to 4 rounds each: too few. (ETH, BTC, SOL and DOGE are the earlier Pyth feeds; their rounds read exactly, so none are left out.)
+- The Cone, ZEC: 285 rounds, 52.6% / 54.6%. NVDAx: 67, 64.2% / 55.0%. WIF: 52, 46.2% / 54.9%.
+- The Cone, earlier rounds in test tokens no longer listed: 367, 62.9% / 54.6%.
+- Floors, ETH: 26 rounds, 65.4% / 54.5%. BTC: 25, 76.0% / 54.8%. SOL: 25, 64.0% / 54.7%. DOGE: 16, 75.0% / 54.6%. Earlier rounds in unlisted test tokens: 58, 56.9% / 54.6%. ZEC, NVDAx and WIF have 2 to 5 daily rounds each: too few.
 
 What this says:
 
-- The Cone's opening odds are close to right: 53% of closes in the middle half that held 55%, 82% in the middle 80% that held 83%.
-- Floors' opening odds are too wide: 69 of 100 closes landed in the middle half that held 55%. With 100 rounds that gap is about three standard errors, so it is unlikely to be chance. Each Floors coin shows it (64% to 76%). The daily bell gives the far floors more odds than the closes earned.
-- Both beat even odds clearly: the landing floor had opened at 7.2% on average, against 1.6% for even odds.
+- Floors' opening odds are too wide: 104 of 161 closes landed in the middle half that held 55%. That gap is about 2.6 standard errors. The daily bell gives the far floors more odds than the closes earned. It is the next thing to tune.
+- The Cone's opening odds are a little wide overall (58% in a middle half that held 55%) and close to right on ZEC, its largest table (53% / 55%). NVDAx and WIF have too few rounds to say.
+- Both beat even odds clearly: the landing floor had opened at 7.3% on average, against 1.6% for even odds.
 
-Limits: The Cone's four rounds overlap in time, so neighboring rounds are not independent. Floors in one round are not independent either. The dates are short for The Cone (6 days). These numbers will change as rounds settle; the page shows the live count.
+Limits: The Cone's four rounds overlap in time, so neighboring rounds are not independent. Floors in one round are not independent either. The dates are short for The Cone (8 days). These numbers will change as rounds settle; the page shows the live count.
