@@ -24,7 +24,7 @@ export interface PastPrices {
   /** Hourly [unix s, usd] points, or null when none were asked for or they have not come. */
   pts: Pt[] | null;
   loading: boolean;
-  /** The round is older than the hourly points reach. */
+  /** A CoinGecko round older than the hourly points reach. */
   tooOld: boolean;
 }
 
@@ -40,5 +40,5 @@ export function usePastPrices(feedId: Uint8Array | undefined, want: boolean, set
     retry: 1,
     queryFn: () => routeOr<{ points?: Pt[] }>(`/gecko/history?id=${feedHex(feedId!)}`, () => directHistory(coin!)).then((j) => j.points ?? []),
   });
-  return { pts: on ? (q.data ?? null) : null, loading: on && q.isPending, tooOld: want && tooOld };
+  return { pts: on ? (q.data ?? null) : null, loading: on && q.isPending, tooOld: want && !!coin && tooOld };
 }

@@ -529,7 +529,7 @@ function TowerView(p: Props) {
   return (
     <div ref={wrap} className={cls} style={vars}>
       <div className="tc-strip" aria-hidden="true">
-        <span className="tc-t0">{p.opened ? `Opened ${dayClock(p.opensAt)}` : "Last 24 h"}</span>
+        <span className="tc-t0">{p.opened ? (M.small && M.cw < 250 ? dayClock(p.opensAt) : `Opened ${dayClock(p.opensAt)}`) : "Last 24 h"}</span>
         <span className="tc-t1" style={{ right: M.axW + M.crW + 8 }}>{lockText && !final ? <><span className="dim">Calls close {lockText}</span> · </> : null}<b>{final ? "Rang" : "Bell"} {bell}</b></span>
         <span className="tc-t2" style={{ left: M.cw + M.axW }}>Chance</span>
       </div>
