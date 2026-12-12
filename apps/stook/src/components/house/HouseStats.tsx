@@ -94,7 +94,7 @@ function Tiles({ pool, bet }: { pool: Pool; bet: Bet }) {
   return (<>
     <div className="u-stats">
       <Stat label="Each round gets" value={pool.money(pool.perRound)} sub={pool.perRoundNote} />
-      <Stat label="Biggest bet now" value={bet === "loading" ? "..." : bet === "none" ? <Word>No calls now</Word> : pool.money(bet.cost)} sub={typeof bet === "object" ? "One call, this round" : undefined} />
+      <Stat label="Largest call now" value={bet === "loading" ? "..." : bet === "none" ? <Word>No calls now</Word> : pool.money(bet.cost)} sub={typeof bet === "object" ? "The most one call can spend" : undefined} />
       {pool.waiting > 0n
         ? <Stat label="Waiting to join" value={pool.money(pool.waiting)} sub={floors ? "Joins after the 4 PM bell" : "Joins at 00:00 UTC"} />
         : showEarned && <Stat label="Earned per round" value={`+${pool.money(pool.feePerRound)}`} tone="up" />}

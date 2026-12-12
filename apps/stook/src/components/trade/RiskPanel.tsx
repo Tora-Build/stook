@@ -15,10 +15,14 @@ import { nyWhen } from "../../lib/time";
 import { useHouse } from "../../hooks/useHouse";
 import { PoweredByCoinGecko } from "../CoinGeckoCredit";
 import { rangeName } from "../Ticket";
-import { roundRisk } from "../../lib/houseRisk";
+import { backIf, roundRisk } from "../../lib/houseRisk";
 
 const DAYS = 30;
 const SPREADS: [number, string][] = [[1, "Tight"], [3, "Medium"], [6, "Wide"]];
+/** A band's name with "$" on each price: "$730.66 to $744.89", "below $417.48". */
+const usdRange = (l: stook.LadderAccount, bin: number, dp: number) => rangeName(l, bin, bin, dp).replace(/(^|\s)(?=\d)/g, (m) => `${m}$`);
+/** The band the round opened in: the opening price is the bottom of the middle band (sdk `binBounds`). */
+const OPEN_BIN = stook.BINS / 2;
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.01 ? 2 : 1)}%`;
 
 /** A past close's price, and the rule it was taken by: "5m" is the
@@ -125,11 +129,11 @@ export function RiskPanel(p: Props) {
                 // Each day returns the multiple times the share of full pay the
                 // close landed on: (h − d) / h at d floors from the centre.
                 const back = m ? ds.reduce((a, d) => a + (d < h ? (m * (h - d)) / h : 0), 0) / ds.length : null;
-                return <li key={k}>{name} (±{k} floor{k > 1 ? "s" : ""}): paid <b>{paid} of {moves.length}</b>{back !== null && <>, about <b>{back.toFixed(2)}</b> back per 1 spent</>}</li>;
+                return <li key={k}>{name} (±{k} floor{k > 1 ? "s" : ""}): paid on <b>{paid} of {moves.length}</b> days{back !== null && <>, about <b>{back.toFixed(2)}</b> back per 1 spent</>}</li>;
               })}
             </ul>
             <p style={{ margin: "4px 0 0", opacity: 0.75 }}>
-              CoinGecko closes, {day(priced[0]!.at)} to {day(priced[priced.length - 1]!.at)}. {n5 > 0 && <>{n5} taken by the settlement rule (the first price up to 5 minutes after the close){n1 > 0 ? ", " : "."}</>}{n1 > 0 && <>{n1} from hourly prices (up to an hour off).</>}
+              {priced.length} CoinGecko closes, {day(priced[0]!.at)} to {day(priced[priced.length - 1]!.at)}, give {moves.length} daily moves. {n5 > 0 && <>{n5} taken by the settlement rule (the first price up to 5 minutes after the close){n1 > 0 ? ", " : "."}</>}{n1 > 0 && <>{n1} from hourly prices (up to an hour off).</>}
               {p.pays && Object.keys(p.pays).length > 0 && fee && <> A close off the center pays less, and the figures count that. Multiples as quoted now, fee {fee} included.</>} A past day is not a promise for the next one.
             </p>
           </>}
@@ -155,20 +159,23 @@ function HouseBands({ l, fund, dp, money }: { l: stook.LadderAccount; fund: bigi
   if (put <= 0n) return null;
   if (l.status === "settled" && l.settledBin !== null) {
     // Settled: the pool the winners left is the house's, its fees on top.
-    return <p style={line}>The close landed at {rangeName(l, l.settledBin, l.settledBin, dp)}. The house gets back <b>{money(l.lpPool)}</b> of the <b>{money(put)}</b> it put in, before fees.</p>;
+    return <p style={line}>The close landed at {usdRange(l, l.settledBin, dp)}. The house gets back <b>{money(l.lpPool)}</b> of the <b>{money(put)}</b> it put in, before fees.</p>;
   }
   if (l.status !== "open" || l.p0 <= 0n) return null;
   const r = roundRisk(l, fund);
   if (!r) return null;
   if (r.flat) return <p style={line}>{r.worst.result === 0n ? <>No calls are open yet, so every close gives the house back the <b>{money(put)}</b> it put in.</> : <>Every close gives the house back <b>{money(r.worst.back)}</b> of the <b>{money(put)}</b> it put in, before fees.</>}</p>;
+  // Of the bands tied for best, name the one nearest the opening price, not the far tail.
+  let bestNear = r.best.bin;
+  for (let k = 0; k < l.payout.length; k++) if (backIf(l, k) - put === r.best.result && Math.abs(k - OPEN_BIN) < Math.abs(bestNear - OPEN_BIN)) bestNear = k;
   const signed = (v: bigint) => (v < 0n ? `−${money(-v)}` : `+${money(v)}`);
   return <>
     <p style={line}>
-      Worst close for the house now: <b>{rangeName(l, r.worst.bin, r.worst.bin, dp)}</b>{r.worstTies > 1 && <> (and {r.worstTies - 1} more band{r.worstTies > 2 ? "s" : ""} like it)</>}.
+      Worst close for the house now: <b>{usdRange(l, r.worst.bin, dp)}</b>{r.worstTies > 1 && <> (and {r.worstTies - 1} more band{r.worstTies > 2 ? "s" : ""} like it)</>}.
       {" "}It would get back {money(r.worst.back)} of the {money(put)} it put in: <b>{signed(r.worst.result)}</b>{r.worst.result < 0n && r.worstShareOfFund !== null && <>, {pct(r.worstShareOfFund)} of its whole fund</>}.
     </p>
     <p style={line}>
-      Best close: <b>{signed(r.best.result)}</b>, {r.bestTies > 1 ? <>in {r.bestTies} bands, such as {rangeName(l, r.best.bin, r.best.bin, dp)}</> : <>at {rangeName(l, r.best.bin, r.best.bin, dp)}</>}. Counted from the calls open now, before fees.
+      Best close: <b>{signed(r.best.result)}</b>, {r.bestTies > 1 ? <>in {r.bestTies} bands. The nearest to the opening price is {usdRange(l, bestNear, dp)}</> : <>at {usdRange(l, r.best.bin, dp)}</>}. Counted from the calls open now, before fees.
     </p>
   </>;
 }

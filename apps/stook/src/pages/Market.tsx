@@ -266,11 +266,16 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
     else out.push({ k: "Opens", v: nyWhen(l.opensAt, { weekday: "short", hour: "numeric", minute: "2-digit" }), d: "New York" });
     out.push({ k: "House in this round", v: usd !== null ? fmtUsd(toUsd(l.depositTotal, l.decimals, usd)) : coinAmt(l.depositTotal), d: usd !== null ? coinAmt(l.depositTotal) : undefined });
     out.push({ k: "Traders in", v: usd !== null ? fmtUsd(toUsd(l.basisTotal, l.decimals, usd)) : coinAmt(l.basisTotal), d: usd !== null ? coinAmt(l.basisTotal) : undefined });
-    out.push({ k: "House earned", v: usd !== null ? fmtUsd(toUsd(l.feesLp, l.decimals, usd)) : coinAmt(l.feesLp), d: "Keeps 90% of every fee", tone: l.feesLp > 0n ? "up" : undefined });
+    // `feesLp` drops to dust once the house draws its fees after the bell
+    // (take_tranche_owed), so a house round counts them from the fee
+    // accumulator: its one tranche joined at zero and holds all the depth.
+    const earned = l.sharedVault ? [l.feesLp, stook.trancheFees(l.b, l.decimals, l.accFee, 0n)].reduce((x, y) => (y > x ? y : x)) : l.feesLp;
+    const earnedUsd = usd !== null ? toUsd(earned, l.decimals, usd) : null;
+    out.push({ k: "House earned", v: earnedUsd !== null ? (earnedUsd > 0 && earnedUsd < 0.01 ? "<$0.01" : fmtUsd(earnedUsd)) : coinAmt(earned), d: "Keeps 90% of every fee", tone: earned > 0n ? "up" : undefined });
     out.push({ k: "Each floor", v: bandUsd !== null ? `$${bandUsd >= 1 ? bandUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : bandUsd.toLocaleString("en-US", { maximumSignificantDigits: 3 })}` : `${(stepBps / 100).toFixed(2)}%`, d: `${(stepBps / 100).toFixed(2)}% of the price${preview ? ", set at open" : ""}` });
     out.push(Number(l.locksAt) < Number(l.settlesAt) ? { k: "Calls close", v: hm(l.locksAt), d: `Bell ${hm(l.settlesAt)}` } : { k: "Bell", v: hm(l.settlesAt), d: `${date}, New York` });
     return out;
-  }, [openPrice, l.p0, l.p0Expo, l.opensAt, l.depositTotal, l.feesLp, l.basisTotal, l.decimals, l.locksAt, l.settlesAt, feed.dp, usd, bandUsd, stepBps, preview, quoteSymbol, date]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [openPrice, l.p0, l.p0Expo, l.opensAt, l.depositTotal, l.feesLp, l.sharedVault, l.b, l.accFee, l.basisTotal, l.decimals, l.locksAt, l.settlesAt, feed.dp, usd, bandUsd, stepBps, preview, quoteSymbol, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── what the order card says about the call ──
   const big = useCallback((u: bigint) => (usd !== null ? fmtUsd(toUsd(u, l.decimals, usd)) : coinText(u, l.decimals, quoteSymbol)), [usd, l.decimals, quoteSymbol]);
