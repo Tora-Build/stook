@@ -7,13 +7,13 @@ import { useHoldings, useMint, useSend } from "../../hooks/useChain";
 import { collectPlan, collectTxs } from "../../lib/collect";
 import { money } from "./model";
 
-export function CollectButton(p: { mint: PublicKey | null; keys: string[]; payUsd: number; practice: boolean; done: boolean; onDone(): void; empty?: string }) {
+export function CollectButton(p: { mint: PublicKey | null; keys: string[]; payUsd: number; practice: boolean; done: boolean; onDone(): void; empty?: string; label?: string }) {
   const [busy, setBusy] = useState(false);
   const { publicKey } = useWallet();
   const holdings = useHoldings(p.practice ? null : publicKey ?? null);
   const mint = useMint(p.practice ? null : p.mint);
   const send = useSend("Collected");
-  const text = p.done ? "Collected" : busy ? "Collecting…" : p.payUsd > 0 ? `Collect ${money(p.payUsd)}` : p.empty ?? "Close the line";
+  const text = p.done ? "Collected" : busy ? "Collecting…" : p.payUsd > 0 ? `${p.label ?? "Collect"} ${money(p.payUsd)}` : p.empty ?? "Close the line";
   const go = async () => {
     if (p.practice) { setBusy(true); await new Promise((r) => setTimeout(r, 600)); setBusy(false); p.onDone(); return; }
     const tp = mint.data?.tokenProgram;

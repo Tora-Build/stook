@@ -20,6 +20,8 @@ export interface LinesProps {
   onSell(l: YourLine, points: YourPoint[]): void;
   collect(l: YourLine): ReactNode;
   practice: boolean;
+  /** One button for every settled point across your lines, when two or more lines have one. */
+  collectAll?: ReactNode;
   /** Your combos on this pot, newest first: shown above the lines. */
   combos?: ReactNode;
 }
@@ -35,6 +37,7 @@ export function YourLines(p: LinesProps) {
       <div className="cone-card-head">
         <h2 id="cone-lines-t">Your lines</h2>
         {list.length > 0 && <span className="cone-lines-n">{list.length}</span>}
+        {p.collectAll && <span style={{ marginLeft: "auto" }}>{p.collectAll}</span>}
       </div>
       {p.combos}
       {p.lines === null ? <Loading rows={2} />

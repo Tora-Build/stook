@@ -451,6 +451,15 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
       onDone={() => { if (practice) setPHeld((by) => Object.fromEntries(Object.entries(by).map(([k, v]) => [k, keys.includes(k) ? [] : v]))); setLines((ls) => ls.map((x) => (x.id === l.id ? { ...x, collected: true } : x))); }} />;
   };
 
+  // "Collect all": every settled point with something owed, across your lines, in one go.
+  const owing = (mine ?? []).filter((l) => l.points.some((x) => x.owed !== null && x.owed > 0n));
+  const collectAll = owing.length > 1 ? (() => {
+    const pts = owing.flatMap((l) => l.points.filter((x) => x.owed !== null)), keys = [...new Set(pts.map((x) => x.ladder))];
+    const payUsd = usdOf(pts.reduce((a, x) => a + (x.owed ?? 0n), 0n)) ?? 0, ids = new Set(owing.map((l) => l.id));
+    return <CollectButton mint={coinMint} keys={keys} payUsd={payUsd} practice={practice} done={false} label="Collect all"
+      onDone={() => { if (practice) setPHeld((by) => Object.fromEntries(Object.entries(by).map(([k, v]) => [k, keys.includes(k) ? [] : v]))); setLines((ls) => ls.map((x) => (ids.has(x.id) ? { ...x, collected: true } : x))); }} />;
+  })() : null;
+
   // ?mock=result / ?mock=perfect: a finished line, its result in the dock.
   const finished = useMemo(() => (mock === "result" || mock === "perfect" ? mockFinished(now, mock === "perfect") : null), [mock]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (finished) { setLines([finished.line]); setDrafting(false); } }, [finished]);
@@ -896,7 +905,7 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
           {/* While you draw, the ticket comes first. Once a line is placed, your lines lead. */}
           {(dockMode === "draft" || dockMode === "empty") && ticket}
           {showLines && <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
-            onFocus={focusMine} onSell={sellPoints} collect={collectFor} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />}
+            onFocus={focusMine} onSell={sellPoints} collect={collectFor} collectAll={collectAll} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />}
           {dockMode !== "draft" && dockMode !== "empty" && ticket}
           <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!active && !score?.done} onRaceThem={raceThem} canDraw={!!cone && !warming} closed={warming && reason?.kind === "closed"} />
           <HowCone anchor={A} coin={table.sym} />
