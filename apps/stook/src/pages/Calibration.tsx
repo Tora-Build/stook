@@ -192,7 +192,7 @@ export function Calibration() {
                       {coins.map((c) => (
                         <tr key={`${c.game}:${c.coin}:${c.symbol}`} className={c.thin ? "cal-thin-row" : ""}>
                           <td>{gameName(c.game)}</td>
-                          <td>{c.symbol}{!c.live && <> <span className="u-cap">earlier table</span></>}</td>
+                          <td>{c.symbol}{!c.live && c.symbol !== "earlier feed" && <> <span className="u-cap">earlier table</span></>}</td>
                           <td>{c.n}{c.thin && " (few)"}</td>
                           <td>{pct(c.central[0]?.landed ?? null)} <span className="u-cap">of {pct(c.central[0]?.held ?? null)}</span></td>
                           <td>{pct(c.central[1]?.landed ?? null)} <span className="u-cap">of {pct(c.central[1]?.held ?? null)}</span></td>
