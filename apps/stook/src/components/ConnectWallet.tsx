@@ -60,7 +60,7 @@ export function NoWalletSheet() {
         {isDevnet && <p className="u-body">{DEVNET_LINE}</p>}
         <a className="u-btn" href="https://phantom.com/download" target="_blank" rel="noopener noreferrer" onClick={close}>Get Phantom</a>
         <Link className="u-btn2" to="/cone?practice=1" onClick={close}>Try the Cone first, no wallet</Link>
-        {isDevnet && <p className="u-cap">After you connect, tap Devnet at the top to get them.</p>}
+        {isDevnet && <p className="u-cap">After you connect, tap Devnet at the top or open Yours to get them.</p>}
         <p className="u-cap">In Phantom, turn on Testnet mode (Settings, Developer settings) to see your test coins.</p>
       </div>
     </Sheet>

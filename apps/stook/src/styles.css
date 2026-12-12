@@ -1914,7 +1914,7 @@ a.wallet-adapter-button { text-decoration: none; display: inline-flex; align-ite
 .home-hero .home-devnet i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--now); }
 :root[data-theme="day"] .home-hero .home-devnet { text-shadow: 0 1px 12px rgba(255, 253, 247, .9); }
 /* The wallet kit's own Connect popup has no slot for text: CSS adds the line. */
-:root[data-net="devnet"] .wallet-adapter-modal-wrapper::after { content: "Free test coins on Solana devnet. No real money. After you connect, tap Devnet at the top to get them."; display: block; padding: 0 1.4rem 1.4rem; font-family: var(--sans); font-size: .85rem; line-height: 1.45; color: var(--cream-2); }
+:root[data-net="devnet"] .wallet-adapter-modal-wrapper::after { content: "Free test coins on Solana devnet. No real money. After you connect, tap Devnet at the top or open Yours to get them."; display: block; padding: 0 1.4rem 1.4rem; font-family: var(--sans); font-size: .85rem; line-height: 1.45; color: var(--cream-2); }
 
 /* ── Phones: the call bar and the tab bar never hide the page ─────────────
    Both bars are fixed. The page (and its footer) ends above them both. */
