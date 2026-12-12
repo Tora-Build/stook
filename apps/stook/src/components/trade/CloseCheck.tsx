@@ -13,7 +13,7 @@ import { PoweredByCoinGecko } from "../CoinGeckoCredit";
 
 const usd = (raw: bigint | string, dp: number) =>
   `$${(Number(raw) / 1e8).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
-/** The keeper's checks on a CoinGecko price, by name (infra/ladder-crank gecko.mjs GATES). */
+/** The keeper's checks on a CoinGecko price, by name (infra/ladder-crank/src/gecko.mjs GATES). */
 const GATES_DOC = "https://github.com/Tora-Build/stook/blob/main/docs/keeper-gates.md";
 const hm = (t: number | bigint) => nyWhen(t, { hour: "numeric", minute: "2-digit" });
 
@@ -62,7 +62,7 @@ export function CloseCheck({ feedId, settlesAt, dp }: { feedId: Uint8Array; sett
       </p>
       {/* The keeper keeps only its refusals (/gecko/gates), not the numbers of a check that passed: this names the rule, not a result. */}
       <p style={{ margin: "4px 0 0" }}>
-        Before posting, the price passed the keeper's 5 named checks. One of them: within 3% of the coin's deepest Solana pool.{" "}
+        The keeper posts a CoinGecko price only after its named checks. One of them: the price must be within 3% of the coin's deepest Solana pool, when that pool has data.{" "}
         <a href={GATES_DOC} target="_blank" rel="noreferrer">See the checks ›</a>
       </p>
       <p style={{ margin: "6px 0 0" }}><PoweredByCoinGecko /></p>
