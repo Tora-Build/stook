@@ -14,6 +14,7 @@ import type { stook } from "@sooth/sdk-solana";
 import { between, callChance, callWords, clamp, fx, height, level as callLevel, MAX_S, nearAt, nudgeCall, pctText, rowWords, same, span, WIDEST_MSG, type Call, type Grid, type Role } from "../lib/call";
 import type { Desk } from "../hooks/useDesk";
 import { nyWhen } from "../lib/time";
+import { covers, PAST_DAYS, usePastPrices } from "../hooks/usePastPrices";
 
 export type Phase = "seeding" | "late" | "open" | "locked" | "settling" | "settled" | "void";
 
@@ -29,6 +30,8 @@ interface Props {
   live: number | null;
   /** [unix seconds, price] points of today's price. */
   history?: [number, number][];
+  /** The round's price feed. A finished round the day chart no longer covers draws CoinGecko's hourly points for its day. */
+  feedId?: Uint8Array;
   now: number;
   opened: boolean;
   opensAt: number;
@@ -89,6 +92,8 @@ function metrics(W: number, coarse: boolean, all: boolean, chars: number): Metri
 }
 
 const clock = (t: number) => nyWhen(t, { hour: "numeric", minute: "2-digit" });
+/** "Thu 4:13 PM", New York: a round's open, which is often the day before its bell. */
+const dayClock = (t: number) => nyWhen(t, { weekday: "short", hour: "numeric", minute: "2-digit" });
 
 // ── one row ─────────────────────────────────────────────────────────────────
 interface FloorProps {
@@ -195,14 +200,17 @@ function TowerView(p: Props) {
   // ── today's price, on a clock that runs to the bell ──
   const final = p.phase === "settled" || p.phase === "void";
   const t1 = final ? p.settlesAt : Math.min(p.now, p.settlesAt);
+  // The day chart keeps only the last day; an older finished round reads its day's hourly points.
+  const past = usePastPrices(p.feedId, final && !p.demo && p.opened && !covers(p.history, p.opensAt, p.settlesAt), p.settlesAt, p.now);
+  const history = useMemo(() => (past.pts?.length ? [...(p.history ?? []), ...past.pts] : p.history), [p.history, past.pts]);
   const path = useMemo(() => {
-    const pts = (p.history ?? []).filter((q) => q[1] > 0 && q[0] <= t1 && q[0] >= t1 - 86_400 * 2).sort((a, b) => a[0] - b[0]);
+    const pts = (history ?? []).filter((q) => q[1] > 0 && q[0] <= t1 && q[0] >= t1 - 86_400 * 2).sort((a, b) => a[0] - b[0]);
     const t0 = p.opened ? p.opensAt : pts.length ? Math.max(pts[0]![0], t1 - 86_400) : t1 - 86_400;
     const out = pts.filter((q) => q[0] >= t0), real = out.length;
     if (p.opened && g.p0 > 0 && (!out.length || out[0]![0] > t0)) out.unshift([t0, g.p0]);
     if (!final && p.live !== null) out.push([t1, p.live]);
     return { t0, pts: out, real };
-  }, [p.history, p.opened, p.opensAt, p.live, t1, final, g.p0]);
+  }, [history, p.opened, p.opensAt, p.live, t1, final, g.p0]);
   const HT = NR * M.fh;
   const span_ = Math.max(1, p.settlesAt - path.t0);
   const X = useCallback((t: number) => clamp((t - path.t0) / span_, 0, 1) * (M.cw - 2), [path.t0, span_, M.cw]);
@@ -486,8 +494,10 @@ function TowerView(p: Props) {
   // Phones leave room for the header, the head of the card and the call bar.
   // Whole rows only, so the panel never opens on a half row.
   const scH = p.demo ? Math.min(HT, p.demo.floors * M.fh) : Math.min(HT, Math.floor((M.small ? clamp(vh - 420, 300, 520) : clamp(vh - 400, 360, 560)) / M.fh) * M.fh);
-  // A finished round whose day has no price points to draw says so, not a blank plot.
-  const noHist = final && path.real < 2;
+  // A finished round whose day has no price points to draw says so, and why,
+  // in one short line. Nothing while its past prices are on the way.
+  const noHist = final && path.real < 2 && !past.loading;
+  const noHistText = past.tooOld ? `The price line is kept for ${PAST_DAYS} days` : "No price line for this day";
   const vars = { "--tc-cw": `${M.cw}px`, "--tc-axw": `${M.axW}px`, "--tc-crw": `${M.crW}px`, "--tc-fh": `${M.fh}px`, "--tc-th": `${M.th}px` } as CSSProperties;
 
   // Off-screen marks: where the rest of the call, and the price now, are.
@@ -519,14 +529,14 @@ function TowerView(p: Props) {
   return (
     <div ref={wrap} className={cls} style={vars}>
       <div className="tc-strip" aria-hidden="true">
-        <span className="tc-t0">{p.opened ? `Open ${clock(p.opensAt)}` : "Last 24 h"}</span>
+        <span className="tc-t0">{p.opened ? `Opened ${dayClock(p.opensAt)}` : "Last 24 h"}</span>
         <span className="tc-t1" style={{ right: M.axW + M.crW + 8 }}>{lockText && !final ? <><span className="dim">Calls close {lockText}</span> · </> : null}<b>{final ? "Rang" : "Bell"} {bell}</b></span>
         <span className="tc-t2" style={{ left: M.cw + M.axW }}>Chance</span>
       </div>
       <div ref={sc} className="tc-sc" style={{ height: scH }} tabIndex={0} role="group" aria-label="The price chart. Each row is a price. Arrow keys move between rows, Enter picks one." aria-disabled={!interactive}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => { ptr.current = null; stopAuto(); }}
         onPointerLeave={(e) => { if (!ptr.current && e.pointerType === "mouse") setHover(null); }} onKeyDown={onKey}>
-        {noHist && <div className="tc-nohist" aria-hidden="true"><span style={{ left: M.cw / 2, top: Math.round(scH / 4) }}>No price history for this day</span></div>}
+        {noHist && <div className="tc-nohist" aria-hidden="true"><span style={{ left: M.cw / 2, top: Math.round(scH / 4) }}>{noHistText}</span></div>}
         <div ref={inner} className="tc-inner" style={{ height: HT }}>
           {/* the time left to the bell, and the lock */}
           {!final && <div className="tc-left" style={{ left: nowX, width: Math.max(0, M.cw - nowX) }} />}

@@ -322,7 +322,7 @@ function Round({ id, l, refs, mint }: { id: string; l: stook.LadderAccount; refs
                   <div className="te-pay"><h3 className="label">What each close pays</h3>{order.shape ? <Payouts order={order} ladder={shown} money={big} /> : <p className="tk-note">Pick a price first.</p>}</div>
                   <div className="tc-foot"><div className="tc-say">Use the arrows or type a price. It snaps to the nearest row.</div>{footAside}</div>
                 </div>
-              : <Tower grid={grid} desk={desk} phase={phase} live={livePrice} history={history.data?.points} now={towerNow}
+              : <Tower grid={grid} desk={desk} phase={phase} live={livePrice} history={history.data?.points} feedId={l.feedId} now={towerNow}
                   opened={l.p0 > 0n} opensAt={Number(l.opensAt)} locksAt={Number(l.locksAt)} settlesAt={Number(l.settlesAt)} settledBin={l.status === "settled" ? l.settledBin : null}
                   win={heldWin ?? buyWin} money={big} short={big} symbol={quoteSymbol}
                   held={held} onHeld={onHeld} wonText={won > 0n ? `You win ${big(won)}` : null} headline={headline} all={all}
