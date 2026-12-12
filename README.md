@@ -45,7 +45,6 @@ every 15 minutes. Call links cover ZCAT and SI.
    (ZCAT on ZEC, Dec 11). Scroll to **Check the close**: the price on chain
    beside CoinGecko's answer for the same minute.
 4. **Are the odds right?** https://stookstreet.xyz/calibration.
-5. Demo video: <link>
 
 ### CoinGecko data at a glance
 
@@ -186,7 +185,7 @@ from 1 Dec 2026:
 - **Are the odds right?** The [calibration page](https://stookstreet.xyz/calibration)
   puts every settled round's opening odds beside where the price closed:
   a reliability chart, a Brier score against even odds, and how often the
-  close fell in the middle half and the middle 80% of the odds. On over 950
+  close fell in the middle half and the middle 80% of the odds. On over 1,200
   settled rounds (live count on https://stookstreet.xyz/calibration) the
   daily odds were too wide (65% of closes in a middle half that held 55%),
   and the Cone's were a little wide (60% against 55%), close to right on ZEC. That is the next thing to tune. Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
