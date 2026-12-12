@@ -32,6 +32,31 @@ every 15 minutes. Call links cover ZCAT and SI.
 | [SI](https://stookstreet.xyz/call/SI) (Super Inu, paired with Nvidia xStock) | where NVDAx closes | SI test coins | CoinGecko, `nvidia-xstock` |
 | [WIF](https://stookstreet.xyz/floors?t=WIF) (dogwifhat, a Solana community coin) | where WIF closes | WIF test coins | CoinGecko, `dogwifcoin` |
 
+### Judge in 2 minutes
+
+1. **The Cone:** https://stookstreet.xyz/cone. With no wallet, press
+   **No wallet? Try it first** and draw a line in practice
+   (https://stookstreet.xyz/cone?practice=1).
+2. **Floors and the risk panel:** https://stookstreet.xyz/floors?t=ZCAT.
+   Scroll to the risk panel: the learned move beside CoinGecko's last 30
+   closes, and how often each call width paid.
+3. **A settled round:**
+   https://stookstreet.xyz/m/GiDbNHXWqXNJXEFLbxrr83Dsd4p6mUGkNLChKVgvYrw
+   (ZCAT on ZEC, Dec 11). Scroll to **Check the close**: the price on chain
+   beside CoinGecko's answer for the same minute.
+4. **Are the odds right?** https://stookstreet.xyz/calibration.
+5. Demo video: <link>
+
+### CoinGecko data at a glance
+
+- `/coins/{id}/market_chart/range` -> the keeper settles each round's open and close -> **Check the close** on a settled round (step 3)
+- `/simple/price` -> the live price, and a late open -> the price on https://stookstreet.xyz/cone
+- `/coins/{id}/market_chart/range`, 30 days -> the risk panel's past closes -> https://stookstreet.xyz/floors?t=ZCAT
+- `/onchain/.../pools` and `/ohlcv/minute` -> the `pool` check before a price goes on chain -> shown on a round that waits for its price
+- `/coins/{id}/market_chart` -> the price chart -> https://stookstreet.xyz
+
+Full detail: [How CoinGecko API is used](#how-coingecko-api-is-used).
+
 | Floors: pick where the price closes | The Cone: draw the next hour | Check the close |
 |---|---|---|
 | ![Floors](docs/screens/floors.jpg) | ![The Cone](docs/screens/cone.jpg) | ![Check the close](docs/screens/check-the-close.jpg) |
@@ -161,10 +186,10 @@ from 1 Dec 2026:
 - **Are the odds right?** The [calibration page](https://stookstreet.xyz/calibration)
   puts every settled round's opening odds beside where the price closed:
   a reliability chart, a Brier score against even odds, and how often the
-  close fell in the middle half and the middle 80% of the odds. On 933 devnet
-  rounds the daily odds were too wide (65% of closes in a middle half that
-  held 55%), and the Cone's were a little wide (58% against 55%), close to
-  right on ZEC. That is the next thing to tune. Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
+  close fell in the middle half and the middle 80% of the odds. On over 950
+  settled rounds (live count on https://stookstreet.xyz/calibration) the
+  daily odds were too wide (65% of closes in a middle half that held 55%),
+  and the Cone's were a little wide (60% against 55%), close to right on ZEC. That is the next thing to tune. Method and numbers: [`docs/calibration.md`](docs/calibration.md) ([`af4022d`](https://github.com/Tora-Build/stook/commit/af4022d)).
 - **House risk in numbers:** the round page shows the house's worst floor
   and its best one for the round as it stands, and the share of the fund at
   risk. A house can lose at most what it put into a round. The house page
@@ -228,6 +253,33 @@ What each job does:
   rule, beside the price on chain (`CloseCheck.tsx`, route `/gecko/at`).
 - **When the site's Worker is down,** the browser asks CoinGecko directly
   (`apps/stook/src/lib/direct.ts`).
+
+Freshness and errors:
+
+- **Cache times.** The site's Worker (`site/worker.js`) keeps each answer at
+  the edge, so CoinGecko sees one request per route and coin, not one per
+  visitor: live price (`/pyth`) 5 seconds, prices (`/prices`) 60 seconds,
+  price chart (`/chart`) 5 minutes, risk panel data (`/gecko/history`) 10
+  minutes, a found close (`/gecko/at`) one day. A partial or empty answer is
+  kept only 10 seconds. The keeper keeps live quotes 20 seconds and past
+  prices 10 minutes, and asks again every 10 seconds for a close under 7
+  minutes old.
+- **Rate limits (429).** After a 429 the keeper pauses every CoinGecko
+  request for the time in `Retry-After` (60 seconds if there is none, 5
+  minutes at most). The open, settle and learn passes and the odds bot share
+  that one pause. No price is posted while it lasts; the round waits and the
+  keeper tries again.
+- **Fallback order, display only.** The Worker asks CoinGecko first (the paid
+  API with a key, else the public one). For ZEC and NVDAx prices and charts it
+  then asks Yahoo. For `/prices` it then serves the last good quote from the
+  past hour, marked stale. If a Worker route fails, the browser asks
+  CoinGecko's public API itself. A round never settles on a fallback price.
+- **What users see.** A live price older than 10 minutes is dimmed, and its
+  tooltip gives its age. With no price, the round says "live price
+  unavailable". The risk panel says "CoinGecko's past closes are not
+  available just now", and Check the close says "CoinGecko did not answer
+  just now. Try again later." A round that waits for its price names the
+  keeper check that refused it.
 
 How a price gets on chain: the round's feed id is the text
 `coingecko:<coin id>`. The keeper reads the price and posts it with
@@ -345,6 +397,23 @@ The program's frame (the Anchor project, the 256 KB allocator, the protocol
 config) was inherited from Sooth's `sooth_core`, and the name stayed. The
 market engine is Stook's own; Sooth's binary AMM, order book and adjudication
 stack were removed once the ladder could stand without them.
+
+## Known limits and next steps
+
+- **Test coins on devnet.** Every table pays in devnet test coins with no
+  value.
+- **Daily odds are too wide.** On the live count of 2026-12-12, 106 of 164
+  daily closes (65%) landed in the middle half of the opening odds, which
+  held 55%. Most of the gap comes from the older BTC, ETH, SOL and DOGE
+  rounds: 64 of 92 (70%), about 14 of the 16 extra landings. The three live
+  tables have 13 daily rounds so far, too few to judge alone.
+- **The Cone is close on ZEC:** 237 of 413 rounds (57%) against 55%.
+- **Real users are few.** `/stats` counts people apart from simulated
+  wallets and our own wallets.
+- **One keeper posts the price.** Only the keeper's wallet may post a
+  CoinGecko price. Anyone can check it against CoinGecko with Check the close.
+- **Next steps:** a narrower band scale for daily rounds, then the choice of
+  oracle for mainnet.
 
 ## Status
 

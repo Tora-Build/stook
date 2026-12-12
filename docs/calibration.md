@@ -24,7 +24,10 @@ For each settled round, `p` = the 64 opening odds, `k` = the floor it settled on
 
 Groups: all rounds, each game (Floors: daily series; The Cone: 15-minute series; hourly series apart), and each game and price feed. A group under 30 rounds is marked thin.
 
-#### Current numbers
+#### Numbers on 2026-12-11 (a snapshot)
+
+The tables below are a snapshot dated 2026-12-11. For the current count, see
+the live page: https://stookstreet.xyz/calibration.
 
 Read from the live ledger's `/calibration` on 2026-12-11 (devnet). 933
 settled rounds counted; 70 voided rounds are left out, and 8 more were still
