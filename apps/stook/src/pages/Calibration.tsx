@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Title } from "../components/Title";
 import { Seg } from "../components/ui";
 import { nyWhen } from "../lib/time";
+import { COINS, anchorOf, keyOf } from "../lib/coins";
 
 interface Bucket { lo: number; hi: number; bands: number; odds: number | null; hits: number; expected: number; landed: number | null }
 interface Central { size: number; held: number | null; hits: number; landed: number | null }
@@ -31,6 +32,13 @@ interface Calibration {
 
 const GAME_NAME: Record<string, string> = { floors: "Floors", cone: "The Cone", hourly: "Hourly rounds", other: "Other rounds", unknown: "Unknown game" };
 const gameName = (g: string) => GAME_NAME[g] ?? g;
+/** A game's rounds in a sentence, for a game too small to get its own tab. */
+const GAME_ROUND: Record<string, string> = { floors: "Floors round", cone: "Cone round", hourly: "hourly round", other: "other round", unknown: "round of an unknown game" };
+const gameRounds = (g: string, n: number) => `${n} ${GAME_ROUND[g] ?? `${g} round`}${n === 1 ? "" : "s"}`;
+
+/** Whether a row's coin and price are one of the street's live tables (lib/coins). */
+const isLive = (c: Pick<CoinGroup, "coin" | "symbol">) =>
+  COINS.some((x) => keyOf(x) === c.coin && (anchorOf(x).symbol === c.symbol || x.anchor.symbol === c.symbol));
 
 function useCalibration() {
   return useQuery({
@@ -132,9 +140,15 @@ export function Calibration() {
   const q = useCalibration();
   const d = q.data;
   const games = useMemo(() => (d ? Object.entries(d.games).filter(([, g]) => g.n >= 10) : []), [d]);
+  // A game under 10 rounds gets no tab, but the sample line still names it, so the counts add up to the total.
+  const small = useMemo(() => (d ? Object.entries(d.games).filter(([, g]) => g.n > 0 && g.n < 10) : []), [d]);
   const [pick, setPick] = useState("all");
   const g = !d ? null : pick === "all" ? d.all : d.games[pick] ?? d.all;
-  const coins = d ? d.coins.filter((c) => pick === "all" || c.game === pick) : [];
+  // Live tables first; each part keeps the ledger's order (most rounds first).
+  const coins = useMemo(() => {
+    const rows = d ? d.coins.filter((c) => pick === "all" || c.game === pick).map((c) => ({ ...c, live: isLive(c) })) : [];
+    return [...rows.filter((c) => c.live), ...rows.filter((c) => !c.live)];
+  }, [d, pick]);
   const leftOut = d ? Object.entries(d.left.reasons) : [];
 
   return (
@@ -161,7 +175,7 @@ export function Calibration() {
             <>
               <p className="u-body cal-sample">
                 <b>{g.n}</b> settled round{g.n === 1 ? "" : "s"}{g.from && g.to ? <>, {day(g.from)} to {day(g.to)}</> : null}.
-                {pick === "all" && games.length > 1 && <> {games.map(([k, x]) => `${gameName(k)}: ${x.n}`).join(", ")}.</>}
+                {pick === "all" && games.length > 1 && <> {[...games.map(([k, x]) => `${gameName(k)}: ${x.n}`), ...small.map(([k, x]) => gameRounds(k, x.n))].join(", ")}.</>}
               </p>
               {g.thin && <p className="u-body cal-thin">Only {g.n} round{g.n === 1 ? "" : "s"} so far. That is too few to judge the odds; these numbers will move as more rounds settle.</p>}
 
@@ -178,7 +192,7 @@ export function Calibration() {
                       {coins.map((c) => (
                         <tr key={`${c.game}:${c.coin}:${c.symbol}`} className={c.thin ? "cal-thin-row" : ""}>
                           <td>{gameName(c.game)}</td>
-                          <td>{c.symbol}</td>
+                          <td>{c.symbol}{!c.live && <> <span className="u-cap">earlier table</span></>}</td>
                           <td>{c.n}{c.thin && " (few)"}</td>
                           <td>{pct(c.central[0]?.landed ?? null)} <span className="u-cap">of {pct(c.central[0]?.held ?? null)}</span></td>
                           <td>{pct(c.central[1]?.landed ?? null)} <span className="u-cap">of {pct(c.central[1]?.held ?? null)}</span></td>
@@ -188,6 +202,7 @@ export function Calibration() {
                     </tbody>
                   </table>
                   <p className="u-cap">"(few)" marks fewer than 30 rounds: too few to judge on their own.</p>
+                  {coins.some((c) => !c.live) && <p className="u-cap">Rows marked earlier are tables that are no longer live.</p>}
                 </>
               )}
             </>
