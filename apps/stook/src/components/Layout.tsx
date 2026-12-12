@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { SOOTH_CORE_PROGRAM_ID } from "@sooth/sdk-solana";
 import { ConnectWallet, NoWalletSheet } from "./ConnectWallet";
 import { Faucet } from "./Faucet";
+import { DevnetPill } from "./DevnetNote";
 import { ThemeToggle } from "./Theme";
 import { PageGuard } from "./PageGuard";
 import { City } from "./City";
@@ -41,7 +42,7 @@ export function Layout() {
         </nav>
         <div className="ss-right">
           <Link to="/how" className={`ss-pill ss-how ${path === "/how" ? "on" : ""}`}>How it works</Link>
-          {isDevnet && <span className="ss-chip" title="A test network. The coins have no value. In Phantom, turn on Testnet mode to see them."><i className="ss-dot" aria-hidden="true" />Devnet</span>}
+          {isDevnet && <DevnetPill />}
           {/* the devnet faucet (also on Yours) and the theme switch; on a phone both sit elsewhere (Yours, More) */}
           <span className="ss-wide-only"><Faucet /></span>
           <span className="ss-wide-only"><ThemeToggle /></span>

@@ -9,6 +9,8 @@ import { nyAt, nyDate, nyWhen } from "../../lib/time";
 import { fmtAnchor, fmtChange, phaseOf, useFeedQuote, type StreetRound } from "./useStreet";
 import { CONE_TABLES, coneDrain, coneOpen, conePath, RUSH } from "../../lib/rush";
 import { Pill } from "../ui/Pill";
+import { DEVNET_LINE } from "../ConnectWallet";
+import { isDevnet } from "../../lib/coins";
 
 const FLOORS = 18, MID = 9, BAND: [number, number] = [7, 11];
 
@@ -87,6 +89,7 @@ export function Hero({ round, now }: { round: StreetRound | undefined; now: numb
         ) : <div className="home-today"><img src="/stook-coin.svg" alt="" /><span>Stook Street</span></div>}
         <h1 className="home-h1">Call where a price goes.</h1>
         <p className="home-sub">Two games. Same live price. Pick one.</p>
+        {isDevnet && <p className="home-devnet"><i aria-hidden="true" />{DEVNET_LINE}</p>}
         {q && a ? (
           <div className="home-now">
             <span className="home-cd-k">{a.symbol} now</span>

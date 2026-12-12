@@ -6,7 +6,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { WalletMultiButton, useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { PublicKey } from "@solana/web3.js";
-import { EVERY_COIN, mintOf } from "../lib/coins";
+import { EVERY_COIN, isDevnet, mintOf } from "../lib/coins";
 import { QUOTE_MINT } from "../lib/config";
 import { useUsdRates } from "../lib/usd";
 import { short } from "../lib/format";
@@ -14,6 +14,8 @@ import { Sheet } from "./ui/Sheet";
 
 const MOBILE = typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 const NO_WALLET = "stook:nowallet";
+/** Said on the home page, in the Connect popups and in the Devnet pill's note. */
+export const DEVNET_LINE = "Free test coins on Solana devnet. No real money.";
 
 /** A wallet the browser has: an extension that is in, or one that can load. */
 function useFound() {
@@ -55,8 +57,10 @@ export function NoWalletSheet() {
     <Sheet open={open} title="Get a wallet" onClose={close}>
       <div style={{ display: "grid", gap: "var(--s3)" }}>
         <p className="u-body">You need a Solana wallet to place a call.</p>
+        {isDevnet && <p className="u-body">{DEVNET_LINE}</p>}
         <a className="u-btn" href="https://phantom.com/download" target="_blank" rel="noopener noreferrer" onClick={close}>Get Phantom</a>
         <Link className="u-btn2" to="/cone?practice=1" onClick={close}>Try the Cone first, no wallet</Link>
+        {isDevnet && <p className="u-cap">After you connect, tap Devnet at the top to get them.</p>}
         <p className="u-cap">In Phantom, turn on Testnet mode (Settings, Developer settings) to see your test coins.</p>
       </div>
     </Sheet>
