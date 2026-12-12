@@ -137,8 +137,8 @@ function RoundsRecord({ r, money, daily, played }: { r: HouseRounds; money: (v: 
         {shown.length < r.count && <p className="u-cap" style={{ margin: "0 0 2px" }}>Last {shown.length} rounds</p>}
         {shown.map((x) => (
           <div key={x.ladder} className="u-row">
-            <div className="u-row-main"><span className="u-row-t">{when(x)}{x.void ? ", voided" : ""}</span><span className="u-cap u-num">{noCalls(x) ? `No calls this round. All ${money(BigInt(x.sent))} came back.` : `In ${money(BigInt(x.sent))}, back ${money(BigInt(x.returned))}.`} Total so far {signed(x.total)}</span></div>
-            {noCalls(x) ? <span className="u-cap">No calls</span> : <span className="u-num">{signed(x.net)}</span>}
+            <div className="u-row-main"><span className="u-row-t">{when(x)}{x.void ? ", voided" : ""}</span><span className="u-cap u-num">{noCalls(x) ? `All ${money(BigInt(x.sent))} came back.` : `In ${money(BigInt(x.sent))}, back ${money(BigInt(x.returned))}.`} Total so far {signed(x.total)}</span></div>
+            {noCalls(x) ? <span className="u-cap">No calls this round</span> : <span className="u-num">{signed(x.net)}</span>}
           </div>
         ))}
       </div>
