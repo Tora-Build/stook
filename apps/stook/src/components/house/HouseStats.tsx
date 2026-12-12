@@ -101,36 +101,44 @@ function Tiles({ pool, bet }: { pool: Pool; bet: Bet }) {
       <Stat label="Past return, yearly" value={past ? rateText(past.rate) : <Word>Not yet</Word>} tone={past && past.rate > 0.0005 ? "up" : past && past.rate < -0.0005 ? "down" : undefined}
         sub={past ? `Last ${past.days} days. Past return, not a promise` : "Not enough history yet"} />
     </div>
-    {history?.rounds && <RoundsRecord r={history.rounds} money={pool.money} daily={floors} />}
+    {history?.rounds && <RoundsRecord r={history.rounds} money={pool.money} daily={floors} played={floors ? pool.rounds : null} />}
     {floors && <Backtest />}
   </>);
 }
 
 const pctOf = (x: number) => `${x < 0 ? "−" : x > 0 ? "+" : ""}${Math.abs(x * 100).toFixed(Math.abs(x) < 0.01 ? 2 : 1)}%`;
 
-/** What the house put into each round and got back, from the ledger: totals, best and worst, the last few. */
-function RoundsRecord({ r, money, daily }: { r: HouseRounds; money: (v: bigint) => string; daily: boolean }) {
-  const signed = (s: string) => { const v = BigInt(s); return v < 0n ? `−${money(-v)}` : v > 0n ? `+${money(v)}` : money(0n); };
+/** What the house put into each round and got back, from the ledger: totals, best and worst, the last few.
+ *  `played`: the house's own round count (the card's "N rounds played"), so the two counts are told apart. */
+function RoundsRecord({ r, money, daily, played }: { r: HouseRounds; money: (v: bigint) => string; daily: boolean; played: number | null }) {
+  // The sign stays on the same line as its number.
+  const signed = (s: string) => { const v = BigInt(s); return <span style={{ whiteSpace: "nowrap" }}>{v < 0n ? `−${money(-v)}` : v > 0n ? `+${money(v)}` : money(0n)}</span>; };
+  // Every call pays the house a fee, so a round that hands back exactly what
+  // went in took no calls.
+  const noCalls = (x: RoundRow) => !x.void && x.sent === x.returned;
   const when = (x: RoundRow) => { const t = x.settlesAt ?? x.time; return t ? nyWhen(t, daily ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Round"; };
   const even = r.count - r.won - r.lost - r.voided;
-  const parts = [r.won && `${r.won} up`, r.lost && `${r.lost} down`, even && `${even} even`, r.voided && `${r.voided} voided`].filter(Boolean).join(", ");
+  const parts = [r.won && `${r.won} up`, r.lost && `${r.lost} down`, even && `${even} with no calls`, r.voided && `${r.voided} voided`].filter(Boolean).join(", ");
   const note = r.complete ? null : "Older rounds are still being read, so this may not count them all yet.";
   const line = { margin: "6px 0 0" };
   if (r.count === 0) return <p className="u-cap" style={line}>No rounds collected yet.{note && ` ${note}`}</p>;
   const spread = r.best && r.worst && r.best.ratio !== r.worst.ratio;
+  const shown = [...r.last].reverse().slice(0, 5);
+  const ofPlayed = played !== null && played > r.count ? ` ${r.count} of the ${played} rounds played are on record.` : "";
   return (
     <section aria-label="Round by round" style={{ marginTop: 10 }}>
       <p className="u-body" style={{ margin: 0 }}>
-        Over {r.count} round{r.count === 1 ? "" : "s"} the house put in {money(BigInt(r.sent))} and got back {money(BigInt(r.returned))}, fees included: <b className="u-num">{signed(r.net)}</b>{r.ratio !== null && r.ratio !== 0 && <> ({pctOf(r.ratio)})</>}. {parts}.
+        Over {r.count} finished round{r.count === 1 ? "" : "s"} on record, the house put in {money(BigInt(r.sent))} and got back {money(BigInt(r.returned))}, fees included: <b className="u-num">{signed(r.net)}</b>{r.ratio !== null && r.ratio !== 0 && <> ({pctOf(r.ratio)})</>}. {parts}.{ofPlayed}
       </p>
       {spread && <p className="u-cap" style={line}>
         Best round {when(r.best!)}: {signed(r.best!.net)} ({pctOf(r.best!.ratio!)}). Worst round {when(r.worst!)}: {signed(r.worst!.net)} ({pctOf(r.worst!.ratio!)}).
       </p>}
       <div style={{ marginTop: 6 }}>
-        {[...r.last].reverse().slice(0, 5).map((x) => (
+        {shown.length < r.count && <p className="u-cap" style={{ margin: "0 0 2px" }}>Last {shown.length} rounds</p>}
+        {shown.map((x) => (
           <div key={x.ladder} className="u-row">
-            <div className="u-row-main"><span className="u-row-t">{when(x)}{x.void ? ", voided" : ""}</span><span className="u-cap u-num">In {money(BigInt(x.sent))}, back {money(BigInt(x.returned))}. Total so far {signed(x.total)}</span></div>
-            <span className="u-num">{signed(x.net)}</span>
+            <div className="u-row-main"><span className="u-row-t">{when(x)}{x.void ? ", voided" : ""}</span><span className="u-cap u-num">{noCalls(x) ? `No calls this round. All ${money(BigInt(x.sent))} came back.` : `In ${money(BigInt(x.sent))}, back ${money(BigInt(x.returned))}.`} Total so far {signed(x.total)}</span></div>
+            {noCalls(x) ? <span className="u-cap">No calls</span> : <span className="u-num">{signed(x.net)}</span>}
           </div>
         ))}
       </div>
