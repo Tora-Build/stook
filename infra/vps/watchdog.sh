@@ -4,7 +4,7 @@
 #   watchdog.sh keeper   no pass (heartbeat) for 5 minutes: restart; rounds failing
 #                        (health) for 15: alert, and restart once an hour at most;
 #                        keeper wallet under 0.5 SOL: alert
-#   watchdog.sh tape     no coin updated for 45 minutes: restart, alert
+#   watchdog.sh tape     no coin updated for 3 hours (quiet weekend pools are normal): restart, alert
 #   watchdog.sh resolver Soo's resolver not answering /health: alert
 #   watchdog.sh ledger   no successful poll of the chain for 10 minutes (or no
 #                        answer on /health): restart, alert
@@ -51,16 +51,16 @@ case "$1" in
   tape)
     NEWEST=$(curl -s -m 5 localhost:8791/prices | python3 -c "import sys,json; print(max((v.get('at',0) for v in json.load(sys.stdin).values() if isinstance(v,dict)), default=0))" 2>/dev/null || echo 0)
     AGE=$(( $(now) - ${NEWEST:-0} ))
-    if [ "$AGE" -gt 2700 ] && [ "$(up stook-tape)" -gt 600 ]; then
+    if [ "$AGE" -gt 10800 ] && [ "$(up stook-tape)" -gt 600 ]; then
       echo "$(date -u +%FT%TZ) watchdog: prices ${AGE}s old, restarting" >> /home/zak/stook-tape.log
       "$ALERT" tape "Price tape is stale: newest price $((AGE / 60)) min old. Restarting it. Site prices are frozen until it's back."
       systemctl restart stook-tape
-    elif [ "$AGE" -le 2700 ]; then
+    elif [ "$AGE" -le 10800 ]; then
       "$ALERT" --ok tape "Price tape is live again."
     fi ;;
   ledger)
     # pollAge: seconds since the ledger last read the chain's newest signatures
-    AGE=$(curl -s -m 5 localhost:8792/health | python3 -c "import sys,json; a=json.load(sys.stdin).get('pollAge'); print(a if a is not None else 999999)" 2>/dev/null || echo 999999)
+    AGE=$(curl -s -m 15 localhost:8792/health | python3 -c "import sys,json; a=json.load(sys.stdin).get('pollAge'); print(a if a is not None else 999999)" 2>/dev/null || echo 999999)
     if [ "${AGE:-999999}" -gt 600 ] && [ "$(up stook-ledger)" -gt 600 ]; then
       echo "$(date -u +%FT%TZ) watchdog: ledger poll ${AGE}s old, restarting" >> /home/zak/ledger.log
       "$ALERT" ledger "Ledger is stale: no read of the chain for $((AGE / 60)) min (or no answer on /health). Restarting it. History on Yours stops at that point until it is back. Log: ~/ledger.log"
