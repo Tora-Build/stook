@@ -751,7 +751,12 @@ export class ConeEngine {
         }).filter((x): x is FocusLeg => !!x),
       };
     }
-    if (s.placed && !s.drafting) return { start: s.placed.start, legs: s.placed.legs, slots: same(s.placed.legs), placed: true, perfect: s.placed.perfect };
+    if (s.placed && !s.drafting) {
+      // A placed line joins its start and its points in time order. A leg with no real price cannot sit on it
+      // (one NaN breaks the whole path from there), so it is left out, not drawn at a made-up height.
+      const legs = s.placed.legs.filter((l) => Number.isFinite(l.price) && l.price > 0 && Number.isFinite(l.t)).sort((a, b) => a.t - b.t);
+      return { start: s.placed.start, legs, slots: same(legs), placed: true, perfect: s.placed.perfect };
+    }
     return null;
   }
 

@@ -366,12 +366,20 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     if (practice || !wallet || !mine) return;
     for (const l of saved) {
       if (!l.pending) continue;
-      if (mine.some((m) => m.id === l.id)) { saveLine({ ...l, pending: false }, now); setSavedTick((n) => n + 1); continue; }
+      const drawing = Object.values(draftBy).some((d) => d.price !== null);
+      if (mine.some((m) => m.id === l.id)) {
+        saveLine({ ...l, pending: false }, now); setSavedTick((n) => n + 1);
+        // It went in: it is your line on the chart now, unless you already started another.
+        if (drafting && !drawing) { setFocusId(l.id); setDrafting(false); }
+        continue;
+      }
       if (now - l.placedAt < PENDING_SECS) continue;
       dropLine(l.id); setSavedTick((n) => n + 1);
       const by: Record<number, DraftNode> = {};
       for (const g of l.legs) if (gates.some((x) => x.roundIndex === g.roundIndex && x.probs && x.state === "open")) by[g.roundIndex] = { price: g.price, hollow: false, dropped: false };
-      if (Object.keys(by).length && !Object.values(draftBy).some((d) => d.price !== null)) { setDrafting(true); setFocusId(null); pushDraft(by, "new"); }
+      if (!Object.keys(by).length || drawing) continue;
+      // A line on the chart stays there: the draft waits for Draw another line.
+      if (drafting) { setFocusId(null); pushDraft(by, "new"); } else setDraftBy(by);
     }
   }, [mine, saved, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -625,18 +633,25 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     if (!r) {
       // Nothing placed for sure: the pending line goes and the draft is kept again. While unsure, the pending line stays to be matched.
       if (pend && path.lastError()?.kind !== "unsure") { dropLine(pendingId); store.set(DRAFT_KEY, JSON.stringify(draft0)); }
+      // Unsure: the line may be in already. Its draft leaves the chart, so it cannot look like a line still to
+      // draw or grow (a new gate would offer a 4th point). It shows as your line once its calls are held,
+      // and comes back as the draft if they are not.
+      else if (pend) { pushDraft({}, "jump"); setSelected(null); setUndo(null); }
       setSavedTick((n) => n + 1);
       return;
     }
     // The trades went at the quote taken again at send time: its shares, cost and pay are what was bought.
     const sent = (l: (typeof quoteAt.legs)[number]) => r.quote.legs.find((x) => x.roundIndex === l.roundIndex && x.included) ?? l;
-    const legs = quoteAt.legs.map((l) => ({
-      roundIndex: l.roundIndex, key: l.key, settlesAt: l.settlesAt, locksAt: l.locksAt, price: draftBy[l.roundIndex]?.price ?? (l.lo + l.hi) / 2, bins: l.bins, lo: l.lo, hi: l.hi, chance: l.chance,
-      included: l.included && r.placed.includes(l.roundIndex), spend: sent(l).spend, pays: sent(l).pays, mult: sent(l).mult,
-    }));
+    // The placed line is only the points that went in, in time order. The quote has a leg for every gate on
+    // screen, even one with no point (a gate that locked or was not priced yet): such a leg has no price of
+    // its own, and a stand-in there bent the line through a point never drawn (or down to $0, off the chart).
+    const legs = quoteAt.legs.filter((l) => l.included && r.placed.includes(l.roundIndex) && draft0[l.roundIndex]?.price != null).map((l) => ({
+      roundIndex: l.roundIndex, key: l.key, settlesAt: l.settlesAt, locksAt: l.locksAt, price: draft0[l.roundIndex]!.price!, bins: l.bins, lo: l.lo, hi: l.hi, chance: l.chance,
+      included: true, spend: sent(l).spend, pays: sent(l).pays, mult: sent(l).mult,
+    })).sort((a, b) => a.settlesAt - b.settlesAt);
     const id = r.sigs[0] ?? `line-${now}`;
     const sharesBy = new Map(quoteAt.legs.map((l) => [l.roundIndex, sent(l).shares.toString()]));
-    const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.filter((l) => l.included).map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt, shares: sharesBy.get(l.roundIndex) })) };
+    const keep: SavedLine = { id, wallet: wallet ?? "practice", placedAt: now, start: { t: now, p: startP }, sure: cOf(sure), sigs: r.sigs, legs: legs.map((l) => ({ key: l.key, roundIndex: l.roundIndex, bins: l.bins, price: l.price, settlesAt: l.settlesAt, shares: sharesBy.get(l.roundIndex) })) };
     if (!practice && wallet) { saveLine(keep, now, pendingId); setSavedTick((n) => n + 1); }
     if (practice) {
       setPSaved((ss) => [...ss, keep]);
@@ -651,8 +666,12 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     store.set(DRAFT_KEY, Object.keys(rest).length ? JSON.stringify(rest) : null);
   };
   placeRef.current = () => { void place(); };
-  // A draft left when a line was shown comes back.
-  const drawAnother = () => { path.reset(); setDrafting(true); setFocusId(null); pushDraft(draftBy, "jump"); };
+  // A new line. Points that did not go in last time come back, if their gates still take a point.
+  // Nothing else carries over: the placed line is never extended.
+  const drawAnother = () => {
+    const by = Object.fromEntries(Object.entries(draftBy).filter(([k, d]) => d.price !== null && gates.some((g) => g.roundIndex === Number(k) && g.probs && g.state === "open")));
+    path.reset(); setDrafting(true); setFocusId(null); pushDraft(by, "jump");
+  };
 
   const onNodeKey = (i: number, e: KeyboardEvent<SVGGElement>) => {
     const k = e.key;
@@ -764,7 +783,9 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
     ? { text: faucet.busy ? "Minting…" : "Get free test coins", disabled: faucet.busy, onClick: () => void faucet.mint() }
     : { text: `Not enough ${table.sym}`, disabled: true };
   let button: DockProps["button"];
-  if (dockMode === "empty") button = { text: warming && reason ? (reason.kind === "closed" ? reason.short : reason.title) : "Draw on the chart to start", disabled: true };
+  // A line sent with no answer yet: the page waits for it before it offers a new one.
+  const checking = !practice && saved.some((l) => l.pending);
+  if (dockMode === "empty") button = { text: warming && reason ? (reason.kind === "closed" ? reason.short : reason.title) : checking ? "Checking your last line…" : "Draw on the chart to start", disabled: true };
   else if (dockMode === "placed" || dockMode === "result") button = { text: "Draw another line", disabled: false, onClick: drawAnother };
   else if (!path.connected) button = { text: "Connect to place", disabled: false, connect: true };
   else if (path.stage === "wallet") button = { text: "Check your wallet…", disabled: true };
@@ -902,11 +923,10 @@ function ConePage({ table, tables, mock }: { table: ConeTable; tables: ConeTable
         </div>
 
         <aside className="cone-side">
-          {/* While you draw, the ticket comes first. Once a line is placed, your lines lead. */}
-          {(dockMode === "draft" || dockMode === "empty") && ticket}
+          {/* The ticket (draw, place, Draw another line) always comes first, above Your lines and its Collect buttons. */}
+          {ticket}
           {showLines && <YourLines lines={mine} focused={onChart} usd={usdOf} busy={seller.busy}
             onFocus={focusMine} onSell={sellPoints} collect={collectFor} collectAll={collectAll} practice={practice} combos={comboRows.length ? <ComboRows rows={comboRows} /> : null} />}
-          {dockMode !== "draft" && dockMode !== "empty" && ticket}
           <GhostRace ghosts={ghosts} practice={practice} step={active ? raceStep : 0} you={active ? youRace : null} racing={!!active && !score?.done} onRaceThem={raceThem} canDraw={!!cone && !warming} closed={warming && reason?.kind === "closed"} />
           <HowCone anchor={A} coin={table.sym} />
         </aside>

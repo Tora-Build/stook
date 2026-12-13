@@ -140,13 +140,14 @@ export function yourLines(saved: SavedLine[], rounds: RoundHold[], now: number, 
 
 /** A line from the panel as the plot draws it (focus, brackets, results). */
 export function placedOf(l: YourLine, truthAt: (t: number) => number | null): PlacedLine {
-  const first = l.points[0]!;
+  const pts = [...l.points].sort((a, b) => a.settlesAt - b.settlesAt), first = pts[0]!;
   const t0 = l.placedAt ?? first.settlesAt - 3600;
   const seen = l.start ? null : truthAt(t0);
   const start = l.start ?? { t: t0, p: seen ?? first.price };
   return {
     id: l.id, placedAt: t0, start, sure: l.sure ?? 0.7, cone: null, sigs: l.sigs, collected: false, held: true, guess: !l.start && seen === null,
-    legs: l.points.map((p) => ({
+    // In time order, so the chart joins the start and each point left to right.
+    legs: pts.map((p) => ({
       roundIndex: p.roundIndex, key: p.ladder, settlesAt: p.settlesAt, locksAt: p.locksAt, price: p.price, bins: [p.shape.lo, p.shape.hi] as [number, number],
       lo: Number.isFinite(p.lo) ? p.lo : -Infinity, hi: Number.isFinite(p.hi) ? p.hi : Infinity, chance: 0, included: true,
       spend: p.paid, pays: p.pays, mult: p.paid > 0n ? Number(p.pays) / Number(p.paid) : 0,
