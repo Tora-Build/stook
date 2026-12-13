@@ -65,7 +65,15 @@ With the same keys the box also sends:
   skipped. Each note is also written, time-stamped, to `~/stook-events.log`.
 - **Daily report** (`stook-health.timer`, 9:00 New York, `health.sh`): services,
   keeper pass and health age, wallet SOL, the last 24 h of opens, settles and
-  voids, tape prices and their age, resolver, load, memory, disk.
+  voids, tape prices and their age, resolver, load, memory, disk. Also what
+  judges see (`site-check.mjs`, ten requests to the Worker a day): the home
+  page and its app script, `/calibration` and `/calibration.json` (rounds > 0),
+  `/coins` priced by CoinGecko (the paid key works), `/gecko/history` for
+  zcash, `/prices` and `/chart` for each coin (newest point under 30 min;
+  history under 3 h), and the CoinGecko key's end (`GECKO_KEY_ENDS`, default
+  2026-12-31; warns from 7 days before). Each failure alerts once (key
+  `site-*`, `gecko-key-end`) and says so when it is fine again. Without
+  sending: `node ~/stook/infra/vps/site-check.mjs --dry`, or `health.sh --print`.
 - **Channel**: with `TG_CHANNEL=@StookStreet` in `~/stook-alerts.env` (the bot an
   admin allowed to post there), the bell and morning videos also go to the
   channel, once a day each, with the site's link.
