@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
@@ -7,6 +7,7 @@ import * as chain from "../lib/chain";
 import { keyOf, poolCoinOf } from "../lib/coins";
 import { doneTitle, stagedWallet, useToast } from "../components/Toast";
 import type { ErrCtx } from "../lib/errors";
+import { collectTxs } from "../lib/collect";
 
 export const useLadders = () => {
   const { connection } = useConnection();
@@ -127,6 +128,47 @@ export function useSend(label: string, ctx?: () => ErrCtx) {
     },
     onSuccess: () => void qc.invalidateQueries(),
   });
+}
+
+/**
+ * Collect finished rounds: all of them packed together (lib/collect.ts),
+ * signed with one wallet prompt, sent in order, with one toast that counts
+ * the steps ("Collecting 1 of 3"). `onStep` gets the same count. Resolves
+ * true once everything landed; never throws (the toast says why).
+ */
+export function useCollect() {
+  const { connection } = useConnection();
+  const wallet = useWallet();
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useCallback(async (plan: chain.Holding[], onStep?: (n: number, of: number) => void): Promise<boolean> => {
+    const owner = wallet.publicKey;
+    if (!owner || !plan.length) return false;
+    const refund = plan.every((h) => h.ladder.status === "void");
+    const tx = toast.begin();
+    try {
+      const programs = new Map<string, PublicKey | null>();
+      for (const h of plan) {
+        const k = h.ladder.quoteMint.toBase58();
+        if (!programs.has(k)) programs.set(k, (await qc.fetchQuery({ queryKey: ["mint", k], queryFn: () => chain.fetchMint(connection, h.ladder.quoteMint), staleTime: Infinity }))?.tokenProgram ?? null);
+      }
+      const txs = collectTxs(plan, owner, (m) => programs.get(m.toBase58()));
+      if (!txs.length) { tx.fail("Nothing to collect here. Refresh and try again."); return false; }
+      const sigs = await chain.sendMany(connection, stagedWallet(wallet, tx), txs, (n, of) => {
+        onStep?.(n, of);
+        if (of > 1) tx.sending(`${refund ? "Refunding" : "Collecting"} ${n} of ${of}`);
+      });
+      tx.done(refund ? "Refunded" : "Collected", sigs[sigs.length - 1]);
+      return true;
+    } catch (e) {
+      const part = e instanceof chain.PartlySent ? e : null;
+      const why = chain.explainAll(part ? part.why : e);
+      (why.kind === "unsure" ? tx.unsure : tx.fail)(part ? `${part.sigs.length} of ${part.of} went through. ${why.text}` : why.text);
+      return false;
+    } finally {
+      void qc.invalidateQueries();
+    }
+  }, [connection, wallet, qc, toast]);
 }
 
 export const useRefs = (ladderKey: PublicKey | null, l: stook.LadderAccount | null | undefined, tokenProgram?: PublicKey): stook.LadderRefs | null =>

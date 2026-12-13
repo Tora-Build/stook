@@ -69,7 +69,7 @@ export function YoursHero({ account, own, nums, loading, now, rates, progress, o
             <Money pot={nums.ready} rates={rates} empty="$0" />
             <div className="yours-tile-s">{nums.readyRounds ? `from ${nums.readyRounds} finished ${nums.readyRounds === 1 ? "round" : "rounds"}` : "Finished rounds land here"}</div>
             {nums.readyRounds > 0 && (own
-              ? <button className="btn btn-sm yours-tile-btn" disabled={!!progress} onClick={onCollectAll}>{progress ? `Collecting ${progress[0]} of ${progress[1]}…` : nums.ready.size ? "Collect all" : "Close them all"}</button>
+              ? <button className="btn btn-sm yours-tile-btn" disabled={!!progress} onClick={onCollectAll}>{progress ? (progress[1] > 1 ? `Collecting ${progress[0]} of ${progress[1]}…` : "Collecting…") : nums.ready.size ? "Collect all" : "Close them all"}</button>
               : <button className="btn btn-sm btn-ghost yours-tile-btn" onClick={() => onTab("collect")}>See the slip</button>)}
           </div>
           <button className="card yours-tile yours-tile-link" onClick={() => onTab("calls")}>

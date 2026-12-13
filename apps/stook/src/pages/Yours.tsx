@@ -6,12 +6,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PublicKey } from "@solana/web3.js";
-import { useConnection, useWallet } from "@solana/wallet-adapter-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useHoldings, useSend } from "../hooks/useChain";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useQuery } from "@tanstack/react-query";
+import { useCollect, useHoldings } from "../hooks/useChain";
 import { useNow } from "../hooks/useNow";
-import { fetchMint } from "../lib/chain";
-import { collectPlan, collectTxs } from "../lib/collect";
+import { collectPlan } from "../lib/collect";
 import { EVERY_COIN, anchorOf, coinByMint } from "../lib/coins";
 import { useUsdRates } from "../lib/usd";
 import { Title } from "../components/Title";
@@ -138,24 +137,14 @@ export function Yours() {
     if (t !== tab) document.getElementById("yours-tabs")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  // One button collects every finished round, one after another, each sent
-  // exactly as its own Collect would send it.
-  const { connection } = useConnection();
-  const qc = useQueryClient();
-  const sendCollect = useSend("Collected"), sendRefund = useSend("Refunded");
+  // One button collects every finished round: all packed together, one
+  // wallet prompt, as few transactions as fit (useCollect).
+  const collect = useCollect();
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const collectAll = async (plan: typeof finished = finished) => {
-    if (!own || !wallet) return;
-    for (let n = 0; n < plan.length; n++) {
-      setProgress([n + 1, plan.length]);
-      const h = plan[n]!, send = h.ladder.status === "void" ? sendRefund : sendCollect;
-      try {
-        const mint = await qc.fetchQuery({ queryKey: ["mint", h.ladder.quoteMint.toBase58()], queryFn: () => fetchMint(connection, h.ladder.quoteMint), staleTime: Infinity });
-        if (!mint) continue;
-        for (const tx of collectTxs(h, wallet, mint.tokenProgram)) await send.mutateAsync(tx);
-      } catch { /* the toast has said why; on to the next round */ }
-    }
-    setProgress(null);
+    if (!own || !wallet || progress) return;
+    setProgress([0, 0]);
+    try { await collect(plan, (n, of) => setProgress([n, of])); } finally { setProgress(null); }
   };
 
   const dailyFinished = finished.filter(daily);

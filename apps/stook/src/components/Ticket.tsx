@@ -9,7 +9,7 @@ import { stook } from "@sooth/sdk-solana";
 import { fmtCompact, fmtPrice } from "../lib/format";
 import { nyWhen } from "../lib/time";
 import { ataOf, ensureAta, type PositionRow, type TrancheRow } from "../lib/chain";
-import { useMint, useSend } from "../hooks/useChain";
+import { useCollect, useMint, useSend } from "../hooks/useChain";
 import type { CallOrder } from "../hooks/useCallOrder";
 import { LpPanel } from "./LpPanel";
 import { HousePanel } from "./HousePanel";
@@ -276,7 +276,7 @@ function Sell(p: Props & { pos: PositionRow }) {
 function Collect(p: Props) {
   const { publicKey } = useWallet();
   const connect = useConnect();
-  const send = useSend(p.ladder.status === "void" ? "Refunded" : "Collected");
+  const collect = useCollect();
   const l = p.ladder, dec = l.decimals;
   const say = useSay(dec, p.quoteSymbol, p.usd);
   // Shown as it lands in the wallet: the pool sends the book amount and the
@@ -288,21 +288,13 @@ function Collect(p: Props) {
   const total = owed.reduce((a, x) => a + x.amount, 0n) + lp.reduce((a, x) => a + x.v, 0n);
   const linesPct = l.status === "void" && l.basisTotal > 0n ? (Number(l.voidTraderPot) / Number(l.basisTotal)) * 100 : null;
   const nothing = p.positions.length === 0 && p.tranches.length === 0;
-  // Sent in as few transactions as their compute and size allow.
+  // Every line and deposit here, packed as "Collect all" packs them (lib/collect.ts): one wallet prompt.
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const submit = async () => {
-    if (!publicKey) return;
-    const ata = ataOf(l.quoteMint, publicKey, p.refs.tokenProgram);
-    const chunks = stook.packByCompute([
-      ...p.positions.map((r) => ({ ix: stook.redeemLadderIx(p.refs, publicKey, ata, r.position.shape), units: stook.REDEEM_COMPUTE_UNITS })),
-      ...p.tranches.map((t) => ({ ix: stook.claimLpIx(p.refs, publicKey, ata, t.tranche.index), units: stook.claimComputeUnits(l, t.tranche) })),
-    ]);
-    try {
-      for (let n = 0; n < chunks.length; n++) {
-        setProgress([n + 1, chunks.length]);
-        await send.mutateAsync({ computeUnits: chunks[n]!.units, ixs: [...(n === 0 ? [ensureAta(l.quoteMint, publicKey, p.refs.tokenProgram)] : []), ...chunks[n]!.ixs] });
-      }
-    } catch { /* the toast has said why; what landed stays landed */ } finally { setProgress(null); }
+    if (!publicKey || progress) return;
+    setProgress([0, 0]);
+    try { await collect([{ pubkey: p.refs.ladder, ladder: l, positions: p.positions, tranches: p.tranches }], (n, of) => setProgress([n, of])); }
+    finally { setProgress(null); }
   };
   const [why, setWhy] = useState(false);
   return (

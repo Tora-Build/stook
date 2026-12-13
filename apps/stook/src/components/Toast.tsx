@@ -3,6 +3,7 @@
 // same toast in place, so each action shows one card, not a stack.
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { EXPLORER } from "../lib/config";
+import { guardSign } from "../lib/chain";
 import "./Toast.css";
 
 export type ToastKind = "wallet" | "sending" | "ok" | "err" | "unsure";
@@ -11,7 +12,8 @@ interface Toast { id: number; kind: ToastKind; title: string; text?: string; sig
 /** One action's toast, moved through its steps. */
 export interface Tx {
   wallet: () => void;
-  sending: () => void;
+  /** Signed and on its way; `title` for one step of several ("Collecting 1 of 3"). */
+  sending: (title?: string) => void;
   done: (title: string, sig?: string) => void;
   fail: (text: string) => void;
   /** Sent, but its fate is not known yet: not a failure. */
@@ -38,9 +40,11 @@ const STEP = {
 /**
  * A wallet that moves `tx` to "sending" once it has signed. Wraps only the
  * signing calls, so any send path (ours, the free first call) reports steps.
+ * A wallet that stays silent after its window closes counts as a no
+ * (guardSign), so the toast and the caller's busy state always end.
  */
 export function stagedWallet<W extends { signTransaction?: unknown; signAllTransactions?: unknown }>(w: W, tx: Tx): W {
-  const wrap = <F,>(f: F): F => (typeof f === "function" ? (async (...a: unknown[]) => { tx.wallet(); const r = await (f as (...x: unknown[]) => Promise<unknown>)(...a); tx.sending(); return r; }) as F : f);
+  const wrap = <F,>(f: F): F => (typeof f === "function" ? (async (...a: unknown[]) => { tx.wallet(); const r = await guardSign((f as (...x: unknown[]) => Promise<unknown>)(...a)); tx.sending(); return r; }) as F : f);
   return { ...w, signTransaction: wrap(w.signTransaction), signAllTransactions: wrap(w.signAllTransactions) };
 }
 
@@ -67,7 +71,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         put(id, { kind: "wallet", ...STEP.wallet });
         return {
           wallet: () => put(id, { kind: "wallet", ...STEP.wallet }),
-          sending: () => put(id, { kind: "sending", ...STEP.sending }),
+          sending: (title) => put(id, { kind: "sending", ...STEP.sending, ...(title ? { title } : {}) }),
           done: (title, sig) => put(id, { kind: "ok", title, sig }),
           fail: (title) => put(id, { kind: "err", title }),
           unsure: (title) => put(id, { kind: "unsure", title }),

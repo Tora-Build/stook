@@ -216,7 +216,7 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
     // SOL), the wallet is not a signer, so it is not asked: some wallets refuse.
     const me = wallet.publicKey;
     const walletSigns = tx.feePayer.equals(me) || ixs.some((ix) => ix.keys.some((k) => k.isSigner && k.pubkey.equals(me)));
-    const signed = walletSigns ? await wallet.signTransaction(tx) : tx;
+    const signed = walletSigns ? await guardSign(wallet.signTransaction(tx)) : tx;
     // Once the bytes may have gone out, only following them says whether they
     // landed: a read that fails is never "nothing was sent" (sendBuilt).
     const sig = await sendBuilt(c, signed.serialize(), lastValidBlockHeight);
@@ -225,12 +225,103 @@ export async function send(c: Connection, wallet: WalletContextState, ixs: Trans
   }
 }
 
+/** The wallet gave no answer: its window closed, or it never came back. Nothing was signed or sent. */
+export class WalletNoAnswer extends Error {
+  // "window closed" reads as a no (errors.ts, sponsorOrder.declined): every caller clears its busy state.
+  constructor() { super("The wallet window closed without an answer."); this.name = "WalletSignTransactionError"; }
+}
+
+/** How long the page may hold its focus back, with the wallet still silent, before that counts as a no. */
+const NO_ANSWER_AFTER_FOCUS_MS = 30_000;
+/** The longest any signature may take. */
+const NO_ANSWER_MS = 5 * 60_000;
+
+/**
+ * A signing promise that always ends. Some wallets never settle the promise
+ * when their window is closed, which left "Check your wallet" spinning. The
+ * window closing gives the page its focus back: if the wallet is still silent
+ * 30 seconds later (or 5 minutes in all), it counts as a no. Giving up is safe
+ * here: signing sends nothing (every send broadcasts the signed bytes itself),
+ * and a late signature is dropped, never sent.
+ */
+export function guardSign<T>(p: Promise<T>): Promise<T> {
+  if (typeof window === "undefined") return p;
+  return new Promise<T>((resolve, reject) => {
+    let away = !document.hasFocus(), grace: ReturnType<typeof setTimeout> | undefined;
+    const giveUp = () => { stop(); reject(new WalletNoAnswer()); };
+    const onBlur = () => { away = true; clearTimeout(grace); grace = undefined; };
+    const onFocus = () => { if (away && document.visibilityState === "visible") { clearTimeout(grace); grace = setTimeout(giveUp, NO_ANSWER_AFTER_FOCUS_MS); } };
+    const onVis = () => (document.visibilityState === "visible" ? onFocus() : onBlur());
+    const cap = setTimeout(giveUp, NO_ANSWER_MS);
+    const stop = () => {
+      clearTimeout(cap); clearTimeout(grace);
+      window.removeEventListener("blur", onBlur); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onVis);
+    };
+    window.addEventListener("blur", onBlur); window.addEventListener("focus", onFocus); document.addEventListener("visibilitychange", onVis);
+    p.then((v) => { stop(); resolve(v); }, (e: unknown) => { stop(); reject(e); });
+  });
+}
+
+/** Signs `txs` with one wallet prompt when the wallet can (signAllTransactions), else one prompt each. */
+async function signAll(wallet: WalletContextState, txs: Transaction[]): Promise<Transaction[]> {
+  if (txs.length > 1 && wallet.signAllTransactions) return guardSign(wallet.signAllTransactions(txs));
+  const out: Transaction[] = [];
+  for (const tx of txs) out.push(await guardSign(wallet.signTransaction!(tx)));
+  return out;
+}
+
+/** sendMany stopped part way: `sigs` landed, `cause` stopped the rest. */
+export class PartlySent extends Error {
+  sigs: string[]; of: number; why: unknown;
+  constructor(sigs: string[], of: number, why: unknown) { super(why instanceof Error ? why.message : String(why)); this.sigs = sigs; this.of = of; this.why = why; }
+}
+
+/**
+ * Several transactions with one wallet prompt: built on one blockhash, signed
+ * together, then sent one after another, each followed until it confirms
+ * (sendBuilt), in order, so a later one never runs before an earlier one.
+ * `onStep(n, of)` before the n-th send. If a blockhash dies before its
+ * transaction lands, the rest are signed again once. A failure after the
+ * first landed throws PartlySent.
+ */
+export async function sendMany(c: Connection, wallet: WalletContextState, txs: { ixs: TransactionInstruction[]; computeUnits: number }[], onStep?: (n: number, of: number) => void): Promise<string[]> {
+  if (!wallet.publicKey || !wallet.signTransaction) throw new Error("connect a wallet first");
+  const sigs: string[] = [];
+  let left = txs;
+  try {
+    for (let attempt = 0; left.length; attempt++) {
+      if (attempt >= 2) throw new Error("The network did not include the transaction in time, twice. Try again in a moment.");
+      const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
+      const built = left.map((t) => {
+        const tx = new Transaction().add(...stook.withHeap(t.ixs, t.computeUnits, 50_000));
+        tx.feePayer = wallet.publicKey!; tx.recentBlockhash = blockhash;
+        return tx;
+      });
+      const signed = await signAll(wallet, built);
+      let n = 0;
+      for (; n < signed.length; n++) {
+        onStep?.(sigs.length + 1, txs.length);
+        const sig = await sendBuilt(c, signed[n]!.serialize(), lastValidBlockHeight);
+        if (!sig) break; // its blockhash died: so did every later one's. Sign the rest again.
+        sigs.push(sig);
+      }
+      left = left.slice(n);
+    }
+    return sigs;
+  } catch (e) {
+    if (sigs.length) throw new PartlySent(sigs, txs.length, e);
+    throw e;
+  }
+}
+
 /** Any error a send can throw, as one short sentence a person can act on (lib/errors.ts). */
 export function explain(e: unknown, ctx: ErrCtx = {}): string {
   return explainAll(e, ctx).text;
 }
 /** explain(), with the kind of failure. */
-export const explainAll = (e: unknown, ctx: ErrCtx = {}): Plain => plainError(e, { faucet: !!FAUCET_AUTHORITY_BYTES, ...ctx });
+export const explainAll = (e: unknown, ctx: ErrCtx = {}): Plain =>
+  // A wallet that went silent did not say no: say what happened.
+  e instanceof WalletNoAnswer ? { kind: "declined", text: "Your wallet did not answer. Nothing was sent." } : plainError(e, { faucet: !!FAUCET_AUTHORITY_BYTES, ...ctx });
 
 export const TOKEN_PROGRAMS = { classic: TOKEN_PROGRAM_ID, token2022: TOKEN_2022_PROGRAM_ID };
 

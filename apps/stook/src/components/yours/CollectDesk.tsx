@@ -5,9 +5,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { Holding } from "../../lib/chain";
-import { collectTxs } from "../../lib/collect";
 import { anchorOf, coinByMint, type Coin } from "../../lib/coins";
-import { useMint, useSend } from "../../hooks/useChain";
+import { useCollect } from "../../hooks/useChain";
 import { coinText, fmtUsd, toUsd } from "../../lib/usd";
 import { fmtCompact } from "../../lib/format";
 import { nyWhen } from "../../lib/time";
@@ -58,11 +57,11 @@ export function CollectDesk({ slip, now, own, progress, onCollectAll }: {
         <div className={`yours-take-v ${paying.length ? "up" : "dimmer"} ${paying.length && !one && !priced ? "yours-take-v-list" : ""}`}>{paying.length ? total : "0"}</div>
         <div className="yours-take-sub">{one ? (usd > 0 ? `≈ ${fmtUsd(usd)} today` : "") : priced ? perCoin : ""}</div>
         {own
-          ? <button className="btn btn-block" disabled={!!progress} onClick={onCollectAll}>{progress ? `Collecting ${progress[0]} of ${progress[1]}…` : paying.length ? (one || priced ? `Collect all ${total}` : `Collect all ${coins.length} coins`) : "Close them all"}</button>
+          ? <button className="btn btn-block" disabled={!!progress} onClick={onCollectAll}>{progress ? (progress[1] > 1 ? `Collecting ${progress[0]} of ${progress[1]}…` : "Collecting…") : paying.length ? (one || priced ? `Collect all ${total}` : `Collect all ${coins.length} coins`) : "Close them all"}</button>
           : <p className="yours-take-note">Only the account's own wallet can collect.</p>}
         <p className="yours-take-note">{nothing > 0
           ? `${nothing} ${nothing === 1 ? "round" : "rounds"} paid nothing. Closing ${nothing === 1 ? "it" : "them"} still hands back the small SOL deposit ${nothing === 1 ? "its" : "their"} accounts hold.`
-          : "One signature per round. Each round's coins land in your wallet."}</p>
+          : "One signature for all of it. Each round's coins land in your wallet."}</p>
       </aside>
     </div>
   );
@@ -75,14 +74,16 @@ function SlipRound({ x, now, own }: { x: SlipItem; now: number; own: boolean }) 
   const { h, c, ready, usd } = x;
   const l = h.ladder, dec = l.decimals, sym = c?.symbol ?? "";
   const v = value(h, now, c ? anchorOf(c).dp : 2);
-  const mint = useMint(l.quoteMint);
-  const send = useSend(l.status === "void" ? "Refunded" : "Collected");
+  const collectRound = useCollect();
+  const [busy, setBusy] = useState(false);
   const money = (u: bigint) => coinText(u, dec, sym);
   const cost = v.lines.reduce((a, y) => a + y.cost, 0n), net = v.ready - cost;
   const collectable = own && v.lines.length > 0;
+  // The same packing as "Collect all": one wallet prompt for the round.
   const collect = async () => {
-    if (!publicKey || !mint.data) return;
-    try { for (const tx of collectTxs(h, publicKey, mint.data.tokenProgram)) await send.mutateAsync(tx); } catch { /* the toast has said why */ }
+    if (!publicKey || busy) return;
+    setBusy(true);
+    try { await collectRound([h]); } finally { setBusy(false); }
   };
   return (
     <div className={`yours-slip-round ${open ? "on" : ""}`}>
@@ -106,8 +107,8 @@ function SlipRound({ x, now, own }: { x: SlipItem; now: number; own: boolean }) 
           {cost > 0n && <div className="yours-slip-sub yours-slip-net"><span>Net on this round</span><i /><b className={net < 0n ? "down" : "up"}>{net >= 0n ? "+" : "−"}{money(net >= 0n ? net : -net)}</b></div>}
           <div className="yours-slip-act">
             {collectable
-              ? <button className="btn btn-sm btn-ghost" disabled={!publicKey || !mint.data || send.isPending} onClick={() => void collect()}>
-                  {send.isPending ? (v.ready > 0n ? "Collecting…" : "Closing…") : v.ready > 0n ? `Collect ${money(v.ready)}` : "Nothing won: close these out"}
+              ? <button className="btn btn-sm btn-ghost" disabled={!publicKey || busy} onClick={() => void collect()}>
+                  {busy ? (v.ready > 0n ? "Collecting…" : "Closing…") : v.ready > 0n ? `Collect ${money(v.ready)}` : "Nothing won: close these out"}
                 </button>
               : <span className="dimmer">Only the account's own wallet can collect.</span>}
             <Link to={`/m/${h.pubkey.toBase58()}`} className="yours-link">Open the round ›</Link>

@@ -16,7 +16,7 @@ import { useConnection, useWallet, type WalletContextState } from "@solana/walle
 import { useQueryClient } from "@tanstack/react-query";
 import { PublicKey, SendTransactionError, Transaction, type TransactionInstruction } from "@solana/web3.js";
 import { stook } from "@sooth/sdk-solana";
-import { ataOf, ensureAta, explain, sendBuilt, Unconfirmed } from "../lib/chain";
+import { ataOf, ensureAta, explain, guardSign, sendBuilt, Unconfirmed } from "../lib/chain";
 import { comboMinPayout, comboMoved, comboWhyText, quoteCombo, type ComboCtx, type ComboPathQuote } from "../lib/comboPath";
 import { coinText, fewText, followToEnd, moved as movedLegs, pathComputeUnits, quotePath, quoteSells, type LegQuote, type PathPoint, type PathQuote, type SellLeg, type Sure } from "../lib/path";
 import { sponsorCoin, useCallSend, useSponsorOffer } from "../lib/sponsor";
@@ -185,7 +185,7 @@ export function usePath(p: {
       const colOf = (l: LegQuote) => q.data.cols.find((c) => c.round.index === l.roundIndex && c.refs)!;
       const tradeOf = (l: LegQuote) => stook.tradeLadderIx(colOf(l).refs!, { user: owner, userToken, shape: l.shape, shares: l.shares, limit: l.limit });
       // The stage turns to "sending" once the wallet hands back a signature.
-      const signer: WalletContextState = { ...wallet, signTransaction: async (tx) => { const s = await wallet.signTransaction!(tx); setStage("sending"); return s; } };
+      const signer: WalletContextState = { ...wallet, signTransaction: async (tx) => { const s = await guardSign(wallet.signTransaction!(tx)); setStage("sending"); return s; } };
       const sigs: string[] = [], placed: number[] = [];
 
       // 1. The free point, through the sponsored path (its own prompt).
@@ -272,7 +272,7 @@ export function usePath(p: {
         nonce, stake: fresh.stake, maxGross: stook.grossFor(fresh.stake, q.data.transferFee), minPayout: comboMinPayout(fresh),
         legs: fresh.open.map((l) => ({ ladder: new PublicKey(l.ladder), lo: l.lo, hi: l.hi })),
       });
-      const signer: WalletContextState = { ...wallet, signTransaction: async (tx) => { const s = await wallet.signTransaction!(tx); setStage("sending"); return s; } };
+      const signer: WalletContextState = { ...wallet, signTransaction: async (tx) => { const s = await guardSign(wallet.signTransaction!(tx)); setStage("sending"); return s; } };
       setStage("wallet");
       try {
         const sig = await sendOne(signer, [ensureAta(mint, owner, tokenProgram), open], stook.comboOpenComputeUnits);
