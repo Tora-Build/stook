@@ -301,7 +301,12 @@ export async function sendMany(c: Connection, wallet: WalletContextState, txs: {
       let n = 0;
       for (; n < signed.length; n++) {
         onStep?.(sigs.length + 1, txs.length);
-        const sig = await sendBuilt(c, signed[n]!.serialize(), lastValidBlockHeight);
+        // A preflight that cannot find the blockhash (a slow approval of many) refused
+        // before anything went out: the same as a dead blockhash, so sign the rest again.
+        const sig = await sendBuilt(c, signed[n]!.serialize(), lastValidBlockHeight).catch((e: unknown) => {
+          if (!(e instanceof Unconfirmed) && e instanceof Error && /simulation failed[\s\S]*blockhash not found/i.test(e.message)) return null;
+          throw e;
+        });
         if (!sig) break; // its blockhash died: so did every later one's. Sign the rest again.
         sigs.push(sig);
       }

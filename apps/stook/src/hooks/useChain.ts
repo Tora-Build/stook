@@ -152,6 +152,8 @@ export function useCollect() {
         const k = h.ladder.quoteMint.toBase58();
         if (!programs.has(k)) programs.set(k, (await qc.fetchQuery({ queryKey: ["mint", k], queryFn: () => chain.fetchMint(connection, h.ladder.quoteMint), staleTime: Infinity }))?.tokenProgram ?? null);
       }
+      // A round whose coin could not be read would be left out: stop before any prompt, never say "Collected" for part.
+      if ([...programs.values()].some((tp) => !tp)) { tx.fail("Could not read a coin. Refresh and try again."); return false; }
       const txs = collectTxs(plan, owner, (m) => programs.get(m.toBase58()));
       if (!txs.length) { tx.fail("Nothing to collect here. Refresh and try again."); return false; }
       const sigs = await chain.sendMany(connection, stagedWallet(wallet, tx), txs, (n, of) => {
